@@ -10,6 +10,7 @@ import 'package:qr_attendly/views/shared/AuthShell.dart';
 import 'package:qr_attendly/config/rest_api.dart';
 import 'package:qr_attendly/views/shared/AttendancePages.dart';
 import 'package:qr_attendly/views/shared/AttendanceRecordsPage.dart';
+import 'package:qr_attendly/views/shared/LeaveRequestsPage.dart';
 import 'package:qr_attendly/services/AttendanceContext.dart';
 
 /// Renders only the timetable returned by the authorized REST endpoint.
@@ -494,6 +495,15 @@ class _SchoolSessionDetailState extends State<SchoolSessionDetail> {
                   lessonId:widget.session.id,lessonTitle:widget.session.title))),
               style:FilledButton.styleFrom(backgroundColor:p.button,foregroundColor:Colors.white),
               icon:const Icon(Icons.fact_check_outlined),label:Text('recRoster'.tr)),
+          ],
+          if (RestApiConfig.configured && _hasScope) ...[
+            const SizedBox(height:10),
+            OutlinedButton.icon(key:const Key('leave-from-lesson'),
+              onPressed:()=>Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>LeaveLessonPage(
+                uid:widget.accountUid,schoolId:widget.schoolId,role:widget.role,lessonId:widget.session.id,
+                lessonTitle:widget.session.title))),
+              icon:const Icon(Icons.event_busy_outlined),
+              label:Text((_lecturer?'leaveReviewTitle':'leaveMyRequests').tr)),
           ],
           if (!_lecturer) ...[
           const SizedBox(height: 12),

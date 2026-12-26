@@ -9,7 +9,7 @@ class AttendanceRecord {
     this.recordedAt,this.reason});
   factory AttendanceRecord.fromJson(Map<String,dynamic> json) {
     final status=json['status'],method=json['method'],revision=json['revision'];
-    if(!statuses.contains(status)||!['qr','manual','automatic'].contains(method)||
+    if(!statuses.contains(status)||!['qr','manual','automatic','leave'].contains(method)||
         revision is! int||revision<0)throw const FormatException('Invalid attendance record.');
     return AttendanceRecord(status:status as String,method:method as String,revision:revision,
       recordedAt:json['recordedAt']==null?null:recordDate(json['recordedAt']),

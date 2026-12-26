@@ -2,6 +2,7 @@
 const {TimetableError, parseImport} = require('./timetable.cjs');
 const {AttendanceError,parseAttendance}=require('./attendance.cjs');
 const {parseRecords}=require('./attendance-records.cjs');
+const {parseLeave,leaveRole}=require('./leave-requests.cjs');
 
 // Pure HTTP contract; Firebase and the source adapter are injected.
 class ApiError extends Error {
@@ -54,6 +55,18 @@ function createApiHandler({verifyToken, repository, onError = () => {}}) {
     res.set('X-Content-Type-Options', 'nosniff');
     try {
       const path = req.path;
+      const leaveMatch=/^\/v1\/schools\/([a-z0-9][a-z0-9-]{0,39})\/leave\/(week|lesson|submit|withdraw|review)$/.exec(path);
+      if(leaveMatch){
+        if(req.method!=='POST'){
+          res.set('Allow','POST');
+          throw new ApiError(405,'METHOD_NOT_ALLOWED','Only POST is supported.');
+        }
+        const [,schoolId,action]=leaveMatch;
+        const uid=await authenticate(req);
+        const data=parseLeave(action,req.body);
+        await authorizeSchool(uid,schoolId,leaveRole(action,data));
+        return res.status(200).json(await repository.leave(uid,schoolId,action,data));
+      }
       const attendanceMatch=/^\/v1\/schools\/([a-z0-9][a-z0-9-]{0,39})\/attendance\/(open|status|close|check-in|records-week|records-lesson|records-correct|records-history)$/.exec(path);
       if(attendanceMatch){
         if(req.method!=='POST'){

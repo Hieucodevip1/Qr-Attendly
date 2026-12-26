@@ -116,5 +116,26 @@ class QrApiClient {
     return decoded;
   }
 
+  Future<Map<String, dynamic>> leave({
+    required String schoolId, required String action, required Map<String,dynamic> data,
+  }) async {
+    if (!RegExp(r'^[a-z0-9][a-z0-9-]{0,39}
+}
+).hasMatch(schoolId) ||
+        !['week','lesson','submit','withdraw','review'].contains(action)) {
+      throw const QrApiException('INVALID_SCOPE');
+    }
+    final response=await _send(_uri('/v1/schools/$schoolId/leave/$action', {}), false, method:'POST',data:data);
+    final decoded=jsonDecode(utf8.decode(response.bodyBytes));
+    if(decoded is! Map<String,dynamic>)throw const FormatException('Invalid leave response.');
+    if(response.statusCode!=200){
+      final error=decoded['error'];
+      final code=error is Map?error['code']:null;
+      throw QrApiException(code is String?code:'REQUEST_FAILED',status:response.statusCode);
+    }
+    if(decoded['schoolId']!=schoolId)throw const FormatException('Invalid school scope.');
+    return decoded;
+  }
+
   void close() => _client.close();
 }

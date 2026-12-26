@@ -5,6 +5,7 @@ import 'package:qr_attendly/config/rest_api.dart';
 import 'package:qr_attendly/views/shared/SchoolSchedulePanel.dart';
 import 'package:qr_attendly/views/shared/AttendancePages.dart';
 import 'package:qr_attendly/views/shared/AttendanceRecordsPage.dart';
+import 'package:qr_attendly/views/shared/LeaveRequestsPage.dart';
 import 'package:qr_attendly/models/SchoolMembership.dart';
 import 'package:qr_attendly/views/shared/AuthShell.dart';
 
@@ -166,7 +167,7 @@ class _SchoolDashboardState extends State<SchoolDashboard> {
               const SizedBox(height: 12),
               _actionTile(p, Icons.calendar_month_outlined, 'attChooseLesson'.tr, () => setState(() => _selected = 1)),
               const SizedBox(height: 12),
-              _pendingTile(p, Icons.event_busy_outlined, 'attLeaveRequests'.tr),
+              _actionTile(p, Icons.event_busy_outlined, 'attLeaveRequests'.tr, _openLeave),
               const SizedBox(height: 12),
               _actionTile(p, Icons.history, 'attHistory'.tr, () => setState(() => _selected = 3)),
             ] else _actionTile(p, Icons.qr_code_scanner_rounded, 'attStartCamera'.tr,
@@ -261,8 +262,7 @@ class _SchoolDashboardState extends State<SchoolDashboard> {
         role: widget.membership.role, todayOnly: true, schoolName: widget.schoolName)
     else _connectionCard(p, Icons.calendar_today_outlined, 'dashboardScheduleUnavailable'.tr),
     const SizedBox(height: 20),
-    _actionTile(p, Icons.event_busy_outlined, 'dashboardLeave'.tr,
-      () => _openDetail('dashboardLeave'.tr, Icons.event_busy_outlined, 'dashboardLeaveUnavailable'.tr)),
+    _actionTile(p, Icons.event_busy_outlined, (_lecturer ? 'attLeaveRequests' : 'dashboardLeave').tr, _openLeave),
     const SizedBox(height: 12),
   ];
 
@@ -279,15 +279,6 @@ class _SchoolDashboardState extends State<SchoolDashboard> {
       Text('dashboardNoSchoolData'.tr, style: const TextStyle(color: Colors.white, height: 1.4)),
     ]),
   );
-
-  Widget _pendingTile(AuthPalette p, IconData icon, String title) => _panel(p,
-    child: Row(children: [
-      _tileIcon(p, icon), const SizedBox(width: 12),
-      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(title, style: TextStyle(color: p.ink, fontWeight: FontWeight.w700)),
-        Text('attComingSoon'.tr, style: TextStyle(color: p.muted, fontSize: 12)),
-      ])),
-    ]));
 
   Widget _connectionCard(AuthPalette p, IconData icon, String description) => _panel(
     p, child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -327,8 +318,7 @@ class _SchoolDashboardState extends State<SchoolDashboard> {
     _actionTile(p, Icons.swap_horiz_rounded, 'dashboardSwitchSchool'.tr, widget.onSwitchSchool,
       key: const Key('account-switch-school')),
     const SizedBox(height: 12),
-    _actionTile(p, Icons.event_busy_outlined, 'dashboardLeave'.tr,
-      () => _openDetail('dashboardLeave'.tr, Icons.event_busy_outlined, 'dashboardLeaveUnavailable'.tr)),
+    _actionTile(p, Icons.event_busy_outlined, (_lecturer ? 'attLeaveRequests' : 'dashboardLeave').tr, _openLeave),
     const SizedBox(height: 12),
     _panel(p, child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
       _tileIcon(p, Icons.mail_outline_rounded),
@@ -379,6 +369,15 @@ class _SchoolDashboardState extends State<SchoolDashboard> {
           ),
         ),
       );
+
+  void _openLeave() {
+    if (RestApiConfig.configured && widget.accountUid.isNotEmpty) {
+      Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>LeaveRequestsPage(
+        uid:widget.accountUid,schoolId:widget.membership.schoolId,role:widget.membership.role,schoolName:widget.schoolName)));
+    } else {
+      _openDetail('dashboardLeave'.tr,Icons.event_busy_outlined,'dashboardLeaveUnavailable'.tr);
+    }
+  }
 
   void _openDetail(String title, IconData icon, String description) {
     Navigator.of(context).push<void>(MaterialPageRoute(builder: (context) {

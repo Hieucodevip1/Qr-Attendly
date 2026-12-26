@@ -7,6 +7,7 @@ import 'package:qr_attendly/models/AttendanceRecord.dart';
 import 'package:qr_attendly/services/AttendanceContext.dart';
 import 'package:qr_attendly/services/QrApiClient.dart';
 import 'package:qr_attendly/views/shared/AuthShell.dart';
+import 'package:qr_attendly/views/shared/LeaveRequestsPage.dart';
 
 String _status(String value)=>('recStatus_'+value).tr;
 String _error(Object e) {
@@ -142,6 +143,7 @@ class _AttendanceRecordsPanelState extends State<AttendanceRecordsPanel>{
                 Wrap(spacing:8,runSpacing:5,crossAxisAlignment:WrapCrossAlignment.center,children:[
                   _chip(lesson.record!.status),
                   if(lesson.record!.method=='manual')Text('recManual'.tr,style:TextStyle(color:p.muted,fontSize:12)),
+                  if(lesson.record!.method=='leave')Text('leaveApprovedResult'.tr,style:TextStyle(color:p.muted,fontSize:12)),
                 ]),
                 if(lesson.record!.recordedAt!=null)Padding(padding:const EdgeInsets.only(top:6),
                   child:Text(_date(lesson.record!.recordedAt!,data.timeZone),style:TextStyle(color:p.muted,fontSize:12))),
@@ -242,7 +244,14 @@ class _AttendanceLessonRecordsPageState extends State<AttendanceLessonRecordsPag
   Widget build(BuildContext context){
     final p=AuthPalette.of(context);
     return Scaffold(backgroundColor:p.background,appBar:AppBar(backgroundColor:p.background,
-      foregroundColor:p.ink,title:Text('recRoster'.tr)),
+      foregroundColor:p.ink,title:Text('recRoster'.tr),actions:[
+        IconButton(tooltip:'leaveReviewTitle'.tr,icon:const Icon(Icons.event_busy_outlined),
+          onPressed:_saving?null:()async{
+            await Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>LeaveLessonPage(
+              uid:widget.uid,schoolId:widget.schoolId,role:'lecturer',lessonId:widget.lessonId,lessonTitle:widget.lessonTitle)));
+            if(mounted)_refresh();
+          }),
+      ]),
       body:SafeArea(child:Center(child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:760),
         child:FutureBuilder<AttendanceRoster>(future:_future,builder:(context,snapshot){
           if(snapshot.connectionState!=ConnectionState.done)return const Center(child:CircularProgressIndicator());
@@ -279,6 +288,7 @@ class _AttendanceLessonRecordsPageState extends State<AttendanceLessonRecordsPag
                 Wrap(spacing:8,runSpacing:5,crossAxisAlignment:WrapCrossAlignment.center,children:[
                   _chip(row.record.status),
                   if(row.record.method=='manual')Text('recManual'.tr,style:TextStyle(color:p.muted,fontSize:12)),
+                  if(row.record.method=='leave')Text('leaveApprovedResult'.tr,style:TextStyle(color:p.muted,fontSize:12)),
                 ]),
                 if(row.record.reason!=null)Text(row.record.reason!,style:TextStyle(color:p.muted,fontSize:12)),
                 if(row.record.recordedAt!=null)Text(_date(row.record.recordedAt!,data.timeZone),

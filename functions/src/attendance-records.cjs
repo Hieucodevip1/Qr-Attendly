@@ -42,7 +42,7 @@ function rate(counts){
 }
 // One lesson, not one QR round. Supplemental QR cannot turn an earlier absence
 // into an on-time result; any regular on-time record remains on-time.
-function aggregate({records,override,hasRounds,finalized}){
+function aggregate({records,override,approvedLeave,hasRounds,finalized}){
   if(override&&official.includes(override.status)&&Number.isSafeInteger(override.revision)){
     return {status:override.status,method:'manual',revision:override.revision,
       reason:override.reason,recordedAt:new Date(millis(override.updatedAt)).toISOString()};
@@ -52,6 +52,10 @@ function aggregate({records,override,hasRounds,finalized}){
   valid.sort((a,b)=>(a.effective==='present'?0:1)-(b.effective==='present'?0:1)||millis(a.recordedAt)-millis(b.recordedAt));
   if(valid.length)return {status:valid[0].effective,method:'qr',revision:0,
     recordedAt:new Date(millis(valid[0].recordedAt)).toISOString()};
+  // An approved leave applies only when no actual check-in or explicit manual result exists.
+  if(approvedLeave?.status==='approved'&&Number.isFinite(millis(approvedLeave.reviewedAt)))
+    return {status:'excused',method:'leave',revision:0,
+      recordedAt:new Date(millis(approvedLeave.reviewedAt)).toISOString()};
   return {status:!finalized?'pending':hasRounds?'absent':'unrecorded',method:'automatic',revision:0};
 }
 function meta(id,lesson){
@@ -107,8 +111,12 @@ function createAttendanceRecordsRepository(db,now=()=>new Date(),lookupNames=asy
           }
         }));
         const overrides=students.length?await tx.getAll(...students.map(s=>correctionRef(id,s))):[];
+        const leaves=students.length?await tx.getAll(...students.map(student=>
+          school.collection('leave_requests').doc(id).collection('students').doc(student))):[];
         return students.map((student,i)=>({studentUid:student,...aggregate({
           records:evidence.get(student),override:overrides[i]?.data(),
+          approvedLeave:leaves[i]?.data()?.schoolId===schoolId&&leaves[i]?.data()?.lessonId===id&&
+            leaves[i]?.data()?.studentUid===student?leaves[i].data():null,
           hasRounds:validRounds.length>0,finalized})}));
       }
       if(action==='records-week'){
