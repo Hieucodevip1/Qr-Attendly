@@ -184,7 +184,10 @@ class _LeaveLessonPageState extends State<LeaveLessonPage>{
     if(mounted&&reason!=null&&request.studentUid!=null)await _write('review',{
       'studentUid':request.studentUid,'decision':decision,'reason':reason});
   }
-  Widget _requestCard(AuthPalette p,LeaveRequest req,String zone) => _card(p,
+  Widget _requestCard(AuthPalette p,LeaveRequest req,String zone) {
+    final rejectColor=Theme.of(context).brightness==Brightness.dark
+      ? const Color(0xFFFCA5A5) : const Color(0xFF991B1B);
+    return _card(p,
     Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
       if(!_student)...[
         Text(req.name?.isNotEmpty==true?req.name!:req.studentUid??'—',
@@ -213,10 +216,16 @@ class _LeaveLessonPageState extends State<LeaveLessonPage>{
             style:FilledButton.styleFrom(backgroundColor:p.button,foregroundColor:Colors.white),
             icon:const Icon(Icons.check,size:18),label:Text('leaveApprove'.tr)),
           OutlinedButton.icon(onPressed:_busy?null:()=>_review(req,'rejected'),
+            style:OutlinedButton.styleFrom(
+              foregroundColor:rejectColor,iconColor:rejectColor,
+              disabledForegroundColor:p.muted,disabledIconColor:p.muted,
+              side:BorderSide(color:_busy?p.border:rejectColor),
+              textStyle:const TextStyle(fontWeight:FontWeight.w700)),
             icon:const Icon(Icons.close,size:18),label:Text('leaveReject'.tr)),
         ]),
       ],
     ]));
+  }
   @override
   Widget build(BuildContext context){
     final p=AuthPalette.of(context);
