@@ -180,9 +180,17 @@ class _SchoolInboxPageState extends State<SchoolInboxPage> with WidgetsBindingOb
     if(mounted)await _load();
   }
 
-  Widget _panel(AuthPalette p,Widget child)=>Container(
-    decoration:BoxDecoration(color:p.panel,border:Border.all(color:p.border),borderRadius:BorderRadius.circular(18)),
-    padding:const EdgeInsets.all(15),child:child);
+  // Paint the panel on a real Material so SwitchListTile can render its
+  // background and ink effects above the panel in both light and dark themes.
+  Widget _panel(AuthPalette p,Widget child)=>Material(
+    color:p.panel,
+    shape:RoundedRectangleBorder(
+      borderRadius:BorderRadius.circular(18),
+      side:BorderSide(color:p.border),
+    ),
+    clipBehavior:Clip.antiAlias,
+    child:Padding(padding:const EdgeInsets.all(15),child:child),
+  );
   @override
   Widget build(BuildContext context){
     final p=AuthPalette.of(context),data=_inbox;
