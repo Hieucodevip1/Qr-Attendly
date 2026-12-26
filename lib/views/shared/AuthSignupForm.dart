@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:qr_attendly/services/OrgService.dart';
 import 'package:qr_attendly/views/shared/AuthShell.dart';
+import 'package:qr_attendly/views/shared/AuthSchoolPicker.dart';
 
 class AuthSignupForm extends StatelessWidget {
   final bool lecturer;
@@ -40,11 +41,8 @@ class AuthSignupForm extends StatelessWidget {
               const SizedBox(height: 24),
               _section(p, Icons.account_balance_outlined, 'academicInformation'.tr),
               const SizedBox(height: 14),
-              AuthChoiceField(
-                label: 'schoolLabel'.tr, icon: Icons.account_balance_outlined,
-                options: {for (final school in schools) school.id: school.name},
-                selected: schoolId, changed: onSchoolChanged,
-              ),
+              AuthSchoolField(schools: schools, selectedId: schoolId,
+                onChanged: onSchoolChanged),
               if (schools.isEmpty) ...[
                 const SizedBox(height: 8),
                 Text('authNoSchools'.tr, style: TextStyle(color: p.muted, fontSize: 12)),

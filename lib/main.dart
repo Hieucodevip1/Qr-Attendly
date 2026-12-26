@@ -25,11 +25,12 @@ import 'package:qr_attendly/views/shared/TermsConidtion.dart';
 
 // Shared Views
 import 'package:qr_attendly/views/shared/Welcome.dart';
+import 'package:qr_attendly/views/shared/AccountSignIn.dart';
 import 'package:qr_attendly/views/shared/Role.dart';
 import 'package:qr_attendly/views/shared/Settings.dart';
 import 'package:qr_attendly/views/shared/ImportSchedule.dart';
 import 'package:qr_attendly/views/shared/TimetableAdmin.dart';
-import 'package:qr_attendly/views/shared/attendance.dart';
+import 'package:qr_attendly/views/shared/Attendance.dart';
 import 'package:qr_attendly/views/shared/Notifications.dart';
 import 'package:qr_attendly/views/shared/About.dart';
 
@@ -54,8 +55,8 @@ import 'package:qr_attendly/views/lecturers/SignupLecture.dart';
 import 'package:qr_attendly/views/lecturers/StudentList.dart';
 import 'package:qr_attendly/views/lecturers/SessionQr.dart';
 import 'package:qr_attendly/views/lecturers/attendance.dart';
-import 'package:qr_attendly/views/lecturers/navigation.dart';
-import 'package:qr_attendly/views/lecturers/schedule.dart';
+import 'package:qr_attendly/views/lecturers/Navigation.dart';
+import 'package:qr_attendly/views/lecturers/Schedule.dart';
 
 //Background initialization in push notification
 Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
@@ -136,6 +137,7 @@ class MyApp extends StatelessWidget {
         getPages: [
           // Shared
           GetPage(name: '/', page: () => WelcomePage()),
+          GetPage(name: '/AccountSignIn', page: () => const AccountSignIn()),
           GetPage(name: '/Settings', page: () => Settings()),
           GetPage(name: '/ImportSchedule', page: () => const ImportSchedule()),
           GetPage(name: '/SchoolCatalog', page: () => const SchoolCatalog()),

@@ -2,6 +2,8 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:qr_attendly/models/UserScope.dart';
+import 'package:qr_attendly/config/school_countries.dart';
+import 'package:qr_attendly/views/shared/AuthSchoolPicker.dart';
 import 'package:qr_attendly/services/OrgService.dart';
 import 'package:qr_attendly/utils/showAlert.dart';
 import 'package:qr_attendly/views/shared/AuthShell.dart';
@@ -17,6 +19,7 @@ class SchoolCatalog extends StatefulWidget {
 class _SchoolCatalogState extends State<SchoolCatalog> {
   final _code = TextEditingController();
   final _name = TextEditingController();
+  final _country = TextEditingController();
   final _key = GlobalKey<FormState>();
   late final Future<UserScope> _scope;
   bool _saving = false;
@@ -32,6 +35,7 @@ class _SchoolCatalogState extends State<SchoolCatalog> {
   void dispose() {
     _code.dispose();
     _name.dispose();
+    _country.dispose();
     super.dispose();
   }
 
@@ -39,10 +43,12 @@ class _SchoolCatalogState extends State<SchoolCatalog> {
     if (_saving || _key.currentState?.validate() != true) return;
     setState(() => _saving = true);
     try {
-      await OrgService.createSchool(code: _code.text, name: _name.text);
+      await OrgService.createSchool(code: _code.text, name: _name.text,
+        countryCode: _country.text);
       if (!mounted) return;
       _code.clear();
       _name.clear();
+      _country.clear();
       showAlert('successTitle'.tr, 'schoolCreated'.tr, Colors.green);
     } catch (error) {
       if (mounted) showAlert('errorTitle'.tr, error.toString(), Colors.red);
@@ -81,7 +87,8 @@ class _SchoolCatalogState extends State<SchoolCatalog> {
                       contentPadding: EdgeInsets.zero,
                       leading: Icon(Icons.account_balance_outlined, color: p.accent),
                       title: Text(school.name, style: TextStyle(color: p.ink)),
-                      subtitle: Text(school.code, style: TextStyle(color: p.muted)),
+                      subtitle: Text('${schoolCountryLabel(school.countryCode)} · ${school.code}',
+                        style: TextStyle(color: p.muted)),
                     ),
                 ]);
               },
@@ -97,6 +104,11 @@ class _SchoolCatalogState extends State<SchoolCatalog> {
                 const SizedBox(height: 12),
                 AuthTextField(controller: _name, label: 'schoolNameLabel'.tr,
                   icon: Icons.school_outlined),
+                const SizedBox(height: 12),
+                AuthTextField(controller: _country, label: 'schoolCountryCode'.tr,
+                  icon: Icons.public_rounded,
+                  validate: (value) => SchoolCountries.normalize(value).isEmpty
+                    ? 'schoolCountryInvalid'.tr : null),
                 const SizedBox(height: 16),
                 FilledButton(onPressed: _saving ? null : _addSchool,
                   style: FilledButton.styleFrom(backgroundColor: p.button,

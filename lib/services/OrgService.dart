@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:qr_attendly/config/school_countries.dart';
 import 'package:qr_attendly/models/ScheduleSession.dart';
 import 'package:qr_attendly/models/UserScope.dart';
 
@@ -11,7 +12,10 @@ class SchoolInfo {
   final String code;
   final String name;
 
-  const SchoolInfo({required this.id, required this.code, required this.name});
+  final String countryCode;
+
+  const SchoolInfo({required this.id, required this.code, required this.name,
+    this.countryCode = ''});
 }
 
 class FacultyInfo {
@@ -64,6 +68,8 @@ class OrgService {
           id: doc.id,
           code: (data['code'] ?? doc.id).toString(),
           name: (data['name'] ?? doc.id).toString(),
+          countryCode: SchoolCountries.normalize(data['countryCode'] ??
+            (doc.id == defaultSchoolId ? 'VN' : '')),
         );
       }).toList();
       list.sort((a, b) => a.name.compareTo(b.name));
@@ -76,7 +82,10 @@ class OrgService {
   static Future<void> createSchool({
     required String code,
     required String name,
+    required String countryCode,
   }) async {
+    final country = SchoolCountries.normalize(countryCode);
+    if (country.isEmpty) throw ArgumentError('Invalid country code.');
     final id = code.trim().toLowerCase();
     final label = name.trim();
     if (!RegExp(r'^[a-z0-9][a-z0-9-]{1,39}$').hasMatch(id) || label.isEmpty) {
@@ -95,6 +104,7 @@ class OrgService {
       tx.set(ref, {
         'code': id.toUpperCase(),
         'name': label,
+        'countryCode': country,
         'createdAt': FieldValue.serverTimestamp(),
       });
     });

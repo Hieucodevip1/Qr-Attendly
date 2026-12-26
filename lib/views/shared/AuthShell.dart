@@ -29,18 +29,20 @@ class AuthPalette {
             button: Color(0xFF2563EB),
           )
         : const AuthPalette(
-            background: Color(0xFFF2F5FA), panel: Colors.white,
-            ink: Color(0xFF15243A), muted: Color(0xFF52657D),
+            background: Color(0xFFEEF2F8), panel: Colors.white,
+            ink: Color(0xFF142236), muted: Color(0xFF52657D),
             border: Color(0xFFDCE4EF), field: Color(0xFFF8FAFD),
             accent: Color(0xFF1D4ED8), accentSoft: Color(0xFFE8F0FF),
-            button: Color(0xFF2458D8),
+            button: Color(0xFF2454D3),
           );
   }
 }
 
 class AuthShell extends StatelessWidget {
   final Widget child;
-  const AuthShell({super.key, required this.child});
+  final bool showBack;
+  final Widget? trailing;
+  const AuthShell({super.key, required this.child, this.showBack = true, this.trailing});
 
   @override
   Widget build(BuildContext context) {
@@ -62,7 +64,7 @@ class AuthShell extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Align(
+                      if (showBack) Align(
                         alignment: Alignment.centerLeft,
                         child: IconButton(
                           tooltip: MaterialLocalizations.of(context).backButtonTooltip,
@@ -72,23 +74,12 @@ class AuthShell extends StatelessWidget {
                       ),
                       const SizedBox(height: 8),
                       Row(children: [
-                        Container(
-                          width: 48, height: 48,
-                          padding: const EdgeInsets.all(7),
-                          decoration: BoxDecoration(
-                            color: p.panel,
-                            border: Border.all(color: p.border),
-                            borderRadius: BorderRadius.circular(15),
-                          ),
-                          child: Image.asset('assets/icons/logos/appLogo.png',
-                            fit: BoxFit.contain,
-                            errorBuilder: (_, __, ___) => Icon(
-                              Icons.qr_code_scanner_rounded, color: p.accent)),
-                        ),
+                        const AuthBrandMark(),
                         const SizedBox(width: 12),
                         Expanded(child: Text('QR Attendly',
                           style: TextStyle(color: p.ink, fontSize: 21,
                             fontWeight: FontWeight.w800, letterSpacing: -.5))),
+                        if (trailing != null) trailing!,
                       ]),
                       const SizedBox(height: 28),
                       Container(
@@ -114,4 +105,21 @@ class AuthShell extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Shared mark for all auth screens. The installed launcher icon is unchanged.
+class AuthBrandMark extends StatelessWidget {
+  final double size;
+  const AuthBrandMark({super.key, this.size = 48});
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: size, height: size,
+    decoration: BoxDecoration(
+      color: const Color(0xFF2454D3),
+      borderRadius: BorderRadius.circular(size * .29),
+    ),
+    child: Icon(Icons.qr_code_scanner_rounded, color: Colors.white,
+      size: size * .61),
+  );
 }

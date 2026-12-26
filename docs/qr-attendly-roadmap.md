@@ -1,0 +1,61 @@
+# QR Attendly — lộ trình triển khai
+
+Mục tiêu: ứng dụng đa trường, dùng thử khi chưa có API, theo đề tài
+thực tập Flutter / REST API / Firebase Push, tiến tới phát hành CH Play.
+
+## Quyết định nghiệp vụ
+- Một tài khoản QR Attendly (email / Google) có nhiều membership; mỗi membership
+  có trường, vai trò, trạng thái xác minh. Không cấp quyền chỉ dựa trên lựa chọn UI.
+- Đại diện trường gửi yêu cầu; platform admin xác minh và duyệt.
+- Trường thử nghiệm và dữ liệu chuyên cần thử nghiệm không có giá trị chính thức.
+- Giảng viên thử nghiệm có thể tạo lớp/phiên thử nghiệm. Trường chính thức:
+  phòng đào tạo xếp lịch, giảng viên được phân công mới mở phiên.
+- QR động 15–30 giây, bán kính mặc định 50 m (giới hạn do trường thiết lập),
+  kiểm tra độ chính xác và xác thực bằng thời gian server. Giới hạn thiết bị
+  theo phiên, không khóa vào một thiết bị vĩnh viễn.
+- Đúng giờ / đi muộn / vắng / có phép; xin nghỉ và xét duyệt; có thể mở thêm
+  phiên; xác thực online, điểm danh thủ công có lý do và audit log.
+- Không thu thập GPS liên tục; GPS và QR chỉ hạn chế chứ không loại bỏ gian lận.
+
+## Công nghệ / phân chia
+Flutter + GetX + Dio (REST API), Firebase Auth, Firestore, Cloud Functions,
+Firebase Cloud Messaging. REST API do Cloud Functions cung cấp ban đầu;
+khi có API trường, thêm adapter phía backend. Không đưa khóa FCM hay mật
+khẩu cổng đào tạo vào app. Web quản trị dùng Flutter Web, app chung GV/SV.
+
+## Thứ tự triển khai
+1. `feature/multi-school-auth`: branding, auth UI, email/Google, danh mục
+   quốc gia, tìm kiếm trường, membership, chuyển không gian.
+2. `feature/backend-security`: dev/prod, rules và kiểm thử emulator,
+   membership authorization, migration, REST API/DTO, Dio/interceptors.
+3. `feature/admin-portal`, `feature/school-management`: web/mobile admin,
+   yêu cầu tạo trường, duyệt và nhập danh sách.
+4. `feature/timetable`: phòng đào tạo, lịch theo múi giờ, import và API.
+5. `feature/attendance`: phiên, token QR ngắn hạn, GPS, enrollment, device,
+   idempotency, audit và server-side validation.
+6. `feature/attendance-reports`, `feature/leave-request`.
+7. `feature/push-notifications`: FCM, token lifecycle, đối tượng đúng trường/lớp.
+8. `feature/internationalization`: kiểm tra VI/EN, light/dark, responsive.
+9. `release/1.0.0`: Android thật, camera/GPS/FCM, privacy, xóa tài khoản, closed test.
+10. `feature/school-api`: API/SSO khi được trường cung cấp hợp đồng tích hợp.
+
+Các nhánh feature chỉ hợp nhất develop khi đã kiểm thử; main chỉ nhận release.
+
+## Mốc 1A.1 (bản hiện tại)
+- Dùng chung theme/brand mark cho chào mừng và toàn bộ màn auth.
+- Chọn ngôn ngữ tại trang chào mừng.
+- School picker theo countryCode, tên / mã, bỏ dấu tiếng Việt; chỉ hiện dữ liệu
+  thật từ catalogue Firestore. Quản trị thêm countryCode cho trường mới.
+- Đăng nhập email chung cho tài khoản cũ: Firebase Auth trước rồi tải chính
+  xác các profile theo UID từ server; không dò email theo mã công khai.
+  User có profile duy nhất được chuyển vào dashboard tương ứng. Nếu chưa có
+  profile, hai profile hoặc override sai trường, không tự cấp quyền.
+- Giữ cách đăng nhập mã SV/GV và đăng ký hiện tại trong thời gian chuyển đổi.
+
+**Chưa hoàn thành** Google, đăng ký tài khoản độc lập và membership đa trường.
+Không được chỉ đổi schoolId trong GetStorage để giả lập quyền đa trường:
+các rules, dashboard, queries và ID lớp hiện tại còn dựa vào profile cũ.
+Bước 1A.2/2 cần thiết kế backend membership và migrate có kiểm thử trước khi
+cho người dùng chuyển trường/role. Cần bỏ public profile lookup cũ, thu hẹp
+rules đọc/ghi dữ liệu theo trường, bảo toàn tài khoản hiện tại.
+Không deploy rules hoặc dữ liệu lên Firebase production trong bản UI này.

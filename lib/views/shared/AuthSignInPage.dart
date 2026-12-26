@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:qr_attendly/services/OrgService.dart';
 import 'package:qr_attendly/views/shared/AuthShell.dart';
+import 'package:qr_attendly/views/shared/AuthSchoolPicker.dart';
 
 class AuthSignInPage extends StatelessWidget {
   final bool lecturer;
@@ -44,8 +45,6 @@ class AuthSignInPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = AuthPalette.of(context);
-    final selected = schools.any((s) => s.id == selectedSchoolId)
-        ? selectedSchoolId : null;
     return AuthShell(
       child: AutofillGroup(
         child: Column(
@@ -76,19 +75,8 @@ class AuthSignInPage extends StatelessWidget {
             Text('authSignInHint'.tr,
               style: TextStyle(color: p.muted, fontSize: 14, height: 1.45)),
             const SizedBox(height: 27),
-            DropdownButtonFormField<String>(
-              key: ValueKey('school:$selected:${schools.length}'),
-              initialValue: selected,
-              isExpanded: true,
-              dropdownColor: p.panel,
-              style: TextStyle(color: p.ink, fontSize: 15),
-              decoration: _decoration(p, 'schoolLabel'.tr, Icons.account_balance_outlined),
-              items: schools.map((school) => DropdownMenuItem(
-                value: school.id,
-                child: Text(school.name, overflow: TextOverflow.ellipsis),
-              )).toList(),
-              onChanged: schools.isEmpty ? null : onSchoolChanged,
-            ),
+            AuthSchoolField(schools: schools, selectedId: selectedSchoolId,
+              onChanged: onSchoolChanged),
             const SizedBox(height: 16),
             TextField(
               controller: accountController,
