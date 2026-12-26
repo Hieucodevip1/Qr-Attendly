@@ -116,7 +116,8 @@ function createApiHandler({verifyToken, repository, onError = () => {}}) {
       const schedule = await repository.schedule(uid, schoolId, role, rawOffset===undefined?undefined:Number(rawOffset));
       return res.status(200).json({schoolId, role, source:schedule.source, items:schedule.items,
         ...(schedule.timeZone ? {timeZone:schedule.timeZone,weekStart:schedule.weekStart,weekEnd:schedule.weekEnd} : {}),
-        ...(schedule.truncated ? {truncated:true} : {})});
+        ...(schedule.truncated ? {truncated:true} : {}),
+        ...(schedule.serverNow ? {serverNow:schedule.serverNow} : {})});
     } catch (error) {
       if (error instanceof ApiError || error instanceof TimetableError || error instanceof AttendanceError) {
         return res.status(error.status).json({error:{code:error.code, message:error.message}});

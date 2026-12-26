@@ -32,9 +32,9 @@ web origins (e.g. a second Flutter run with `--web-port=8081`) to avoid a shared
 Auth state. Password for both demo accounts: `DemoOnly123!`.
 
 1. Lecturer: lecturer.demo@example.test → Demo School → schedule → Software
-   Engineering → Open attendance. Select the explicit synthetic-location checkbox
+   Engineering → Open attendance directly on the lesson card. Select the explicit synthetic-location checkbox
    if you lack accurate GPS on the desktop. Open a 5-minute round, default radius 50m.
-2. Student: student.demo@example.test → same school → QR tab → scanner. The demo-only
+2. Student: student.demo@example.test → same school → central QR button → camera opens directly. The demo-only
    paste field can receive the copied lecturer QR value when a camera is not available.
    Select the same synthetic location for emulator testing; paste and submit before the
    20-second QR expires. Otherwise use real camera and real GPS with both devices nearby.
@@ -46,13 +46,17 @@ Auth state. Password for both demo accounts: `DemoOnly123!`.
 - POST `/v1/schools/:school/attendance/open`, `status`, `close`, `check-in`.
   All authenticated and email-verified. The school and assigned role are checked again
   in a Firestore transaction. Opening is restricted to the assigned lecturer, from
-  15 minutes before the scheduled start until the scheduled end.
+  15 minutes before the scheduled start until the scheduled end. After the scheduled end,
+  a supplemental round can be opened for up to 30 minutes by default, with a required reason
+  (3–200 characters). The trusted school document `schools/{schoolId}/api_config/attendance`
+  may set `postLessonGraceMinutes` to an integer from 0 to 60 (0 disables it).
 - QR tokens are HMAC-signed with a cryptographically random per-round secret,
   valid only in the current 20-second server time bucket and while the round is open.
   The first displayed QR may expire in less than 20 seconds as buckets are wall-clock aligned.
-- Radius 20–150m (default 50); duration 1–10 minutes (default 5) capped at lesson end;
+- Radius 20–150m (default 50); duration 1–10 minutes (default 5) capped at lesson end for regular rounds or the extension boundary for supplemental rounds;
   late threshold 0–duration minutes (default 2 from opening). One active round per lesson,
-  additional rounds can be opened after close or expiry.
+  additional rounds can be opened after close or expiry. Supplemental rounds store their kind and
+  reason separately and never overwrite previous round records. Final lesson-level aggregation remains future work.
 - QR students must belong to the actual canonical roster. Server calculates Haversine distance;
   reported accuracy cannot exceed 50m or the chosen radius. Location is requested only
   at the event, no background tracking. The lecturer's event center is stored on the
@@ -65,3 +69,7 @@ Auth state. Password for both demo accounts: `DemoOnly123!`.
   across rounds require further work before public release.
 - No real school data, push notification or production Firebase deployment in this branch.
   The synthetic position and clipboard QR are strictly visible only in local demo mode.
+
+## Navigation
+
+Lecturer lesson cards expose Open attendance / Show QR / Supplemental attendance based on server-provided bounds. The lecturer attendance tab lists today's teaching sessions; leave requests and attendance history are explicitly pending future modules. Student scanning starts immediately; GPS is requested during check-in. If the code expires during permission or GPS acquisition, retry with the latest QR. The local demo retains its explicit synthetic-location and paste controls.

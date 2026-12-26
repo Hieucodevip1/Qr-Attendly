@@ -1,5 +1,5 @@
 'use strict';
-const {AttendanceError,newRound,roundView,active,verifyQr,verifyLocation,deviceKey,recordStatus,millis}=require('./attendance.cjs');
+const {AttendanceError,newRound,roundView,active,verifyQr,verifyLocation,deviceKey,recordStatus,millis,graceMinutes,attendanceBounds}=require('./attendance.cjs');
 const error=(status,code,message)=>{throw new AttendanceError(status,code,message);};
 
 function createAttendanceRepository(db,now=()=>new Date()) {
@@ -33,19 +33,20 @@ function createAttendanceRepository(db,now=()=>new Date()) {
         const old=(await tx.get(recordRef)).data();
         const device=(await tx.get(deviceRef)).data();
         const instant=now().getTime();
+        const kind=round.kind==='supplemental'?'supplemental':'regular';
         verifyQr(schoolId,round,data.token,instant);
         if(old)return {schoolId,lessonId:round.lessonId,lessonTitle:String(lesson.title||''),
-          sessionId:data.token.sessionId,status:old.status,recordedAt:new Date(millis(old.recordedAt)).toISOString(),alreadyRecorded:true};
+          sessionId:data.token.sessionId,kind,status:old.status,recordedAt:new Date(millis(old.recordedAt)).toISOString(),alreadyRecorded:true};
         if(device)error(409,'DEVICE_USED','This installation already checked in for another account in this session.');
         const distance=verifyLocation(round,data);
         const status=recordStatus(round,instant);
         const recordedAt=new Date(instant);
         // No exact student coordinates or raw device IDs are retained.
-        tx.create(recordRef,{uid,status,recordedAt,distanceMeters:distance,
+        tx.create(recordRef,{uid,status,kind,recordedAt,distanceMeters:distance,
           accuracyMeters:Math.round(data.accuracy),method:'qr_gps'});
         tx.create(deviceRef,{uid});
         return {schoolId,lessonId:round.lessonId,lessonTitle:String(lesson.title||''),
-          sessionId:data.token.sessionId,status,recordedAt:recordedAt.toISOString(),alreadyRecorded:false};
+          sessionId:data.token.sessionId,kind,status,recordedAt:recordedAt.toISOString(),alreadyRecorded:false};
       }
       const lesson=(await tx.get(lessons.doc(data.lessonId))).data();
       if(!lesson||lesson.schoolId!==schoolId||lesson.lecturerUid!==uid)
@@ -56,21 +57,26 @@ function createAttendanceRepository(db,now=()=>new Date()) {
       const current=id?(await tx.get(rounds.doc(id))).data():null;
       if(current&&(current.lessonId!==data.lessonId||current.lecturerUid!==uid))
         error(409,'INVALID_SESSION','Attendance session needs administrator review.');
+      const policy=(await tx.get(school.collection('api_config').doc('attendance'))).data();
+      const grace=graceMinutes(policy);
+      const bounds=attendanceBounds(lesson,grace);
       const instant=now().getTime();
-      if(action==='status')return roundView(schoolId,data.lessonId,id,current,instant);
+      const view=(sessionId,round)=>({...roundView(schoolId,data.lessonId,sessionId,round,instant),...bounds,
+        ...(active(round,instant)?{activeUntil:new Date(millis(round.expiresAt)).toISOString()}:{}),});
+      if(action==='status')return view(id,current);
       if(action==='close'){
         if(!current||data.sessionId!==id)error(409,'SESSION_CHANGED','Reload the current attendance session.');
         if(active(current,instant)){
           tx.update(rounds.doc(id),{state:'closed',closedAt:new Date(instant)});
         }
-        return roundView(schoolId,data.lessonId,id,{...current,state:'closed'},instant);
+        return view(id,{...current,state:'closed'});
       }
       if(active(current,instant))error(409,'SESSION_ALREADY_OPEN','An attendance session is already open.');
-      const created=newRound(lesson,uid,data,instant);
+      const created=newRound(lesson,uid,data,instant,grace);
       tx.create(rounds.doc(created.id),created.record);
       // A single shared lock serializes competing opens for this lesson.
       tx.set(lockRef,{sessionId:created.id});
-      return roundView(schoolId,data.lessonId,created.id,created.record,instant);
+      return view(created.id,created.record);
     });
   };
 }

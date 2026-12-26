@@ -106,3 +106,41 @@ test('REST requires authenticated school membership and assigned role',async()=>
   assert.equal((await req(teacher,'open',settings)).status,200);
   assert.equal(calls.length,1);
 });
+
+test('post-lesson opening requires a reason and keeps supplemental records separate',async()=>{
+  const {run,docs,advance}=fixture();
+  const first=await run(teacher,schoolId,'open',openData());
+  assert.equal(first.kind,'regular');
+  assert.equal(first.activeUntil,first.expiresAt);
+  await run(a,schoolId,'check-in',check(first.qr));
+  advance(31*60000);
+  const status=await run(teacher,schoolId,'status',{lessonId});
+  assert.equal(status.active,false);
+  assert.equal(status.extensionUntil,new Date(time+60*60000).toISOString());
+  await assert.rejects(run(teacher,schoolId,'open',openData()),code('EXTENSION_REASON_REQUIRED'));
+  const supplemental=await run(teacher,schoolId,'open',parseAttendance('open',{...settings,reason:'Class ran over'}));
+  assert.equal(supplemental.kind,'supplemental');
+  assert.notEqual(supplemental.sessionId,first.sessionId);
+  const base='schools/'+schoolId+'/attendance_rounds/';
+  assert.equal(docs.get(base+supplemental.sessionId).extensionReason,'Class ran over');
+  assert.equal(supplemental.extensionReason,undefined);
+  const receipt=await run(a,schoolId,'check-in',check(supplemental.qr));
+  assert.equal(receipt.kind,'supplemental');
+  assert.equal(docs.get(base+first.sessionId+'/records/'+a).kind,'regular');
+  assert.equal(docs.get(base+supplemental.sessionId+'/records/'+a).kind,'supplemental');
+  advance(29*60000);
+  await assert.rejects(run(teacher,schoolId,'open',parseAttendance('open',{...settings,reason:'Class ran over'})),code('OUTSIDE_LESSON_WINDOW'));
+});
+test('school may disable extension or cap it, and a round cannot exceed the boundary',async()=>{
+  const {run,docs,advance}=fixture();
+  const config='schools/'+schoolId+'/api_config/attendance';
+  docs.set(config,{postLessonGraceMinutes:0});
+  advance(30*60000);
+  const request=parseAttendance('open',{...settings,reason:'Class ran over'});
+  await assert.rejects(run(teacher,schoolId,'open',request),code('OUTSIDE_LESSON_WINDOW'));
+  docs.set(config,{postLessonGraceMinutes:2});
+  advance(60000);
+  const round=await run(teacher,schoolId,'open',request);
+  assert.equal(round.expiresAt,new Date(time+32*60000).toISOString());
+  assert.throws(()=>parseAttendance('open',{...settings,reason:'x'.repeat(201)}),code('INVALID_ATTENDANCE'));
+});

@@ -28,7 +28,7 @@ function parseAttendance(action,body) {
   if(!body||typeof body!=='object'||Array.isArray(body))invalid();
   const locationKeys=['latitude','longitude','accuracy','mocked'];
   const allowed={
-    open:['lessonId','radius','durationMinutes','lateAfterMinutes',...locationKeys],
+    open:['lessonId','radius','durationMinutes','lateAfterMinutes','reason',...locationKeys],
     status:['lessonId'],close:['lessonId','sessionId'],
     'check-in':['qr','deviceId','lessonId',...locationKeys]
   }[action];
@@ -47,19 +47,35 @@ function parseAttendance(action,body) {
   const radius=body.radius??50,durationMinutes=body.durationMinutes??5,lateAfterMinutes=body.lateAfterMinutes??2;
   if(!integer(radius,20,150)||!integer(durationMinutes,1,10)||
     !integer(lateAfterMinutes,0,durationMinutes))invalid();
-  return {lessonId:body.lessonId,radius,durationMinutes,lateAfterMinutes,...position(body,radius)};
+  const reason=body.reason??'';
+  if(typeof reason!=='string'||reason.length>200||/[\x00-\x1f\x7f]/.test(reason))invalid();
+  return {lessonId:body.lessonId,radius,durationMinutes,lateAfterMinutes,reason:reason.trim(),...position(body,radius)};
 }
 function millis(value) {
   if(value instanceof Date)return value.getTime();
   return value&&typeof value.toMillis==='function'?value.toMillis():NaN;
 }
-function openWindow(lesson,now) {
+// Server-owned school policy. No arbitrary duration from the client.
+function graceMinutes(policy) {
+  return integer(policy?.postLessonGraceMinutes,0,60)?policy.postLessonGraceMinutes:30;
+}
+function attendanceBounds(lesson,grace=30) {
   const start=millis(lesson.startAt),end=millis(lesson.endAt);
   if(!Number.isFinite(start)||!Number.isFinite(end)||end<=start)
     fail(409,'LESSON_UNAVAILABLE','Lesson has invalid timing.');
-  if(now<start-15*60_000||now>=end)
-    fail(409,'OUTSIDE_LESSON_WINDOW','Attendance opens at most 15 minutes before class and before it ends.');
-  return end;
+  const minutes=integer(grace,0,60)?grace:30;
+  return {opensAt:new Date(start-15*60_000).toISOString(),scheduledEndAt:new Date(end).toISOString(),
+    extensionUntil:new Date(end+minutes*60_000).toISOString()};
+}
+function openWindow(lesson,now,grace,reason) {
+  const bounds=attendanceBounds(lesson,grace);
+  const opens=Date.parse(bounds.opensAt),end=Date.parse(bounds.scheduledEndAt),limit=Date.parse(bounds.extensionUntil);
+  if(now<opens||now>=limit)
+    fail(409,'OUTSIDE_LESSON_WINDOW','Attendance is outside the school opening window.');
+  const supplemental=now>=end;
+  if(supplemental&&(!reason||reason.length<3))
+    fail(400,'EXTENSION_REASON_REQUIRED','Enter a reason for attendance after the scheduled end.');
+  return {limit:supplemental?limit:end,kind:supplemental?'supplemental':'regular'};
 }
 function active(round,now) {
   return round?.state==='open'&&Number.isFinite(millis(round.expiresAt))&&millis(round.expiresAt)>now;
@@ -70,7 +86,7 @@ function signature(secret,schoolId,sessionId,slot) {
 function roundView(schoolId,lessonId,id,round,now) {
   const base={schoolId,lessonId,serverNow:new Date(now).toISOString(),active:active(round,now)};
   if(!round||!id)return base;
-  Object.assign(base,{sessionId:id,radius:round.radius,openedAt:new Date(millis(round.openedAt)).toISOString(),
+  Object.assign(base,{sessionId:id,radius:round.radius,kind:round.kind==='supplemental'?'supplemental':'regular',openedAt:new Date(millis(round.openedAt)).toISOString(),
     lateAt:new Date(millis(round.lateAt)).toISOString(),expiresAt:new Date(millis(round.expiresAt)).toISOString()});
   if(base.active){
     const slot=Math.floor(now/SLOT_MS);
@@ -98,11 +114,12 @@ function verifyLocation(round,data) {
   if(!Number.isFinite(distance)||distance>round.radius)fail(403,'OUTSIDE_RADIUS','You are outside the attendance radius.');
   return Math.round(distance);
 }
-function newRound(lesson,uid,data,now) {
-  const end=openWindow(lesson,now);
-  const expiresAt=Math.min(now+data.durationMinutes*60_000,end);
+function newRound(lesson,uid,data,now,grace=30) {
+  const {limit,kind}=openWindow(lesson,now,grace,data.reason);
+  const expiresAt=Math.min(now+data.durationMinutes*60_000,limit);
   return {id:randomBytes(16).toString('hex'),record:{
-    lessonId:data.lessonId,lecturerUid:uid,state:'open',secret:randomBytes(32).toString('hex'),
+    lessonId:data.lessonId,lecturerUid:uid,state:'open',kind,
+    ...(kind==='supplemental'?{extensionReason:data.reason}:{}),secret:randomBytes(32).toString('hex'),
     center:{latitude:data.latitude,longitude:data.longitude,accuracy:data.accuracy},
     radius:data.radius,openedAt:new Date(now),expiresAt:new Date(expiresAt),
     lateAt:new Date(Math.min(now+data.lateAfterMinutes*60_000,expiresAt)),
@@ -111,4 +128,4 @@ function newRound(lesson,uid,data,now) {
 function deviceKey(secret,deviceId) {return createHmac('sha256',secret).update('device|'+deviceId).digest('hex');}
 function recordStatus(round,now){return now<=millis(round.lateAt)?'present':'late';}
 module.exports={AttendanceError,parseAttendance,roundView,newRound,active,verifyQr,verifyLocation,
-  deviceKey,recordStatus,distanceMeters,millis};
+  deviceKey,recordStatus,distanceMeters,millis,graceMinutes,attendanceBounds};

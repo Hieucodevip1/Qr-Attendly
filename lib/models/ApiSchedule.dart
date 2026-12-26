@@ -1,14 +1,17 @@
+import 'package:qr_attendly/models/AttendanceSession.dart';
+
 class ApiScheduleSession {
   final String id, title, room, courseCode, semester;
   final String academicYear, sectionCode, classCode, groupCode, lecturerName;
   final num? credits;
   final int? periodStart, periodEnd, academicWeek;
   final DateTime startAt, endAt;
+  final AttendanceAvailability? attendance;
   const ApiScheduleSession({
     required this.id, required this.title, required this.room,
     required this.startAt, required this.endAt, this.courseCode = '', this.semester = '',
     this.academicYear = '', this.sectionCode = '', this.classCode = '', this.groupCode = '',
-    this.lecturerName = '', this.credits, this.periodStart, this.periodEnd, this.academicWeek,
+    this.lecturerName = '', this.credits, this.periodStart, this.periodEnd, this.academicWeek, this.attendance,
   });
 
   factory ApiScheduleSession.fromJson(Map<String, dynamic> json) {
@@ -40,7 +43,8 @@ class ApiScheduleSession {
       lecturerName: optionalText('lecturerName', 160),
       credits: value is num && value.isFinite && value > 0 && value <= 60 ? value : null,
       periodStart: validPeriods ? pStart : null, periodEnd: validPeriods ? pEnd : null,
-      academicWeek: optionalInt('academicWeek', 60));
+      academicWeek: optionalInt('academicWeek', 60),
+      attendance:AttendanceAvailability.tryFromJson(json['attendance']));
   }
 }
 
@@ -49,9 +53,10 @@ class ApiSchedule {
   final List<ApiScheduleSession> sessions;
   final String? timeZone, weekStart, weekEnd;
   final bool truncated;
+  final DateTime? serverNow;
   const ApiSchedule({
     required this.schoolId, required this.role, required this.source, required this.sessions,
-    this.timeZone, this.weekStart, this.weekEnd, this.truncated = false,
+    this.timeZone, this.weekStart, this.weekEnd, this.truncated = false,this.serverNow,
   });
 
   bool get connected => source != 'unconfigured';
@@ -74,6 +79,7 @@ class ApiSchedule {
     return ApiSchedule(schoolId: expectedSchool, role: expectedRole,
       source: source as String, sessions: List.unmodifiable(sessions),
       timeZone: json['timeZone'] as String?, weekStart: json['weekStart'] as String?,
-      weekEnd: json['weekEnd'] as String?, truncated: json['truncated'] == true);
+      weekEnd: json['weekEnd'] as String?, truncated: json['truncated'] == true,
+      serverNow: expectedRole=='lecturer' ? DateTime.tryParse(json['serverNow']?.toString()??'')?.toUtc() : null);
   }
 }

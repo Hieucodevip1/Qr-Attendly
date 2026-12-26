@@ -37,6 +37,7 @@ class _AttendanceLecturerPageState extends State<AttendanceLecturerPage> {
   AttendanceRound? round;
   Timer? timer;
   final clock=Stopwatch();
+  final reason=TextEditingController();
   DateTime? anchor;
   int radius=50,duration=5,lateAfter=2;
   bool working=false,polling=false,demo=false;
@@ -50,15 +51,17 @@ class _AttendanceLecturerPageState extends State<AttendanceLecturerPage> {
     return ms<=0?0:(ms/1000).ceil();
   }
   bool get active => round?.active==true&&remaining(round?.expiresAt)>0;
+  AttendancePhase? get phase => round?.availability?.phase(serverEstimate);
+  bool get canOpen => phase==AttendancePhase.ready||phase==AttendancePhase.supplemental;
 
   @override
   void initState(){
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {if(mounted)refresh();});
     timer=Timer.periodic(const Duration(seconds:1),(_){
-      if(!mounted||round?.active!=true)return;
+      if(!mounted||round==null)return;
       setState((){});
-      if(!working&&!polling&&(clock.elapsed.inSeconds>=5 || remaining(round?.qrExpiresAt)<=1))refresh();
+      if(round?.active==true&&!working&&!polling&&(clock.elapsed.inSeconds>=5 || remaining(round?.qrExpiresAt)<=1))refresh();
     });
   }
 
@@ -91,13 +94,17 @@ class _AttendanceLecturerPageState extends State<AttendanceLecturerPage> {
   }
 
   Future<void> open() async {
-    if(working||polling)return;
+    if(working||polling||!canOpen)return;
+    if(phase==AttendancePhase.supplemental&&reason.text.trim().length<3){
+      setState((){message='attErr_EXTENSION_REASON_REQUIRED'.tr;error=true;});
+      return;
+    }
     setState((){working=true;message=null;error=false;});
     try {
       final location=await captureAttendanceLocation(demo:demo);
       if(!mounted)return;
       final result=await call('open',{'radius':radius,'durationMinutes':duration,
-        'lateAfterMinutes':lateAfter,...location});
+        'lateAfterMinutes':lateAfter,if(reason.text.trim().isNotEmpty)'reason':reason.text.trim(),...location});
       if(mounted)setState(()=>round=result);
     } catch(e) {
       if(mounted)setState((){message=attendanceError(e);error=true;});
@@ -121,7 +128,7 @@ class _AttendanceLecturerPageState extends State<AttendanceLecturerPage> {
   }
 
   @override
-  void dispose(){timer?.cancel();client?.close();clock.stop();super.dispose();}
+  void dispose(){timer?.cancel();client?.close();clock.stop();reason.dispose();super.dispose();}
 
   @override
   Widget build(BuildContext context){
@@ -137,7 +144,7 @@ class _AttendanceLecturerPageState extends State<AttendanceLecturerPage> {
       if(active) _panel(p,Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
         Row(children:[
           Icon(Icons.circle,color:Colors.green,size:12),const SizedBox(width:7),
-          Expanded(child:Text('attOpenState'.tr,style:TextStyle(color:p.ink,fontWeight:FontWeight.w800))),
+          Expanded(child:Text((round?.kind=='supplemental'?'attSupplementalState':'attOpenState').tr,style:TextStyle(color:p.ink,fontWeight:FontWeight.w800))),
           Text('${remaining(round?.expiresAt)} s',style:TextStyle(color:p.accent,fontWeight:FontWeight.w800)),
         ]),
         const SizedBox(height:14),
@@ -162,9 +169,18 @@ class _AttendanceLecturerPageState extends State<AttendanceLecturerPage> {
           style:FilledButton.styleFrom(backgroundColor:Colors.red.shade700,foregroundColor:Colors.white),
           child:Text('attClose'.tr)),
       ])) else _panel(p,Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-        Text((round?.sessionId==null?'attReady':'attClosedState').tr,
+        Text((phase==AttendancePhase.early?'attTooEarly':phase==AttendancePhase.ended?'attEnded':
+          phase==AttendancePhase.supplemental?'attOpenSupplemental':
+          round?.sessionId==null?'attReady':'attClosedState').tr,
           style:TextStyle(color:p.ink,fontWeight:FontWeight.w800,fontSize:18)),
         const SizedBox(height:10),
+        if(phase==AttendancePhase.supplemental) ...[
+          Text('attExtensionHint'.tr,style:TextStyle(color:p.muted)),
+          const SizedBox(height:8),
+          TextField(controller:reason,enabled:!busy,maxLength:200,maxLines:1,
+            decoration:InputDecoration(labelText:'attExtensionReason'.tr,border:const OutlineInputBorder())),
+          const SizedBox(height:8),
+        ],
         Text('${'attRadius'.tr}: $radius m',style:TextStyle(color:p.ink,fontWeight:FontWeight.w600)),
         Slider(value:radius.toDouble(),min:20,max:150,divisions:26,label:'$radius m',
           onChanged:busy?null:(v)=>setState(()=>radius=v.round())),
@@ -178,9 +194,9 @@ class _AttendanceLecturerPageState extends State<AttendanceLecturerPage> {
           onChanged:busy?null:(v)=>setState(()=>demo=v??false),title:Text('attDemoPosition'.tr)),
         Text('attLocationConsent'.tr,style:TextStyle(color:p.muted,fontSize:12)),
         const SizedBox(height:12),
-        FilledButton.icon(onPressed:busy?null:open,
+        FilledButton.icon(onPressed:busy||!canOpen?null:open,
           style:FilledButton.styleFrom(backgroundColor:p.button,foregroundColor:Colors.white),
-          icon:const Icon(Icons.qr_code),label:Text('attOpen'.tr)),
+          icon:const Icon(Icons.qr_code),label:Text((phase==AttendancePhase.supplemental?'attOpenSupplemental':'attOpen').tr)),
       ])),
       if(working)const Padding(padding:EdgeInsets.symmetric(vertical:12),child:LinearProgressIndicator()),
       if(message!=null) Padding(padding:const EdgeInsets.symmetric(vertical:12),
@@ -205,7 +221,7 @@ class _AttendanceStudentPageState extends State<AttendanceStudentPage> {
   DateTime? captured;
   AttendanceCheckIn? result;
   final pasted=TextEditingController();
-  bool busy=false,scanning=false,demo=false;
+  bool busy=false,scanning=true,demo=false;
   String? message;
 
   Future<Map<String,dynamic>> location() async {
@@ -215,13 +231,7 @@ class _AttendanceStudentPageState extends State<AttendanceStudentPage> {
   }
   Future<void> startCamera() async {
     if(busy)return;
-    setState((){busy=true;message=null;result=null;});
-    try{
-      requireAttendanceAccount(widget.uid);
-      await location();
-      if(mounted)setState(()=>scanning=true);
-    }catch(e){if(mounted)setState(()=>message=attendanceError(e));}
-    finally{if(mounted)setState(()=>busy=false);}
+    setState((){scanning=true;message=null;result=null;});
   }
   Future<void> submit(String qr) async {
     if(busy)return;
@@ -260,22 +270,28 @@ class _AttendanceStudentPageState extends State<AttendanceStudentPage> {
         const SizedBox(height:10),
         Text('attLocationConsent'.tr,style:TextStyle(color:p.muted,fontSize:12)),
         if(RestApiConfig.localDemo) CheckboxListTile(contentPadding:EdgeInsets.zero,
-          value:demo,onChanged:busy||scanning?null:(v)=>setState((){
+          value:demo,onChanged:busy?null:(v)=>setState((){
             demo=v??false;position=null;captured=null;
           }),title:Text('attDemoPosition'.tr)),
         const SizedBox(height:12),
         if(scanning) ...[
-          ClipRRect(borderRadius:BorderRadius.circular(14),child:SizedBox(height:270,
-            child:MobileScanner(onDetect:(capture){
-              if(!scanning||busy)return;
-              final values=capture.barcodes;
-              if(values.isNotEmpty&&values.first.rawValue!=null)submit(values.first.rawValue!);
-            }))),
+          ClipRRect(borderRadius:BorderRadius.circular(14),child:SizedBox(height:320,
+            child:Stack(fit:StackFit.expand,children:[
+              MobileScanner(onDetect:(capture){
+                if(!scanning||busy)return;
+                final values=capture.barcodes;
+                if(values.isNotEmpty&&values.first.rawValue!=null)submit(values.first.rawValue!);
+              }),
+              IgnorePointer(child:Center(child:Container(width:200,height:200,
+                decoration:BoxDecoration(border:Border.all(color:Colors.white,width:2),
+                  borderRadius:BorderRadius.circular(18))))),
+            ]))),
+          Text('attScanHint'.tr,textAlign:TextAlign.center,style:TextStyle(color:p.muted)),
           OutlinedButton(onPressed:()=>setState(()=>scanning=false),child:Text('cancel'.tr)),
         ] else FilledButton.icon(onPressed:busy?null:startCamera,
           style:FilledButton.styleFrom(backgroundColor:p.button,foregroundColor:Colors.white),
           icon:const Icon(Icons.qr_code_scanner),label:Text('attStartCamera'.tr)),
-        if(RestApiConfig.localDemo&&!scanning) ...[
+        if(RestApiConfig.localDemo) ...[
           const SizedBox(height:12),
           TextField(controller:pasted,enabled:!busy,decoration:InputDecoration(
             labelText:'attPasteDemoQr'.tr,border:const OutlineInputBorder())),
@@ -287,15 +303,17 @@ class _AttendanceStudentPageState extends State<AttendanceStudentPage> {
       if(receipt!=null) _panel(p,Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
         Icon(receipt.status=='late'?Icons.schedule:Icons.check_circle,color:receipt.status=='late'?Colors.orange:Colors.green,size:52),
         const SizedBox(height:10),
-        Text((receipt.status=='late'?'attLate':'attPresent').tr,textAlign:TextAlign.center,
+        Text((receipt.kind=='supplemental'?'attSupplementalReceipt':receipt.status=='late'?'attLate':'attPresent').tr,textAlign:TextAlign.center,
           style:TextStyle(color:p.ink,fontWeight:FontWeight.w800,fontSize:23)),
         const SizedBox(height:8),
         Text(receipt.lessonTitle,textAlign:TextAlign.center,style:TextStyle(color:p.ink)),
         Text(DateFormat('dd/MM/yyyy HH:mm:ss').format(receipt.recordedAt.toLocal()),
           textAlign:TextAlign.center,style:TextStyle(color:p.muted)),
+        if(receipt.kind=='supplemental') Text('attSupplementalReceiptHint'.tr,textAlign:TextAlign.center),
         if(receipt.alreadyRecorded) Text('attAlreadyRecorded'.tr,textAlign:TextAlign.center),
         const SizedBox(height:12),
-        TextButton(onPressed:()=>setState(()=>result=null),child:Text('attScanAgain'.tr)),
+        FilledButton(onPressed:()=>Navigator.maybePop(context),child:Text('attDone'.tr)),
+        TextButton(onPressed:startCamera,child:Text('attScanAgain'.tr)),
       ])),
     ]);
   }

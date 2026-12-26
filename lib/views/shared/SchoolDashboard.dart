@@ -111,7 +111,14 @@ class _SchoolDashboardState extends State<SchoolDashboard> {
       label: label,
       child: InkWell(
         key: ValueKey('nav-$key'),
-        onTap: () => setState(() => _selected = index),
+        onTap: () {
+          if (index == 2 && !_lecturer && RestApiConfig.configured && widget.accountUid.isNotEmpty) {
+            Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) =>
+              AttendanceStudentPage(uid: widget.accountUid, schoolId: widget.membership.schoolId)));
+          } else {
+            setState(() => _selected = index);
+          }
+        },
         child: Padding(
           padding: const EdgeInsets.fromLTRB(2, 7, 2, 8),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -148,14 +155,23 @@ class _SchoolDashboardState extends State<SchoolDashboard> {
         ];
       case 2:
         return [
-          ..._heading(p, _qrTitle),
-          if (RestApiConfig.configured && widget.accountUid.isNotEmpty)
-            _lecturer
-              ? _actionTile(p,Icons.calendar_month_outlined,'attChooseLesson'.tr,()=>setState(()=>_selected=1))
-              : _actionTile(p,Icons.qr_code_scanner_rounded,'attStartCamera'.tr,
-                ()=>Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>
-                  AttendanceStudentPage(uid:widget.accountUid,schoolId:widget.membership.schoolId))))
-          else _connectionCard(p, _lecturer ? Icons.qr_code_rounded : Icons.qr_code_scanner_rounded,
+          ..._heading(p, _lecturer && RestApiConfig.configured ? 'attManage'.tr : _qrTitle),
+          if (RestApiConfig.configured && widget.accountUid.isNotEmpty) ...[
+            if (_lecturer) ...[
+              Text('attTodayLessons'.tr, style: _sectionTitle(p)),
+              const SizedBox(height: 10),
+              SchoolSchedulePanel(uid: widget.accountUid, schoolId: widget.membership.schoolId,
+                role: widget.membership.role, schoolName: widget.schoolName, todayOnly: true),
+              const SizedBox(height: 12),
+              _actionTile(p, Icons.calendar_month_outlined, 'attChooseLesson'.tr, () => setState(() => _selected = 1)),
+              const SizedBox(height: 12),
+              _pendingTile(p, Icons.event_busy_outlined, 'attLeaveRequests'.tr),
+              const SizedBox(height: 12),
+              _pendingTile(p, Icons.history, 'attHistory'.tr),
+            ] else _actionTile(p, Icons.qr_code_scanner_rounded, 'attStartCamera'.tr,
+              () => Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) =>
+                AttendanceStudentPage(uid: widget.accountUid, schoolId: widget.membership.schoolId)))),
+          ] else _connectionCard(p, _lecturer ? Icons.qr_code_rounded : Icons.qr_code_scanner_rounded,
             (_lecturer ? 'dashboardOpenUnavailable' : 'dashboardScanUnavailable').tr),
         ];
       case 3:
@@ -256,6 +272,15 @@ class _SchoolDashboardState extends State<SchoolDashboard> {
       Text('dashboardNoSchoolData'.tr, style: const TextStyle(color: Colors.white, height: 1.4)),
     ]),
   );
+
+  Widget _pendingTile(AuthPalette p, IconData icon, String title) => _panel(p,
+    child: Row(children: [
+      _tileIcon(p, icon), const SizedBox(width: 12),
+      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(title, style: TextStyle(color: p.ink, fontWeight: FontWeight.w700)),
+        Text('attComingSoon'.tr, style: TextStyle(color: p.muted, fontSize: 12)),
+      ])),
+    ]));
 
   Widget _connectionCard(AuthPalette p, IconData icon, String description) => _panel(
     p, child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [

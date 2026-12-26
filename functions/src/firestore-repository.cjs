@@ -1,6 +1,7 @@
 'use strict';
 const {TimetableError,assertNoConflicts,validTimeZone,weekWindow,metadataDto} = require('./timetable.cjs');
 
+const {active,graceMinutes,attendanceBounds,millis}=require('./attendance.cjs');
 const {createAttendanceRepository}=require('./attendance-repository.cjs');
 
 function isoDate(value) {
@@ -148,8 +149,28 @@ function createFirestoreRepository(db, now = () => new Date()) {
           .collection('roles').doc(role).collection('sessions')
           .where('startAt', '>=', from).where('startAt', '<', to)
           .orderBy('startAt').limit(51).get();
-      return {source:config.data().mode,
-        items:result.docs.slice(0,50).map(doc => sessionDto(doc.id, doc.data())).filter(Boolean),
+      const items=result.docs.slice(0,50).map(doc=>sessionDto(doc.id,doc.data())).filter(Boolean);
+      const serverInstant=now().getTime();
+      if(role==='lecturer'&&items.length){
+        // Only non-secret availability metadata, never QR material, is sent with a timetable.
+        const policy=(await school.collection('api_config').doc('attendance').get()).data();
+        const grace=graceMinutes(policy);
+        const locks=await db.getAll(...items.map(item=>school.collection('attendance_locks').doc(item.id)));
+        const locked=new Map(locks.map(doc=>[doc.id,doc.data()?.sessionId]));
+        const ids=[...new Set([...locked.values()].filter(id=>typeof id==='string'&&/^[a-f0-9]{32}$/.test(id)))];
+        const docs=ids.length?await db.getAll(...ids.map(id=>school.collection('attendance_rounds').doc(id))):[];
+        const rounds=new Map(docs.map(doc=>[doc.id,doc.data()]));
+        for(const item of items){
+          const bounds=attendanceBounds({startAt:new Date(item.startAt),endAt:new Date(item.endAt)},grace);
+          const round=rounds.get(locked.get(item.id));
+          item.attendance={...bounds,
+            ...(round?.lessonId===item.id&&round.lecturerUid===uid&&active(round,serverInstant)
+              ?{activeUntil:new Date(millis(round.expiresAt)).toISOString()}:{}),
+          };
+        }
+      }
+      return {source:config.data().mode,items,
+        ...(role==='lecturer'?{serverNow:new Date(serverInstant).toISOString()}:{}),
         ...(window?{timeZone,weekStart:window.weekStart,weekEnd:window.weekEnd}:{}),
         ...(result.docs.length>50?{truncated:true}:{})};
     },

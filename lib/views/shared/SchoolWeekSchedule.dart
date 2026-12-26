@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'package:qr_attendly/models/AttendanceSession.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
@@ -33,6 +35,62 @@ class _SchoolWeekScheduleState extends State<SchoolWeekSchedule> {
   static const dayKeys = ['ttMon', 'ttTue', 'ttWed', 'ttThu', 'ttFri', 'ttSat', 'ttSun'];
   DateTime? selectedDay;
   bool grid = false;
+  final _serverClock = Stopwatch()..start();
+  Timer? _attendanceTimer;
+  DateTime get _attendanceNow => widget.now ??
+    widget.schedule.serverNow?.add(_serverClock.elapsed) ?? DateTime.now().toUtc();
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.schedule.role == 'lecturer' && widget.now == null) {
+      _attendanceTimer = Timer.periodic(const Duration(seconds: 10), (_) {
+        if (mounted) setState(() {});
+      });
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant SchoolWeekSchedule oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.schedule != widget.schedule) _serverClock.reset();
+  }
+
+  @override
+  void dispose() {
+    _attendanceTimer?.cancel();
+    _serverClock.stop();
+    super.dispose();
+  }
+
+  Future<void> _openAttendance(ApiScheduleSession row) async {
+    await Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) =>
+      AttendanceLecturerPage(uid: widget.accountUid, schoolId: widget.schedule.schoolId,
+        lessonId: row.id, lessonTitle: row.title)));
+    if (mounted) widget.onRefresh();
+  }
+
+  Widget? _attendanceAction(AuthPalette p, ApiScheduleSession row) {
+    if (widget.schedule.role != 'lecturer' || widget.accountUid.isEmpty ||
+        widget.schedule.serverNow == null || row.attendance == null) return null;
+    final phase = row.attendance!.phase(_attendanceNow);
+    final key = switch (phase) {
+      AttendancePhase.active => 'attShowQr',
+      AttendancePhase.ready => 'attOpen',
+      AttendancePhase.supplemental => 'attOpenSupplemental',
+      AttendancePhase.early => 'attTooEarly',
+      AttendancePhase.ended => 'attEnded',
+    };
+    if (phase == AttendancePhase.early || phase == AttendancePhase.ended) {
+      return Text(key.tr, style: TextStyle(color: p.muted, fontSize: 12));
+    }
+    return FilledButton(
+      key: ValueKey('tt-attendance-${row.id}'),
+      onPressed: () => _openAttendance(row),
+      style: FilledButton.styleFrom(backgroundColor: p.button, foregroundColor: Colors.white),
+      child: Text(key.tr, textAlign: TextAlign.center, style: const TextStyle(fontSize: 12)),
+    );
+  }
 
   DateTime _day(DateTime value) => DateTime.utc(value.year, value.month, value.day);
   DateTime _schoolTime(DateTime instant, tz.Location? zone) =>
@@ -197,14 +255,14 @@ class _SchoolWeekScheduleState extends State<SchoolWeekSchedule> {
         if (_day(start) != _day(end)) Text(DateFormat('dd/MM').format(end),
           style: TextStyle(color: p.muted, fontSize: 10)),
       ]));
-    return Material(color: p.panel, shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(14), side: BorderSide(color: p.border)),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(key: ValueKey('tt-session-${row.id}'),
-        onTap: () => Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) =>
-          SchoolSessionDetail(session: row, schoolName: widget.schoolName, role: widget.schedule.role,
-            schoolId:widget.schedule.schoolId,accountUid:widget.accountUid,
-            start: start, end: end, timeLabel: timeLabel))),
+    final detail = InkWell(key: ValueKey('tt-session-${row.id}'),
+        onTap: () async {
+          await Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) =>
+            SchoolSessionDetail(session: row, schoolName: widget.schoolName, role: widget.schedule.role,
+              schoolId:widget.schedule.schoolId,accountUid:widget.accountUid,
+              start: start, end: end, timeLabel: timeLabel)));
+          if (mounted && widget.schedule.role == 'lecturer') widget.onRefresh();
+        },
         child: Padding(padding: EdgeInsets.all(compact ? 9 : 12),
           child: compact ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             clock, const SizedBox(height: 8), info,
@@ -212,7 +270,20 @@ class _SchoolWeekScheduleState extends State<SchoolWeekSchedule> {
           ]) : Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
             clock, const SizedBox(width: 11), Expanded(child: info),
             Icon(Icons.chevron_right_rounded, color: p.accent, size: 20),
-          ]))));
+          ])));
+    final action = _attendanceAction(p, row);
+    return Material(color: p.panel, shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(14), side: BorderSide(color: p.border)),
+      clipBehavior: Clip.antiAlias,
+      child: action == null ? detail : LayoutBuilder(builder: (context, bounds) {
+        final trailing = Padding(padding: const EdgeInsets.fromLTRB(10, 0, 12, 8), child: action);
+        if (!compact && bounds.maxWidth >= 520) {
+          return Row(children: [Expanded(child: detail), trailing]);
+        }
+        return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          detail, Align(alignment: Alignment.centerRight, child: trailing),
+        ]);
+      }));
   }
 
   Widget _weekGrid(AuthPalette p, List<DateTime> days,

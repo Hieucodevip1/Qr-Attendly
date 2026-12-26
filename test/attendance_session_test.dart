@@ -29,4 +29,24 @@ void main(){
     expect(()=>AttendanceCheckIn.fromJson({...data,'status':'absent'}),throwsFormatException);
     expect(()=>AttendanceCheckIn.fromJson(data,expectedLesson:'other'),throwsFormatException);
   });
+  test('attendance availability follows server time and extension boundary',(){
+    final bounds=AttendanceAvailability.tryFromJson({
+      'opensAt':'2026-12-26T09:45:00Z',
+      'scheduledEndAt':'2026-12-26T10:30:00Z',
+      'extensionUntil':'2026-12-26T11:00:00Z',
+      'activeUntil':'2026-12-26T10:05:00Z',
+    })!;
+    // activeUntil is supplied only when the server reports an active round.
+    final withoutActive=AttendanceAvailability(opensAt:bounds.opensAt,
+      scheduledEndAt:bounds.scheduledEndAt,extensionUntil:bounds.extensionUntil);
+    expect(withoutActive.phase(DateTime.parse('2026-12-26T09:44:00Z')),AttendancePhase.early);
+    expect(withoutActive.phase(DateTime.parse('2026-12-26T10:00:00Z')),AttendancePhase.ready);
+    expect(bounds.phase(DateTime.parse('2026-12-26T10:00:00Z')),AttendancePhase.active);
+    expect(bounds.phase(DateTime.parse('2026-12-26T10:30:00Z')),AttendancePhase.supplemental);
+    expect(bounds.phase(DateTime.parse('2026-12-26T11:00:00Z')),AttendancePhase.ended);
+  });
+  test('supplemental round kind survives decoding',(){
+    final data=AttendanceRound.fromJson({...round(),'kind':'supplemental'},expectedLesson:'lesson-1');
+    expect(data.kind,'supplemental');
+  });
 }

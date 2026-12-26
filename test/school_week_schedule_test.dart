@@ -1,3 +1,4 @@
+import 'package:qr_attendly/models/AttendanceSession.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -85,6 +86,29 @@ void main(){
     await tester.pumpAndSettle();
     expect(find.text('Testing course'),findsOneWidget);
     expect(find.text('Database course'),findsOneWidget);
+    expect(tester.takeException(),isNull);
+  });
+  testWidgets('lecturer action appears on lesson card without narrow-screen overflow',(tester) async {
+    tester.view.physicalSize=const Size(320,720);
+    tester.view.devicePixelRatio=1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final now=DateTime.utc(2026,12,21,3);
+    final row=ApiScheduleSession(id:'direct',title:'Test course',room:'A101',
+      startAt:now.subtract(const Duration(hours:1)),endAt:now.add(const Duration(hours:1)),
+      attendance:AttendanceAvailability(opensAt:now.subtract(const Duration(hours:1)),
+        scheduledEndAt:now.add(const Duration(hours:1)),extensionUntil:now.add(const Duration(minutes:90))));
+    final schedule=ApiSchedule(schoolId:'demo-a',role:'lecturer',source:'demo',
+      sessions:[row],serverNow:now,timeZone:'Asia/Ho_Chi_Minh',
+      weekStart:'2026-12-21',weekEnd:'2026-12-28');
+    await tester.pumpWidget(GetMaterialApp(translations:AppTranslations(),locale:const Locale('vi','VN'),
+      home:Scaffold(body:ListView(children:[
+        SchoolWeekSchedule(schedule:schedule,accountUid:'test-teacher',weekOffset:0,
+          onWeekChanged:(_){},onRefresh:(){},now:now),
+      ]))));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('tt-attendance-direct')),findsOneWidget);
+    expect(find.byKey(const Key('tt-session-direct')),findsOneWidget);
     expect(tester.takeException(),isNull);
   });
 }
