@@ -3,6 +3,7 @@ import 'package:get/get.dart';
 import 'package:qr_attendly/config/app_contact.dart';
 import 'package:qr_attendly/config/rest_api.dart';
 import 'package:qr_attendly/views/shared/SchoolSchedulePanel.dart';
+import 'package:qr_attendly/views/shared/AttendancePages.dart';
 import 'package:qr_attendly/models/SchoolMembership.dart';
 import 'package:qr_attendly/views/shared/AuthShell.dart';
 
@@ -148,7 +149,13 @@ class _SchoolDashboardState extends State<SchoolDashboard> {
       case 2:
         return [
           ..._heading(p, _qrTitle),
-          _connectionCard(p, _lecturer ? Icons.qr_code_rounded : Icons.qr_code_scanner_rounded,
+          if (RestApiConfig.configured && widget.accountUid.isNotEmpty)
+            _lecturer
+              ? _actionTile(p,Icons.calendar_month_outlined,'attChooseLesson'.tr,()=>setState(()=>_selected=1))
+              : _actionTile(p,Icons.qr_code_scanner_rounded,'attStartCamera'.tr,
+                ()=>Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>
+                  AttendanceStudentPage(uid:widget.accountUid,schoolId:widget.membership.schoolId))))
+          else _connectionCard(p, _lecturer ? Icons.qr_code_rounded : Icons.qr_code_scanner_rounded,
             (_lecturer ? 'dashboardOpenUnavailable' : 'dashboardScanUnavailable').tr),
         ];
       case 3:

@@ -1,6 +1,8 @@
 'use strict';
 const {TimetableError,assertNoConflicts,validTimeZone,weekWindow,metadataDto} = require('./timetable.cjs');
 
+const {createAttendanceRepository}=require('./attendance-repository.cjs');
+
 function isoDate(value) {
   const date = value && typeof value.toDate === 'function' ? value.toDate() : null;
   return date instanceof Date && Number.isFinite(date.getTime()) ? date.toISOString() : null;
@@ -31,6 +33,7 @@ function createFirestoreRepository(db, now = () => new Date()) {
   }
   const forbidden = () => new TimetableError(403,'SCHOOL_ADMIN_REQUIRED','School administrator required.');
   return {
+    attendance:createAttendanceRepository(db,now),
     async schoolAdmin(uid,schoolId) {
       const [grant,legacy]=await Promise.all([adminRef(uid,schoolId).get(),overrideRef(uid).get()]);
       return isAdmin(grant.data(),legacy.data(),schoolId);

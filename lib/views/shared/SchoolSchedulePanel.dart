@@ -88,7 +88,7 @@ class _SchoolSchedulePanelState extends State<SchoolSchedulePanel> {
         }
         return SchoolWeekSchedule(
           key: ValueKey('${widget.schoolId}:${widget.role}:${data.weekStart ?? _weekOffset}'),
-          schedule: data, schoolName: widget.schoolName, todayOnly: widget.todayOnly,
+          schedule: data, schoolName: widget.schoolName, accountUid:widget.uid, todayOnly: widget.todayOnly,
           weekOffset: _weekOffset, onWeekChanged: _move,
           onRefresh: () => setState(() => _future = _load()),
         );

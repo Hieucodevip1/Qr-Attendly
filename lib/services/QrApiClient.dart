@@ -95,5 +95,26 @@ class QrApiClient {
     return decoded;
   }
 
+  Future<Map<String, dynamic>> attendance({
+    required String schoolId, required String action, required Map<String, dynamic> data,
+  }) async {
+    if (!RegExp(r'^[a-z0-9][a-z0-9-]{0,39}$').hasMatch(schoolId) ||
+        !['open','status','close','check-in'].contains(action)) {
+      throw const QrApiException('INVALID_SCOPE');
+    }
+    final uri = _uri('/v1/schools/$schoolId/attendance/$action', {});
+    // No automatic write retry: an ambiguous response is handled by a fresh status read.
+    final response = await _send(uri, false, method: 'POST', data: data);
+    final decoded = jsonDecode(utf8.decode(response.bodyBytes));
+    if (decoded is! Map<String, dynamic>) throw const FormatException('Invalid attendance response.');
+    if (response.statusCode != 200) {
+      final error = decoded['error'];
+      final code = error is Map ? error['code'] : null;
+      throw QrApiException(code is String ? code : 'REQUEST_FAILED', status: response.statusCode);
+    }
+    if (decoded['schoolId'] != schoolId) throw const FormatException('Invalid school scope.');
+    return decoded;
+  }
+
   void close() => _client.close();
 }

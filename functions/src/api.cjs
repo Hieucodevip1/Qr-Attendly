@@ -1,5 +1,6 @@
 'use strict';
 const {TimetableError, parseImport} = require('./timetable.cjs');
+const {AttendanceError,parseAttendance}=require('./attendance.cjs');
 
 // Pure HTTP contract; Firebase and the source adapter are injected.
 class ApiError extends Error {
@@ -52,6 +53,18 @@ function createApiHandler({verifyToken, repository, onError = () => {}}) {
     res.set('X-Content-Type-Options', 'nosniff');
     try {
       const path = req.path;
+      const attendanceMatch=/^\/v1\/schools\/([a-z0-9][a-z0-9-]{0,39})\/attendance\/(open|status|close|check-in)$/.exec(path);
+      if(attendanceMatch){
+        if(req.method!=='POST'){
+          res.set('Allow','POST');
+          throw new ApiError(405,'METHOD_NOT_ALLOWED','Only POST is supported.');
+        }
+        const [,schoolId,action]=attendanceMatch;
+        const uid=await authenticate(req);
+        await authorizeSchool(uid,schoolId,action==='check-in'?'student':'lecturer');
+        const data=parseAttendance(action,req.body);
+        return res.status(200).json(await repository.attendance(uid,schoolId,action,data));
+      }
       const adminMatch = /^\/v1\/schools\/([a-z0-9][a-z0-9-]{0,39})\/timetable\/(roster|preview|import)$/.exec(path);
       if (adminMatch) {
         const [,schoolId,action] = adminMatch;
@@ -105,7 +118,7 @@ function createApiHandler({verifyToken, repository, onError = () => {}}) {
         ...(schedule.timeZone ? {timeZone:schedule.timeZone,weekStart:schedule.weekStart,weekEnd:schedule.weekEnd} : {}),
         ...(schedule.truncated ? {truncated:true} : {})});
     } catch (error) {
-      if (error instanceof ApiError || error instanceof TimetableError) {
+      if (error instanceof ApiError || error instanceof TimetableError || error instanceof AttendanceError) {
         return res.status(error.status).json({error:{code:error.code, message:error.message}});
       }
       // Never log request headers, identity tokens, student data or raw errors.

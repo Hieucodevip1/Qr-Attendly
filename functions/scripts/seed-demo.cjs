@@ -45,6 +45,13 @@ async function seed() {
     .set({role:'school_admin',status:'active',schoolId:'demo-api-school',approvedBy:'demo-seed',approvedAt:Timestamp.now()});
   const day = new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Ho_Chi_Minh',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
   const midnight = new Date(day+'T00:00:00+07:00');
+  // Keep two synthetic lessons, with one available for live attendance testing.
+  const current=new Date();
+  const liveStart=new Date(Math.max(midnight.getTime(),current.getTime()-5*60_000));
+  const liveEnd=new Date(current.getTime()+55*60_000);
+  let otherStart=new Date(midnight.getTime()+14*3600000);
+  if(otherStart<liveEnd&&new Date(otherStart.getTime()+2*3600000)>liveStart)
+    otherStart=new Date(midnight.getTime()+33*3600000);
   for (const user of users.filter(v => v.role)) {
     await db.collection('users').doc(user.uid).collection('memberships')
         .doc(user.role + '__demo-api-school').set({schoolId:'demo-api-school', role:user.role,
@@ -54,12 +61,12 @@ async function seed() {
     for (const [id, title, hour] of [
       ['demo-01','Demo — Software Engineering',9], ['demo-02','Demo — Database Systems',14],
     ]) {
-      const start = new Date(midnight.getTime()+hour*3600000);
-      const end = new Date(start.getTime()+2*3600000);
+      const start = id==='demo-01'?liveStart:otherStart;
+      const end = id==='demo-01'?liveEnd:new Date(start.getTime()+2*3600000);
       const record={title,room:'DEMO-A101',semester:'HK1',courseCode:id.toUpperCase(),
         academicYear:'2026-2027',sectionCode:'DEMO-'+id.slice(-2),classCode:'DEMO-IT01',groupCode:'01',
         lecturerName:'Demo Lecturer',credits:id==='demo-01'?3:4,
-        periodStart:hour===9?3:7,periodEnd:hour===9?4:8,
+        ...(id==='demo-02'?{periodStart:7,periodEnd:8}:{}),
         startAt:Timestamp.fromDate(start), endAt:Timestamp.fromDate(end)};
       await schedule.doc(id).set(record);
       await school.collection('timetable_sessions').doc(id).set({...record,schoolId:'demo-api-school',

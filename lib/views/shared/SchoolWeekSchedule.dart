@@ -5,13 +5,15 @@ import 'package:timezone/data/latest.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
 import 'package:qr_attendly/models/ApiSchedule.dart';
 import 'package:qr_attendly/views/shared/AuthShell.dart';
+import 'package:qr_attendly/config/rest_api.dart';
+import 'package:qr_attendly/views/shared/AttendancePages.dart';
 
 /// Renders only the timetable returned by the authorized REST endpoint.
 /// This widget has no Firestore or Auth dependency, so navigation and layout
 /// can be tested without a Firebase instance.
 class SchoolWeekSchedule extends StatefulWidget {
   final ApiSchedule schedule;
-  final String schoolName;
+  final String schoolName, accountUid;
   final bool todayOnly;
   final int weekOffset;
   final ValueChanged<int> onWeekChanged;
@@ -19,7 +21,7 @@ class SchoolWeekSchedule extends StatefulWidget {
   final DateTime? now;
 
   const SchoolWeekSchedule({super.key, required this.schedule,
-    this.schoolName = '', this.todayOnly = false, required this.weekOffset,
+    this.schoolName = '', this.accountUid = '', this.todayOnly = false, required this.weekOffset,
     required this.onWeekChanged, required this.onRefresh, this.now});
 
   @override
@@ -201,6 +203,7 @@ class _SchoolWeekScheduleState extends State<SchoolWeekSchedule> {
       child: InkWell(key: ValueKey('tt-session-${row.id}'),
         onTap: () => Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) =>
           SchoolSessionDetail(session: row, schoolName: widget.schoolName, role: widget.schedule.role,
+            schoolId:widget.schedule.schoolId,accountUid:widget.accountUid,
             start: start, end: end, timeLabel: timeLabel))),
         child: Padding(padding: EdgeInsets.all(compact ? 9 : 12),
           child: compact ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -244,10 +247,11 @@ String _period(ApiScheduleSession session) {
 
 class SchoolSessionDetail extends StatelessWidget {
   final ApiScheduleSession session;
-  final String schoolName, role, timeLabel;
+  final String schoolName, role, timeLabel, schoolId, accountUid;
   final DateTime start, end;
   const SchoolSessionDetail({super.key, required this.session, required this.schoolName,
-    required this.role, required this.timeLabel, required this.start, required this.end});
+    required this.role, required this.timeLabel, required this.start, required this.end,
+    this.schoolId = '', this.accountUid = ''});
 
   Widget _field(AuthPalette p, String label, String value) => Padding(
     padding: const EdgeInsets.symmetric(vertical: 7),
@@ -305,7 +309,15 @@ class SchoolSessionDetail extends StatelessWidget {
               Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text('dashboardAttendance'.tr, style: TextStyle(color: p.ink, fontWeight: FontWeight.w800)),
                 const SizedBox(height: 5),
-                Text((role == 'lecturer' ? 'ttLecturerAttendancePending' : 'ttStudentAttendancePending').tr,
+                if (RestApiConfig.configured && accountUid.isNotEmpty && schoolId.isNotEmpty)
+                  FilledButton.icon(key:const Key('att-from-lesson'),
+                    onPressed:()=>Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>
+                      role=='lecturer'
+                        ? AttendanceLecturerPage(uid:accountUid,schoolId:schoolId,lessonId:session.id,lessonTitle:session.title)
+                        : AttendanceStudentPage(uid:accountUid,schoolId:schoolId,lessonId:session.id,lessonTitle:session.title))),
+                    style:FilledButton.styleFrom(backgroundColor:p.button,foregroundColor:Colors.white),
+                    icon:const Icon(Icons.qr_code_scanner),label:Text((role=='lecturer'?'attOpen':'attStudentTitle').tr))
+                else Text((role == 'lecturer' ? 'ttLecturerAttendancePending' : 'ttStudentAttendancePending').tr,
                   style: TextStyle(color: p.muted)),
               ])),
             ])),

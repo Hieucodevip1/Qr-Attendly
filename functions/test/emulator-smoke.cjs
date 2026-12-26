@@ -71,6 +71,39 @@ async function main() {
   assert.equal(imported.credits,3);
   assert.equal(imported.studentUids,undefined);
   assert.equal((await read('lecturer',lecturer)).some(s=>s.id===id),true);
-  console.log('Emulator REST smoke test passed (Auth + Functions + Firestore + timetable).');
+  async function attendance(action,idToken,body){
+    return fetch(base+prefix+'/attendance/'+action,{method:'POST',
+      headers:{Authorization:'Bearer '+idToken,'Content-Type':'application/json'},body:JSON.stringify(body)});
+  }
+  const loc={latitude:13,longitude:109,accuracy:5,mocked:false};
+  const settings={lessonId:'demo-01',radius:50,durationMinutes:5,lateAfterMinutes:2,...loc};
+  assert.equal((await attendance('open',student,settings)).status,403);
+  const prior=await attendance('status',lecturer,{lessonId:'demo-01'});
+  assert.equal(prior.status,200);
+  const priorBody=await prior.json();
+  if(priorBody.active)assert.equal((await attendance('close',lecturer,{lessonId:'demo-01',sessionId:priorBody.sessionId})).status,200);
+  const opened=await attendance('open',lecturer,settings);
+  assert.equal(opened.status,200);
+  const activeRound=await opened.json();
+  assert.equal(activeRound.active,true);assert.equal(activeRound.secret,undefined);
+  const fresh=async()=> (await (await attendance('status',lecturer,{lessonId:'demo-01'})).json()).qr;
+  async function scan(overrides={}){
+    for(let attempt=0;attempt<3;attempt++){
+      const response=await attendance('check-in',student,{qr:await fresh(),deviceId:'a'.repeat(64),...loc,...overrides});
+      const body=await response.json();
+      if(body.error?.code!=='QR_EXPIRED')return {status:response.status,body};
+    }
+    throw Error('QR rotated repeatedly during smoke test.');
+  }
+  assert.equal((await scan({latitude:13.01})).status,403);
+  const receipt=await scan();
+  assert.equal(receipt.status,200);assert.equal(receipt.body.status,'present');
+  assert.equal((await scan()).body.alreadyRecorded,true);
+  const secretDoc=await fetch('http://127.0.0.1:8188/v1/projects/'+projectId+
+    '/databases/(default)/documents/schools/demo-api-school/attendance_rounds/'+activeRound.sessionId,
+    {headers:{Authorization:'Bearer '+student}});
+  assert.equal(secretDoc.status,403);
+  assert.equal((await attendance('close',lecturer,{lessonId:'demo-01',sessionId:activeRound.sessionId})).status,200);
+  console.log('Emulator REST smoke test passed (Auth + Functions + Firestore + timetable + attendance).');
 }
 main().catch(error=>{console.error(error.message);process.exitCode=1;});
