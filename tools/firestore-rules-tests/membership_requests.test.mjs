@@ -1,7 +1,7 @@
 import { before, after, test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
-import { writeBatch, collectionGroup, getDocs, where, query, doc, getDoc, setDoc, updateDoc, deleteDoc, serverTimestamp } from 'firebase/firestore';
+import { writeBatch, collection, collectionGroup, getDocs, where, query, doc, getDoc, setDoc, updateDoc, deleteDoc, serverTimestamp } from 'firebase/firestore';
 
 // Prevent tests from ever targeting a real project.
 if (!/^(127\.0\.0\.1|localhost):\d+$/.test(process.env.FIRESTORE_EMULATOR_HOST ?? '')) {
@@ -107,4 +107,113 @@ test('school review is scoped, atomic and cannot be replayed or self-approved', 
   await assertFails(decide(admin,'reviewer','demoUser','b',null,'rejected'));
   await assertSucceeds(decide(root,'root','demoUser','a',null,'rejected'));
   await assertFails(decide(root,'root','demoUser','a'));
+});
+
+const regPath = (uid, school) => 'users/' + uid + '/school_registration_requests/' + school;
+const grantPath = (uid, school) => 'users/' + uid + '/school_admins/' + school;
+const registration = (uid, school, extra = {}) => ({
+  schoolId: school, name: 'Registration Demo ' + school, countryCode: 'SG',
+  website: 'https://school.example.test', representativeName: 'Demo Representative',
+  contactEmail: uid + '@example.test', status: 'pending', createdAt: serverTimestamp(), ...extra,
+});
+function register(db, uid, school, extra = {}) {
+  return setDoc(doc(db, regPath(uid, school)), registration(uid, school, extra));
+}
+function reviewRegistration(db, who, uid, school, {status='approved', createSchool=true, createGrant=true, grantRole='school_admin'} = {}) {
+  const data = registration(uid, school);
+  const batch = writeBatch(db);
+  batch.update(doc(db, regPath(uid, school)), {status, reviewedBy:who, reviewedAt:serverTimestamp()});
+  if (createSchool) batch.set(doc(db, 'schools/' + school), {
+    code:school, name:data.name, countryCode:data.countryCode, website:data.website,
+    status:'active', createdAt:serverTimestamp(),
+  });
+  if (createGrant) batch.set(doc(db, grantPath(uid,school)), {
+    schoolId:school, role:grantRole, status:'active', approvedBy:who, approvedAt:serverTimestamp(),
+  });
+  return batch.commit();
+}
+test('school registrations are private, verified, and do not grant privileges before approval', async () => {
+  await env.withSecurityRulesDisabled(async ctx => {
+    await setDoc(doc(ctx.firestore(), 'admins/reg-root'), {role:'platform_admin'});
+  });
+  const rep = account('rep');
+  const root = account('reg-root');
+  const school = 'sg-registration-a';
+  await assertSucceeds(register(rep,'rep',school));
+  await assertSucceeds(register(rep,'rep','sg-registration-b'));
+  await assertSucceeds(getDocs(collection(rep,'users/rep/school_registration_requests')));
+  await assertSucceeds(getDocs(collectionGroup(root,'school_registration_requests')));
+  await assertFails(getDocs(collectionGroup(rep,'school_registration_requests')));
+  await assertFails(getDoc(doc(account('outsider'),regPath('rep',school))));
+  await assertFails(register(account('unverified-reg',false),'unverified-reg','sg-unverified'));
+  await assertFails(register(rep,'other','sg-other'));
+  await assertFails(register(rep,'rep','sg-fake-status',{status:'approved'}));
+  await assertFails(register(rep,'rep','sg-fake-email',{contactEmail:'other@example.test'}));
+  await assertFails(register(rep,'rep','sg-bad-country',{countryCode:'ZZ'}));
+  await assertFails(register(rep,'rep','sg-bad-url',{website:'http://school.example.test'}));
+  await assertFails(register(rep,'rep','a'));
+  await assertFails(setDoc(doc(rep,'schools/'+school),{name:'Forged school'}));
+  await assertFails(setDoc(doc(rep,grantPath('rep',school)),{schoolId:school,role:'school_admin',status:'active'}));
+  await assertFails(updateDoc(doc(rep,regPath('rep',school)),{status:'approved'}));
+  await assertFails(deleteDoc(doc(rep,regPath('rep',school))));
+  const pendingSchool = await assertSucceeds(getDoc(doc(rep,'schools/'+school)));
+  if (pendingSchool.exists()) throw new Error('Pending school became public.');
+});
+
+test('school approval creates matching public school and scoped admin atomically; no self-approval or collision', async () => {
+  const rep = account('rep');
+  const root = account('reg-root');
+  const school = 'sg-registration-a';
+  await assertSucceeds(register(account('competing-rep'),'competing-rep',school));
+  await assertSucceeds(register(root,'reg-root','sg-self'));
+  await assertFails(reviewRegistration(root,'reg-root','reg-root','sg-self'));
+  await assertFails(reviewRegistration(rep,'rep','rep',school));
+  await assertFails(reviewRegistration(account('reg-root',false),'reg-root','rep',school));
+  await assertFails(reviewRegistration(root,'reg-root','rep',school,{createGrant:false}));
+  await assertFails(reviewRegistration(root,'reg-root','rep',school,{createSchool:false}));
+  await assertFails(reviewRegistration(root,'reg-root','rep',school,{grantRole:'platform_admin'}));
+  await assertSucceeds(reviewRegistration(root,'reg-root','rep',school));
+  await assertSucceeds(reviewRegistration(root,'reg-root','rep','sg-registration-b'));
+  const approved = await assertSucceeds(getDoc(doc(rep,'schools/'+school)));
+  if (approved.data()?.status !== 'active' || approved.data()?.contactEmail !== undefined) {
+    throw new Error('Public school data is incorrect or leaks representative email.');
+  }
+  const grants = await assertSucceeds(getDocs(collection(rep,'users/rep/school_admins')));
+  if (grants.size !== 2) throw new Error('Expected two school-specific admin grants.');
+  await assertFails(getDoc(doc(account('outsider'),grantPath('rep',school))));
+  await assertFails(reviewRegistration(root,'reg-root','rep',school));
+  await assertFails(reviewRegistration(root,'reg-root','competing-rep',school));
+  await assertSucceeds(reviewRegistration(root,'reg-root','competing-rep',school,
+    {status:'rejected',createSchool:false,createGrant:false}));
+  const otherGrant = await assertSucceeds(getDoc(doc(account('competing-rep'),grantPath('competing-rep',school))));
+  if (otherGrant.exists()) throw new Error('Rejected request granted admin rights.');
+});
+
+test('new school admin can review memberships for both granted schools, never another school or global registration', async () => {
+  const rep = account('rep');
+  const student = account('new-enrollment');
+  const school = 'sg-registration-a';
+  await assertSucceeds(setDoc(doc(student,path('new-enrollment','student',school)),payload(school,'student')));
+  await assertSucceeds(setDoc(doc(student,path('new-enrollment','student','sg-registration-b')),payload('sg-registration-b','student')));
+  await assertSucceeds(setDoc(doc(student,path('new-enrollment','student','a')),payload('a','student')));
+  const list = (db, id) => getDocs(query(collectionGroup(db,'membership_requests'),where('schoolId','==',id)));
+  await assertSucceeds(list(rep,school));
+  await assertSucceeds(list(rep,'sg-registration-b'));
+  await assertFails(list(rep,'a'));
+  await assertFails(list(account('rep',false),school));
+  await assertFails(getDocs(collectionGroup(rep,'school_registration_requests')));
+  await assertFails(reviewRegistration(rep,'rep','reg-root','sg-self'));
+  await assertFails(getDoc(doc(rep,'session_attendance/demo')));
+  await assertFails(setDoc(doc(rep,'admins/rep'),{role:'platform_admin'}));
+  function approve(db, id) {
+    const batch = writeBatch(db);
+    batch.update(doc(db,path('new-enrollment','student',id)),
+      {status:'approved',reviewedBy:'rep',reviewedAt:serverTimestamp()});
+    batch.set(doc(db,'users/new-enrollment/memberships/student__'+id),
+      {schoolId:id,role:'student',status:'active',approvedBy:'rep',approvedAt:serverTimestamp()});
+    return batch.commit();
+  }
+  await assertFails(approve(rep,'a'));
+  await assertSucceeds(approve(rep,school));
+  await assertSucceeds(approve(rep,'sg-registration-b'));
 });

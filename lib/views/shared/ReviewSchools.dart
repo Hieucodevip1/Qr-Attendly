@@ -3,40 +3,95 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:qr_attendly/views/shared/AuthShell.dart';
+import 'package:qr_attendly/views/shared/SchoolRegistrationPage.dart';
 
 typedef RequestDoc = QueryDocumentSnapshot<Map<String, dynamic>>;
 
+class _ReviewAccess {
+  final bool platform;
+  final List<String> schools;
+  const _ReviewAccess(this.platform, this.schools);
+}
+
 class ReviewEntry extends StatefulWidget {
   final String uid;
-  const ReviewEntry({super.key, required this.uid});
+  final Map<String, String> schoolNames;
+  const ReviewEntry({super.key, required this.uid, this.schoolNames = const {}});
   @override
   State<ReviewEntry> createState() => _ReviewEntryState();
 }
 
 class _ReviewEntryState extends State<ReviewEntry> {
-  late final permission = FirebaseFirestore.instance.collection('admins')
-      .doc(widget.uid).get(const GetOptions(source: Source.server));
+  late Future<_ReviewAccess> permission = _load();
+
+  Future<_ReviewAccess> _load() async {
+    final db = FirebaseFirestore.instance;
+    final uid = widget.uid;
+    if (FirebaseAuth.instance.currentUser?.uid != uid) throw StateError('Account changed.');
+    final override = await db.collection('admins').doc(uid)
+        .get(const GetOptions(source: Source.server));
+    final grants = await db.collection('users').doc(uid).collection('school_admins')
+        .get(const GetOptions(source: Source.server));
+    if (FirebaseAuth.instance.currentUser?.uid != uid) throw StateError('Account changed.');
+    final data = override.data();
+    final platform = data?['role'] == 'platform_admin';
+    final school = data?['schoolId'];
+    final schools = <String>{
+      if (data?['role'] == 'admin' && school is String && school.isNotEmpty) school,
+      for (final doc in grants.docs)
+        if (doc.data()['role'] == 'school_admin' && doc.data()['status'] == 'active'
+            && doc.data()['schoolId'] == doc.id) doc.id,
+    }.toList()..sort();
+    return _ReviewAccess(platform, schools);
+  }
+
+  Widget _action(BuildContext context, IconData icon, String title, VoidCallback open) {
+    final p = AuthPalette.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: OutlinedButton(
+        style: OutlinedButton.styleFrom(foregroundColor: p.accent,
+          side: BorderSide(color: p.border), minimumSize: const Size.fromHeight(46)),
+        onPressed: open,
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Icon(icon, size: 20), const SizedBox(width: 8),
+          Flexible(child: Text(title, textAlign: TextAlign.center)),
+        ]),
+      ),
+    );
+  }
 
   @override
-  Widget build(BuildContext context) => FutureBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+  Widget build(BuildContext context) => FutureBuilder<_ReviewAccess>(
     future: permission,
     builder: (context, snapshot) {
-      final data = snapshot.data?.data();
-      final platform = data?['role'] == 'platform_admin';
-      final school = data?['schoolId'];
-      if (!platform && (data?['role'] != 'admin' || school is! String || school.isEmpty)) {
+      if (snapshot.hasError) return TextButton(
+        onPressed: () => setState(() => permission = _load()),
+        child: Text('schoolAdminLoadError'.tr));
+      final access = snapshot.data;
+      if (access == null || (!access.platform && access.schools.isEmpty)) {
         return const SizedBox.shrink();
       }
-      return Padding(
-        padding: const EdgeInsets.only(bottom: 16),
-        child: OutlinedButton.icon(
-          icon: const Icon(Icons.fact_check_outlined),
-          label: Text('reviewSchools'.tr),
-          style: OutlinedButton.styleFrom(foregroundColor: AuthPalette.of(context).accent),
-          onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
-            builder: (_) => _ReviewSchools(school: platform ? null : school as String))),
-        ),
-      );
+      final p = AuthPalette.of(context);
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Text((access.platform ? 'schoolPlatformManagement' : 'schoolAdminManagement').tr,
+          style: TextStyle(color: p.ink, fontSize: 17, fontWeight: FontWeight.w700)),
+        const SizedBox(height: 10),
+        if (access.platform) ...[
+          _action(context, Icons.account_balance_outlined, 'schoolRegistrationReview'.tr,
+            () => Navigator.of(context).push(MaterialPageRoute<void>(
+              builder: (_) => SchoolRegistrationReview(reviewer: widget.uid)))),
+          _action(context, Icons.fact_check_outlined, 'reviewSchools'.tr,
+            () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const _ReviewSchools()))),
+        ] else
+          for (final school in access.schools) ...[
+            Text(widget.schoolNames[school] ?? school, style: TextStyle(color: p.muted)),
+            _action(context, Icons.fact_check_outlined, 'reviewSchools'.tr,
+              () => Navigator.of(context).push(MaterialPageRoute<void>(
+                builder: (_) => _ReviewSchools(school: school)))),
+          ],
+        const SizedBox(height: 10),
+      ]);
     },
   );
 }
@@ -121,6 +176,10 @@ class _ReviewSchoolsState extends State<_ReviewSchools> {
         Text('reviewSchools'.tr, style: TextStyle(color: p.ink,
           fontWeight: FontWeight.w800, fontSize: 24)),
         const SizedBox(height: 12),
+        if (widget.school != null) ...[
+          Text(widget.school!, style: TextStyle(color: p.accent, fontWeight: FontWeight.w700)),
+          const SizedBox(height: 8),
+        ],
         Text('reviewUidHint'.tr, style: TextStyle(color: p.muted)),
         const SizedBox(height: 16),
         FutureBuilder<List<RequestDoc>>(

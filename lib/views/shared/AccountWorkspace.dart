@@ -1,4 +1,5 @@
 import 'package:qr_attendly/views/shared/ReviewSchools.dart';
+import 'package:qr_attendly/views/shared/SchoolRegistrationPage.dart';
 import 'package:qr_attendly/views/shared/SchoolDashboard.dart';
 import 'package:qr_attendly/models/SchoolMembership.dart';
 import 'package:qr_attendly/services/SchoolMembershipService.dart';
@@ -276,7 +277,25 @@ class _AccountWorkspaceState extends State<AccountWorkspace> {
         ] else ...[
           Text(_user!.email ?? '', style: TextStyle(color: p.muted)),
           const SizedBox(height: 20),
-          if (verified) ReviewEntry(uid: _user!.uid),
+          if (verified) ...[
+            ReviewEntry(key: ValueKey(_user!.uid), uid: _user!.uid,
+              schoolNames: {for (final s in _schools) s.id: s.name}),
+            OutlinedButton(
+              style: OutlinedButton.styleFrom(foregroundColor: p.accent,
+                side: BorderSide(color: p.border), minimumSize: const Size.fromHeight(46)),
+              onPressed: _busy ? null : () async {
+                await Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) =>
+                  SchoolRegistrationPage(uid: _user!.uid, email: _user!.email ?? '')));
+                if (mounted) await _load();
+              },
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Icon(Icons.add_business_outlined, color: p.accent, size: 20),
+                const SizedBox(width: 8),
+                Flexible(child: Text('schoolRegister'.tr, textAlign: TextAlign.center)),
+              ]),
+            ),
+            const SizedBox(height: 16),
+          ],
           if (_membershipError)
             _notice(p, 'dashboardMembershipUnavailable'.tr, Icons.cloud_off_outlined),
           if (verified && _memberships.isNotEmpty) ...[
