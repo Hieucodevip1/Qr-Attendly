@@ -68,8 +68,14 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('dashboardNotifications'.tr), findsOneWidget);
         expect(tester.takeException(), isNull);
-        await tester.pageBack();
+        // Use the actual localized Material back button, not an English tooltip.
+        final back = find.byKey(const Key('dashboard-detail-back'));
+        expect(back, findsOneWidget);
+        await tester.tap(back);
         await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('dashboard-page-home')), findsOneWidget);
+        expect(back, findsNothing);
+        expect(tester.takeException(), isNull);
 
         await tester.tap(find.byKey(const Key('nav-account')));
         await tester.pumpAndSettle();

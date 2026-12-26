@@ -347,6 +347,7 @@ class _SchoolDashboardState extends State<SchoolDashboard> {
       return Scaffold(
         backgroundColor: p.background,
         appBar: AppBar(backgroundColor: p.background, foregroundColor: p.ink,
+          leading: const BackButton(key: Key('dashboard-detail-back')),
           title: Text(title, maxLines: 2, overflow: TextOverflow.ellipsis)),
         body: SafeArea(child: Center(child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 880),
