@@ -10,6 +10,7 @@ import 'package:qr_attendly/bindings/LectureBindings.dart';
 import 'package:qr_attendly/bindings/SharedBindings.dart';
 import 'package:qr_attendly/bindings/StudentBindings.dart';
 import 'package:qr_attendly/config/theme.dart';
+import 'package:qr_attendly/config/account_v2.dart';
 import 'package:qr_attendly/utils/showAlert.dart';
 import 'package:qr_attendly/views/shared/SchoolCatalog.dart';
 
@@ -26,6 +27,8 @@ import 'package:qr_attendly/views/shared/TermsConidtion.dart';
 // Shared Views
 import 'package:qr_attendly/views/shared/Welcome.dart';
 import 'package:qr_attendly/views/shared/AccountSignIn.dart';
+import 'package:qr_attendly/views/shared/AccountSignUp.dart';
+import 'package:qr_attendly/views/shared/AccountWorkspace.dart';
 import 'package:qr_attendly/views/shared/Role.dart';
 import 'package:qr_attendly/views/shared/Settings.dart';
 import 'package:qr_attendly/views/shared/ImportSchedule.dart';
@@ -92,7 +95,12 @@ void main() async {
   final user = firebaseReady ? FirebaseAuth.instance.currentUser : null;
   final role = box.read('role');
   String initialRoute = '/';
-  if (user != null && role != null) {
+  if (user != null && AccountV2.enabled) {
+    // Restore identity, not a cached authorization scope.
+    await box.remove('role');
+    await box.remove('schoolId');
+    initialRoute = '/AccountWorkspace';
+  } else if (user != null && role != null) {
     if (role == 'student') {
       initialRoute = '/StudentNavigation';
     } else if (role == 'lecture') {
@@ -138,6 +146,10 @@ class MyApp extends StatelessWidget {
           // Shared
           GetPage(name: '/', page: () => WelcomePage()),
           GetPage(name: '/AccountSignIn', page: () => const AccountSignIn()),
+          if (AccountV2.enabled) ...[
+            GetPage(name: '/AccountSignUp', page: () => const AccountSignUp()),
+            GetPage(name: '/AccountWorkspace', page: () => const AccountWorkspace()),
+          ],
           GetPage(name: '/Settings', page: () => Settings()),
           GetPage(name: '/ImportSchedule', page: () => const ImportSchedule()),
           GetPage(name: '/SchoolCatalog', page: () => const SchoolCatalog()),
@@ -161,7 +173,7 @@ class MyApp extends StatelessWidget {
           GetPage(name: '/StudentDashboard', page: () => StudentDashboard()),
           GetPage(name: '/StudentNavigation', page: () => StudentNavigation()),
           GetPage(name: '/Signin_student', page: () => SigninStudent()),
-          GetPage(name: '/Signup_student', page: () => SignupStudent()),
+          GetPage(name: '/Signup_student', page: () => AccountV2.enabled ? const AccountSignUp() : SignupStudent()),
           GetPage(name: '/Student_Profile', page: () => ProfileStudent()),
           GetPage(
             name: '/Modules',
@@ -194,7 +206,7 @@ class MyApp extends StatelessWidget {
           GetPage(name: '/LectureDashboard', page: () => LectureDashboard()),
           GetPage(name: '/LectureNavigation', page: () => LectureNavigation()),
           GetPage(name: '/Signin_lecture', page: () => SigninLecture()),
-          GetPage(name: '/Signup_lecture', page: () => SignupLecture()),
+          GetPage(name: '/Signup_lecture', page: () => AccountV2.enabled ? const AccountSignUp() : SignupLecture()),
           GetPage(name: '/Lecture_Profile', page: () => ProfileLecture()),
           GetPage(name: '/GenerateQr', page: () => GenerateQr()),
           GetPage(name: '/Announcement', page: () => Announcement()),

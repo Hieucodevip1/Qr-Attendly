@@ -1,0 +1,329 @@
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/material.dart';
+import 'package:get/get.dart';
+import 'package:get_storage/get_storage.dart';
+import 'package:qr_attendly/config/app_contact.dart';
+import 'package:qr_attendly/controllers/Shared/UserSessionController.dart';
+import 'package:qr_attendly/models/LegacyAccountAccess.dart';
+import 'package:qr_attendly/models/SchoolMembershipRequest.dart';
+import 'package:qr_attendly/services/LegacyAccountService.dart';
+import 'package:qr_attendly/services/MembershipRequestService.dart';
+import 'package:qr_attendly/services/NotificationServices.dart';
+import 'package:qr_attendly/services/OrgService.dart';
+import 'package:qr_attendly/utils/showAlert.dart';
+import 'package:qr_attendly/views/shared/AuthSchoolPicker.dart';
+import 'package:qr_attendly/views/shared/AuthShell.dart';
+import 'package:qr_attendly/views/shared/AuthSignupForm.dart';
+
+/// Identity is independent from permission. Each school request is pending;
+/// only the existing verified-by-server legacy profile can open an old dashboard.
+class AccountWorkspace extends StatefulWidget {
+  const AccountWorkspace({super.key});
+  @override
+  State<AccountWorkspace> createState() => _AccountWorkspaceState();
+}
+
+class _AccountWorkspaceState extends State<AccountWorkspace> {
+  final _form = GlobalKey<FormState>();
+  bool _loading = true, _busy = false, _profileError = false, _requestError = false;
+  User? _user;
+  LegacyAccountLookup? _legacy;
+  List<SchoolInfo> _schools = [];
+  List<SchoolMembershipRequest> _requests = [];
+  String _school = '', _role = SchoolMembershipRequest.student;
+  DateTime? _lastVerificationSent;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    if (!mounted) return;
+    setState(() {
+      _loading = true;
+      _profileError = false;
+      _requestError = false;
+      _legacy = null;
+      _requests = [];
+      _schools = [];
+      _user = null;
+    });
+    final auth = FirebaseAuth.instance;
+    final uid = auth.currentUser?.uid;
+    LegacyAccountLookup? legacy;
+    var profileError = false, requestError = false;
+    var schools = <SchoolInfo>[];
+    var requests = <SchoolMembershipRequest>[];
+    User? user;
+    try {
+      if (uid != null) {
+        user = auth.currentUser;
+        try {
+          await user!.reload();
+          user = auth.currentUser;
+          if (user?.uid != uid) throw StateError('Account changed.');
+          legacy = await LegacyAccountService.inspectCurrentUser();
+        } catch (_) {
+          profileError = true;
+        }
+        try {
+          schools = await OrgService.watchSchools().first.timeout(const Duration(seconds: 12));
+          requests = await MembershipRequestService.listMine();
+        } catch (_) {
+          requestError = true;
+        }
+      }
+    } finally {
+      if (mounted) {
+        if (auth.currentUser?.uid != uid) {
+          setState(() { _user = null; _loading = false; });
+        } else {
+          setState(() {
+            _user = user;
+            _legacy = legacy;
+            _schools = schools;
+            _requests = requests;
+            _profileError = profileError;
+            _requestError = requestError;
+            _loading = false;
+          });
+        }
+      }
+    }
+  }
+
+  String _schoolName(String id) {
+    for (final s in _schools) {
+      if (s.id == id) return s.name;
+    }
+    return id;
+  }
+
+  Future<void> _activateLegacy(LegacyAccountAccess expected) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      final uid = _user?.uid;
+      final access = await LegacyAccountService.resolveCurrentUser();
+      if (uid == null || uid != FirebaseAuth.instance.currentUser?.uid ||
+          access == null || access.schoolId != expected.schoolId ||
+          access.storedRole != expected.storedRole) {
+        throw StateError('Profile changed.');
+      }
+      final box = GetStorage();
+      await box.write('role', access.storedRole);
+      await box.write('schoolId', access.schoolId);
+      if (Get.isRegistered<UserSessionController>()) {
+        Get.find<UserSessionController>().setRole(
+          access.lecturer ? UserRole.lecturer : UserRole.student);
+      }
+      if (!mounted) return;
+      if (!kIsWeb) NotificationService.initialize().catchError((Object error) {
+        debugPrint('Notification setup skipped: $error');
+      });
+      Get.offAllNamed(access.lecturer ? '/LectureNavigation' : '/StudentNavigation');
+    } catch (_) {
+      final box = GetStorage();
+      await box.remove('role');
+      await box.remove('schoolId');
+      if (Get.isRegistered<UserSessionController>()) {
+        Get.find<UserSessionController>().clearSession();
+      }
+      if (mounted) showAlert('errorTitle'.tr, 'authProfileUnavailable'.tr, Colors.red);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _verifyEmail() async {
+    if (_busy || _user == null) return;
+    if (_lastVerificationSent != null &&
+        DateTime.now().difference(_lastVerificationSent!).inSeconds < 60) {
+      showAlert('errorTitle'.tr, 'workspaceVerifyWait'.tr, Colors.orange);
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      final current = FirebaseAuth.instance.currentUser;
+      if (current == null || current.uid != _user!.uid) throw StateError('Account changed.');
+      await current.sendEmailVerification();
+      _lastVerificationSent = DateTime.now();
+      if (mounted) showAlert('successTitle'.tr, 'workspaceVerificationSent'.tr, Colors.green);
+    } catch (_) {
+      if (mounted) showAlert('errorTitle'.tr, 'workspaceActionFailed'.tr, Colors.red);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _requestMembership() async {
+    if (_busy || _requestError || _profileError || _user?.emailVerified != true ||
+        _form.currentState?.validate() != true) return;
+    final request = SchoolMembershipRequest(schoolId: _school, requestedRole: _role);
+    if (_requests.any((r) => r.id == request.id) ||
+        (_legacy?.access?.schoolId == _school &&
+         _role == (_legacy!.access!.lecturer ? SchoolMembershipRequest.lecturer
+             : SchoolMembershipRequest.student))) {
+      showAlert('errorTitle'.tr, 'workspaceAlreadyRequested'.tr, Colors.orange);
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      if (FirebaseAuth.instance.currentUser?.uid != _user?.uid) throw StateError('Account changed.');
+      await MembershipRequestService.submit(request);
+      if (!mounted) return;
+      setState(() { _school = ''; });
+      showAlert('successTitle'.tr, 'workspaceRequestSent'.tr, Colors.green);
+      await _load();
+    } catch (_) {
+      if (mounted) showAlert('errorTitle'.tr, 'workspaceActionFailed'.tr, Colors.red);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _signOut() async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      // Clear the local scope even when the current account has no profile.
+      final box = GetStorage();
+      await box.remove('role');
+      await box.remove('schoolId');
+      if (Get.isRegistered<UserSessionController>()) {
+        Get.find<UserSessionController>().clearSession();
+      }
+      await FirebaseAuth.instance.signOut();
+      Get.offAllNamed('/');
+    } catch (_) {
+      if (mounted) showAlert('errorTitle'.tr, 'workspaceActionFailed'.tr, Colors.red);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = AuthPalette.of(context);
+    final verified = _user?.emailVerified == true;
+    final access = _legacy?.access;
+    return PopScope(canPop: !_busy, child: AuthShell(
+      showBack: false,
+      trailing: IconButton(
+        onPressed: _busy || _loading ? null : _signOut,
+        tooltip: 'signOut'.tr,
+        icon: Icon(Icons.logout_rounded, color: p.accent),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Text('workspaceTitle'.tr, style: TextStyle(color: p.ink,
+          fontSize: 27, fontWeight: FontWeight.w800, letterSpacing: -.5)),
+        const SizedBox(height: 8),
+        if (_loading)
+          const Padding(padding: EdgeInsets.all(24), child: Center(child: CircularProgressIndicator()))
+        else if (_user == null) ...[
+          Text('workspaceSignInFirst'.tr, style: TextStyle(color: p.muted)),
+          const SizedBox(height: 12),
+          FilledButton(onPressed: () => Get.offAllNamed('/AccountSignIn'), child: Text('signIn'.tr)),
+        ] else ...[
+          Text(_user!.email ?? '', style: TextStyle(color: p.muted)),
+          const SizedBox(height: 20),
+          if (_profileError) _notice(p, 'workspaceProfileLoadFailed'.tr, Icons.warning_amber_rounded),
+          if (access != null) ...[
+            Text('workspaceExistingSchool'.tr, style: TextStyle(color: p.ink,
+              fontSize: 17, fontWeight: FontWeight.w700)),
+            const SizedBox(height: 10),
+            Material(color: p.field, borderRadius: BorderRadius.circular(14),
+              child: ListTile(
+                onTap: _busy ? null : () => _activateLegacy(access),
+                leading: Icon(Icons.school_outlined, color: p.accent),
+                title: Text(_schoolName(access.schoolId), style: TextStyle(color: p.ink,
+                  fontWeight: FontWeight.w700)),
+                subtitle: Text((access.lecturer ? 'lecturer' : 'student').tr,
+                  style: TextStyle(color: p.muted)),
+                trailing: Icon(Icons.chevron_right, color: p.accent),
+              )),
+            const SizedBox(height: 20),
+          ] else if (!_profileError) _notice(p,
+            _legacy?.hasLegacyDocuments == true ? 'authProfileUnavailable'.tr : 'workspaceNoSchool'.tr,
+            Icons.school_outlined),
+          if (!verified) ...[
+            const SizedBox(height: 12),
+            _notice(p, 'workspaceVerifyEmail'.tr, Icons.mark_email_unread_outlined),
+            TextButton(onPressed: _busy ? null : _verifyEmail,
+              style: TextButton.styleFrom(foregroundColor: p.accent),
+              child: Text('workspaceSendVerification'.tr)),
+          ],
+          if (_requestError)
+            _notice(p, 'workspaceRequestLoadFailed'.tr, Icons.cloud_off_outlined),
+          if (_requests.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            Text('workspaceRequests'.tr, style: TextStyle(color: p.ink,
+              fontSize: 17, fontWeight: FontWeight.w700)),
+            const SizedBox(height: 8),
+            for (final request in _requests) ListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(_schoolName(request.schoolId), style: TextStyle(color: p.ink)),
+              subtitle: Text('${request.requestedRole.tr} · ${_status(request.status)}',
+                style: TextStyle(color: p.muted)),
+              leading: Icon(Icons.pending_actions_outlined, color: p.accent),
+            ),
+          ],
+          if (verified && !_requestError && !_profileError) ...[
+            const SizedBox(height: 20),
+            Text('workspaceJoinSchool'.tr, style: TextStyle(color: p.ink,
+              fontSize: 17, fontWeight: FontWeight.w700)),
+            const SizedBox(height: 8),
+            Text('workspaceRequestHint'.tr, style: TextStyle(color: p.muted, height: 1.4)),
+            const SizedBox(height: 12),
+            Form(key: _form, child: Column(children: [
+              AuthSchoolField(schools: _schools, selectedId: _school,
+                onChanged: (value) => setState(() => _school = value ?? '')),
+              const SizedBox(height: 12),
+              AuthChoiceField(label: 'selectYourRole'.tr, selected: _role,
+                icon: Icons.badge_outlined,
+                options: {SchoolMembershipRequest.student: 'student'.tr,
+                  SchoolMembershipRequest.lecturer: 'lecturer'.tr},
+                changed: (value) => setState(() => _role = value ?? SchoolMembershipRequest.student)),
+            ])),
+            const SizedBox(height: 14),
+            FilledButton(
+              onPressed: _busy || _schools.isEmpty ? null : _requestMembership,
+              style: FilledButton.styleFrom(backgroundColor: p.button, foregroundColor: Colors.white,
+                minimumSize: const Size.fromHeight(52)),
+              child: Text('workspaceSubmitRequest'.tr),
+            ),
+          ],
+          const SizedBox(height: 12),
+          OutlinedButton.icon(onPressed: _busy ? null : _load,
+            icon: const Icon(Icons.refresh), label: Text('workspaceRefresh'.tr)),
+          const SizedBox(height: 12),
+          Text('developerContact'.trArgs([AppContact.email]), textAlign: TextAlign.center,
+            style: TextStyle(color: p.muted, fontSize: 12)),
+        ],
+      ]),
+    ));
+  }
+
+  String _status(String value) {
+    switch (value) {
+      case SchoolMembershipRequest.pending: return 'workspacePending'.tr;
+      case SchoolMembershipRequest.approved: return 'workspaceApprovedPendingActivation'.tr;
+      case SchoolMembershipRequest.rejected: return 'workspaceRejected'.tr;
+      default: return 'workspaceUnknownStatus'.tr;
+    }
+  }
+
+  Widget _notice(AuthPalette p, String message, IconData icon) => Container(
+    padding: const EdgeInsets.all(13),
+    margin: const EdgeInsets.only(bottom: 8),
+    decoration: BoxDecoration(color: p.accentSoft, borderRadius: BorderRadius.circular(14)),
+    child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Icon(icon, color: p.accent, size: 21),
+      const SizedBox(width: 10),
+      Expanded(child: Text(message, style: TextStyle(color: p.ink, height: 1.4))),
+    ]),
+  );
+}

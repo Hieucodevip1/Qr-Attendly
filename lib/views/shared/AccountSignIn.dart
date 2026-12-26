@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:get_storage/get_storage.dart';
 import 'package:qr_attendly/controllers/Shared/UserSessionController.dart';
+import 'package:qr_attendly/config/account_v2.dart';
+import 'package:qr_attendly/services/GoogleAccountService.dart';
 import 'package:qr_attendly/services/LegacyAccountService.dart';
 import 'package:qr_attendly/services/NotificationServices.dart';
 import 'package:qr_attendly/utils/showAlert.dart';
@@ -45,16 +47,26 @@ class _AccountSignInState extends State<AccountSignIn> {
 
   Future<void> _login() async {
     if (_busy || _form.currentState?.validate() != true) return;
+    await _authenticate(() => FirebaseAuth.instance.signInWithEmailAndPassword(
+      email: _email.text.trim(), password: _password.text,
+    ));
+  }
+
+  Future<void> _authenticate(Future<UserCredential> Function() signIn) async {
+    if (_busy) return;
     setState(() => _busy = true);
     var completed = false;
-    var authStarted = false;
     try {
+      // Invoke the provider from the button gesture before awaiting storage.
+      // This avoids unnecessarily losing the browser popup's user activation.
+      final credential = await signIn();
       await _clearLocalSession();
-      final auth = FirebaseAuth.instance;
-      authStarted = true;
-      await auth.signInWithEmailAndPassword(
-        email: _email.text.trim(), password: _password.text,
-      );
+      if (credential.user == null || !mounted) return;
+      if (AccountV2.enabled) {
+        completed = true;
+        Get.offAllNamed('/AccountWorkspace');
+        return;
+      }
       final access = await LegacyAccountService.resolveCurrentUser();
       if (access == null || !mounted) {
         if (mounted) showAlert('errorTitle'.tr, 'authProfileUnavailable'.tr, Colors.red);
@@ -75,15 +87,19 @@ class _AccountSignInState extends State<AccountSignIn> {
         });
       }
       Get.offAllNamed(access.lecturer ? '/LectureNavigation' : '/StudentNavigation');
+    } on FirebaseAuthException catch (error) {
+      if (mounted && !GoogleAccountService.cancelled(error.code)) {
+        showAlert('errLoginFailed'.tr,
+          error.code == 'account-exists-with-different-credential'
+            ? 'authProviderConflict'.tr
+            : ['operation-not-allowed', 'unauthorized-domain', 'popup-blocked'].contains(error.code)
+              ? 'authProviderNotReady'.tr : 'authEmailLoginFailed'.tr, Colors.red);
+      }
     } catch (_) {
       if (mounted) showAlert('errLoginFailed'.tr, 'authEmailLoginFailed'.tr, Colors.red);
     } finally {
-      if (!completed && authStarted) {
-        try {
-          await FirebaseAuth.instance.signOut();
-        } catch (_) {
-          // The cached routing role has already been removed.
-        }
+      if (!completed) {
+        try { await FirebaseAuth.instance.signOut(); } catch (_) {}
         await _clearLocalSession();
       }
       if (mounted) setState(() => _busy = false);
@@ -129,7 +145,7 @@ class _AccountSignInState extends State<AccountSignIn> {
                 color: p.ink, fontSize: 29, fontWeight: FontWeight.w800,
                 letterSpacing: -.6)),
               const SizedBox(height: 8),
-              Text('authEmailSignInHint'.tr, style: TextStyle(color: p.muted, height: 1.45)),
+              Text((AccountV2.enabled ? 'authV2SignInHint' : 'authEmailSignInHint').tr, style: TextStyle(color: p.muted, height: 1.45)),
               const SizedBox(height: 24),
               AuthTextField(controller: _email, label: 'email'.tr,
                 icon: Icons.email_outlined,
@@ -155,6 +171,18 @@ class _AccountSignInState extends State<AccountSignIn> {
                     ? const SizedBox(height: 20, width: 20,
                         child: CircularProgressIndicator(strokeWidth: 2))
                     : Text('signIn'.tr, style: const TextStyle(fontWeight: FontWeight.w700))),
+              if (AccountV2.enabled && GoogleAccountService.supported) ...[
+                const SizedBox(height: 12),
+                OutlinedButton.icon(
+                  onPressed: _busy ? null : () => _authenticate(GoogleAccountService.signIn),
+                  icon: const Icon(Icons.account_circle_outlined),
+                  label: Text('authContinueGoogle'.tr),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: p.ink, minimumSize: const Size.fromHeight(52),
+                    side: BorderSide(color: p.border),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13))),
+                ),
+              ],
               const SizedBox(height: 18),
               Divider(color: p.border),
               const SizedBox(height: 8),
@@ -169,7 +197,13 @@ class _AccountSignInState extends State<AccountSignIn> {
               ),
               const SizedBox(height: 8),
               TextButton(
-                onPressed: _busy ? null : () => Get.toNamed('/Role', arguments: {'mode': 'Sign Up'}),
+                onPressed: _busy ? null : () {
+                  if (AccountV2.enabled) {
+                    Get.toNamed('/AccountSignUp');
+                  } else {
+                    Get.toNamed('/Role', arguments: {'mode': 'Sign Up'});
+                  }
+                },
                 style: TextButton.styleFrom(foregroundColor: p.accent),
                 child: Text('createAccount'.tr),
               ),

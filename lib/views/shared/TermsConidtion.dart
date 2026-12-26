@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:qr_attendly/config/app_contact.dart';
 
 class TermsCondition extends StatelessWidget {
   const TermsCondition({super.key});
@@ -39,9 +40,9 @@ class TermsCondition extends StatelessWidget {
                 const SizedBox(height: 16),
               ],
               const SizedBox(height: 6),
-              const Text(
-                '📧 nashonnsemwa@gmail.com',
-                style: TextStyle(
+              Text(
+                'privacyEmail'.trArgs([AppContact.email]),
+                style: const TextStyle(
                   fontSize: 16,
                   fontStyle: FontStyle.italic,
                   color: Colors.blue,

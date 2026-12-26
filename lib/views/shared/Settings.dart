@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:get/get.dart';
 import 'package:get_storage/get_storage.dart';
 import 'package:qr_attendly/controllers/Shared/LocaleController.dart';
+import 'package:qr_attendly/config/account_v2.dart';
+import 'package:qr_attendly/services/NotificationServices.dart';
 import 'package:qr_attendly/controllers/Shared/SignOutController.dart';
 import 'package:qr_attendly/controllers/Shared/ThemeController.dart';
 import 'package:qr_attendly/controllers/Shared/UserSessionController.dart';
@@ -55,6 +58,19 @@ class Settings extends StatelessWidget {
                         } else if (role == 'lecture') {
                           Get.toNamed('/Lecture_Profile');
                         }
+                      },
+                      context: context,
+                    ),
+                    if (AccountV2.enabled) _buildListTile(
+                      icon: Icons.swap_horiz_rounded,
+                      title: 'workspaceTitle'.tr,
+                      onTap: () async {
+                        final box = GetStorage();
+                        if (!kIsWeb) await NotificationService.clearTokenOnSignOut();
+                        await box.remove('role');
+                        await box.remove('schoolId');
+                        sessionController.clearSession();
+                        Get.offAllNamed('/AccountWorkspace');
                       },
                       context: context,
                     ),

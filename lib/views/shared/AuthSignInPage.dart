@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:qr_attendly/config/account_v2.dart';
 import 'package:qr_attendly/services/OrgService.dart';
 import 'package:qr_attendly/views/shared/AuthShell.dart';
 import 'package:qr_attendly/views/shared/AuthSchoolPicker.dart';
@@ -132,7 +133,7 @@ class AuthSignInPage extends StatelessWidget {
               children: [
                 Text('dontHaveAccount'.tr, style: TextStyle(color: p.muted)),
                 TextButton(
-                  onPressed: onSignUp,
+                  onPressed: AccountV2.enabled ? () => Get.toNamed('/AccountSignUp') : onSignUp,
                   style: TextButton.styleFrom(foregroundColor: p.accent),
                   child: Text('signUpHere'.tr,
                     style: const TextStyle(fontWeight: FontWeight.w700)),

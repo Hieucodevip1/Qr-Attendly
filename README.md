@@ -1,5 +1,9 @@
 # QR Attendly - Project Documentation
 
+**Contact / current project maintainer:** duchieungopt@gmail.com · [Hieucodevip1](https://github.com/Hieucodevip1/Qr-Attendly)
+
+Current development roadmap: [QR Attendly roadmap](docs/qr-attendly-roadmap.md). The legacy screens and upstream example below may differ from the current branch.
+
 QR Attendly is a digital attendance management system that leverages QR code technology to simplify and secure the process of tracking student and lecturer attendance in academic institutions. The system is designed with a mobile-first approach using Flutter and Firebase.
 
 > **Note:** This project is currently configured and tested for **Android only**. iOS support will be added in future updates.
@@ -8,9 +12,9 @@ QR Attendly is a digital attendance management system that leverages QR code tec
 
 ## 📅 Download APK
 
-You can download the latest version of the QR Attendly Android app here: [Download APK](https://github.com/Nashon-Nsemwa/QrAttend/releases/download/New/app-release.apk)
+Historical upstream APK (not a release of this repository): [Upstream APK](https://github.com/Nashon-Nsemwa/QrAttend/releases/download/New/app-release.apk)
 
-> ⚠️ For testing purposes, use the following credentials:
+> ⚠️ Historical upstream demo credentials only; they do not apply to the current Firebase project.
 
 ### 👨‍🎓 Student
 
@@ -200,7 +204,7 @@ courses/{courseId}/modules/{moduleId}/attendance_summary/{studentId}: {
 1. Clone the repo:
 
    ```bash
-   git clone https://github.com/yourusername/qr-attend.git
+   git clone https://github.com/Hieucodevip1/Qr-Attendly.git
    ```
 2. Open in VSCode or Android Studio.
 3. Run `flutter pub get` to install dependencies.

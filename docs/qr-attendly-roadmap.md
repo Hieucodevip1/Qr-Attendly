@@ -52,10 +52,24 @@ Các nhánh feature chỉ hợp nhất develop khi đã kiểm thử; main chỉ
   profile, hai profile hoặc override sai trường, không tự cấp quyền.
 - Giữ cách đăng nhập mã SV/GV và đăng ký hiện tại trong thời gian chuyển đổi.
 
-**Chưa hoàn thành** Google, đăng ký tài khoản độc lập và membership đa trường.
+Google, đăng ký tài khoản độc lập và membership đa trường tiếp tục ở mốc 1A.2 bên dưới.
 Không được chỉ đổi schoolId trong GetStorage để giả lập quyền đa trường:
 các rules, dashboard, queries và ID lớp hiện tại còn dựa vào profile cũ.
 Bước 1A.2/2 cần thiết kế backend membership và migrate có kiểm thử trước khi
 cho người dùng chuyển trường/role. Cần bỏ public profile lookup cũ, thu hẹp
 rules đọc/ghi dữ liệu theo trường, bảo toàn tài khoản hiện tại.
 Không deploy rules hoặc dữ liệu lên Firebase production trong bản UI này.
+
+
+## Mốc 1A.2 — Account V2 (development preview)
+- Thông tin liên hệ hiện hành: duchieungopt@gmail.com.
+- Đăng ký identity qua email (xác minh trước yêu cầu trường) hoặc Google
+  Firebase OAuth, lựa chọn workspace sau đăng nhập.
+- Yêu cầu tham gia nhiều school/role, trạng thái pending; không tự cấp quyền.
+- Chọn hồ sơ cũ duy nhất từ server; có thể quay lại workspace qua Cài đặt.
+- Bổ sung Firestore Rules dành cho dev và kiểm thử emulator. Xem
+  [account-v2-dev-setup.md](account-v2-dev-setup.md). Chưa deploy hoặc kiểm
+  thử trên hệ thống thật. Flag `QR_ACCOUNT_V2` mặc định tắt.
+- Tiếp theo: backend-security, mô hình active memberships, quy trình duyệt
+  và trial class, migration dữ liệu, bảo vệ API/rules trước khi cho phép
+  chuyển đổi nhiều workspace với quyền độc lập.

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:qr_attendly/config/app_contact.dart';
 
 class PrivacyPolicy extends StatelessWidget {
   const PrivacyPolicy({super.key});
@@ -40,7 +41,7 @@ class PrivacyPolicy extends StatelessWidget {
               ],
               const SizedBox(height: 6),
               Text(
-                'privacyEmail'.tr,
+                'privacyEmail'.trArgs([AppContact.email]),
                 style: const TextStyle(
                   fontSize: 16,
                   fontStyle: FontStyle.italic,

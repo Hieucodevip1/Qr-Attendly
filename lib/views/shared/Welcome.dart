@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:qr_attendly/config/account_v2.dart';
 import 'package:qr_attendly/controllers/Shared/LocaleController.dart';
 import 'package:qr_attendly/controllers/Shared/WelcomeController.dart';
 import 'package:qr_attendly/views/shared/AuthShell.dart';
@@ -55,7 +56,13 @@ class WelcomePage extends StatelessWidget {
           ),
           const SizedBox(height: 10),
           OutlinedButton(
-            onPressed: () => controller.handleAuthMode('Sign Up'),
+            onPressed: () {
+              if (AccountV2.enabled) {
+                Get.toNamed('/AccountSignUp');
+              } else {
+                controller.handleAuthMode('Sign Up');
+              }
+            },
             style: OutlinedButton.styleFrom(
               foregroundColor: p.accent,
               minimumSize: const Size.fromHeight(52),

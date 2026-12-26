@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
@@ -14,15 +15,27 @@ class NotificationService {
   static final FirebaseFirestore _firestore = FirebaseFirestore.instance;
   static final FirebaseAuth _auth = FirebaseAuth.instance;
 
-  /// Call this after user logs in and role & userId are saved in GetStorage
+  static Future<void>? _setupFuture;
+  static StreamSubscription<RemoteMessage>? _foregroundSub;
+  static StreamSubscription<RemoteMessage>? _tapSub;
+  static StreamSubscription<String>? _tokenSub;
+
+  /// Initialize message listeners once; selecting a workspace again only
+  /// refreshes the token associated with the active legacy profile.
   static Future<void> initialize() async {
+    _setupFuture ??= _setup();
+    try {
+      await _setupFuture;
+    } catch (_) {
+      _setupFuture = null;
+      rethrow;
+    }
+    await _saveDeviceToken();
+  }
+
+  static Future<void> _setup() async {
     await _configureLocalNotifications();
     await _configureFCMHandlers();
-
-    // Save token now
-    await _saveDeviceToken();
-
-    // Listen for token refresh and update Firestore accordingly
     _handleTokenRefresh();
   }
 
@@ -64,7 +77,7 @@ class NotificationService {
       initSettings,
       onDidReceiveNotificationResponse: (response) {
         final screen = response.payload;
-        if (screen == 'announcement') {
+        if (_hasActiveProfile && screen == 'announcement') {
           Get.toNamed('/Notification');
         }
       },
@@ -73,13 +86,13 @@ class NotificationService {
 
   static Future<void> _configureFCMHandlers() async {
     // Foreground
-    FirebaseMessaging.onMessage.listen((RemoteMessage message) {
+    _foregroundSub ??= FirebaseMessaging.onMessage.listen((RemoteMessage message) {
       _showLocalNotification(message);
       debugPrint('📥 Foreground notification: ${message.notification?.title}');
     });
 
     // Background tap
-    FirebaseMessaging.onMessageOpenedApp.listen((RemoteMessage message) {
+    _tapSub ??= FirebaseMessaging.onMessageOpenedApp.listen((RemoteMessage message) {
       debugPrint('🟡 Opened from background tap');
       _handleNotificationTap(message.data);
     });
@@ -93,8 +106,14 @@ class NotificationService {
     }
   }
 
+  static bool get _hasActiveProfile {
+    final role = GetStorage().read<String>('role');
+    return _auth.currentUser != null && (role == 'student' || role == 'lecture');
+  }
+
   // helper function to handle navigation
   static void _handleNotificationTap(Map<String, dynamic> data) {
+    if (!_hasActiveProfile) return;
     final screen = data['screen'];
 
     if (screen == 'announcement') {
@@ -105,6 +124,7 @@ class NotificationService {
   }
 
   static void _showLocalNotification(RemoteMessage message) {
+    if (!_hasActiveProfile) return;
     final androidDetails = AndroidNotificationDetails(
       'qrattend_notifications', //channel ID
       'QR Attendly Notifications', //channel Name
@@ -131,12 +151,13 @@ class NotificationService {
     if (user == null) return;
 
     final role = storage.read<String>('role');
-    if (role == null) {
+    if (role != 'student' && role != 'lecture') {
       debugPrint('Role not found in GetStorage, cannot save token.');
       return;
     }
 
     final token = await _firebaseMessaging.getToken();
+    if (_auth.currentUser?.uid != user.uid || storage.read<String>('role') != role) return;
     if (token == null) {
       debugPrint('FCM token is null, cannot save.');
       return;
@@ -156,13 +177,13 @@ class NotificationService {
 
   /// Listen for token refresh events and update Firestore
   static void _handleTokenRefresh() {
-    FirebaseMessaging.instance.onTokenRefresh.listen((newToken) async {
+    _tokenSub ??= FirebaseMessaging.instance.onTokenRefresh.listen((newToken) async {
       final storage = GetStorage();
       final user = _auth.currentUser;
       if (user == null) return;
 
       final role = storage.read<String>('role');
-      if (role == null) {
+      if (role != 'student' && role != 'lecture') {
         debugPrint('Role not found in GetStorage, cannot update token.');
         return;
       }
@@ -187,7 +208,7 @@ class NotificationService {
     if (user == null) return;
 
     final role = storage.read<String>('role');
-    if (role == null) {
+    if (role != 'student' && role != 'lecture') {
       debugPrint('Role not found in GetStorage, cannot clear token.');
       return;
     }

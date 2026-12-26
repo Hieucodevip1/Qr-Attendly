@@ -1,0 +1,74 @@
+import { before, after, test } from 'node:test';
+import { readFileSync } from 'node:fs';
+import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
+import { doc, getDoc, setDoc, updateDoc, deleteDoc, serverTimestamp } from 'firebase/firestore';
+
+// Prevent tests from ever targeting a real project.
+if (!/^(127\.0\.0\.1|localhost):\d+$/.test(process.env.FIRESTORE_EMULATOR_HOST ?? '')) {
+  throw new Error('Run through the local Firestore emulator only.');
+}
+let env;
+before(async () => {
+  env = await initializeTestEnvironment({
+    projectId: 'demo-qr-attendly',
+    firestore: { rules: readFileSync(new URL('../../firestore.rules', import.meta.url), 'utf8') },
+  });
+  await env.clearFirestore();
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await Promise.all([
+      setDoc(doc(db, 'schools/a'), {name: 'Demo A', countryCode: 'VN'}),
+      setDoc(doc(db, 'schools/b'), {name: 'Demo B', countryCode: 'SG'}),
+      setDoc(doc(db, 'students/legacy'), {schoolId: 'a', email: 'legacy@example.test',
+        role: 'student', registrationNumber: 'S01'}),
+      setDoc(doc(db, 'session_attendance/demo'), {schoolId: 'a'}),
+      setDoc(doc(db, 'courses/demo/modules/example'), {schoolId: 'a'}),
+    ]);
+  });
+});
+after(async () => { if (env) await env.cleanup(); });
+
+const account = (uid, verified = true) =>
+  env.authenticatedContext(uid, {email: uid + '@example.test', email_verified: verified}).firestore();
+const path = (uid, role, school) => 'users/' + uid + '/membership_requests/' + role + '__' + school;
+const payload = (school, role, extra = {}) => ({
+  schoolId: school, requestedRole: role, status: 'pending', createdAt: serverTimestamp(), ...extra,
+});
+test('verified identity can request two different schools, but cannot read another user', async () => {
+  const db = account('alice');
+  await assertSucceeds(setDoc(doc(db, path('alice', 'student', 'a')), payload('a', 'student')));
+  await assertSucceeds(setDoc(doc(db, path('alice', 'lecturer', 'b')), payload('b', 'lecturer')));
+  await assertSucceeds(getDoc(doc(db, path('alice', 'student', 'a'))));
+  await assertFails(getDoc(doc(account('other'), path('alice', 'student', 'a'))));
+  await assertFails(setDoc(doc(db, path('other', 'student', 'a')), payload('a', 'student')));
+});
+test('unverified identity, forged status, privileged role, wrong id and unknown school fail', async () => {
+  const db = account('bob');
+  await assertFails(setDoc(doc(account('unverified', false), path('unverified', 'student', 'a')), payload('a', 'student')));
+  await assertFails(setDoc(doc(db, path('bob', 'student', 'a')), payload('a', 'student', {status: 'approved'})));
+  await assertFails(setDoc(doc(db, path('bob', 'platform_admin', 'a')), payload('a', 'platform_admin')));
+  await assertFails(setDoc(doc(db, path('bob', 'student', 'missing')), payload('missing', 'student')));
+  await assertFails(setDoc(doc(db, path('bob', 'student', 'a')), payload('b', 'student')));
+  await assertFails(setDoc(doc(db, path('bob', 'student', 'a')), payload('a', 'student', {role: 'admin'})));
+});
+test('client cannot approve, delete, create trusted membership or provision legacy profile', async () => {
+  const db = account('carol');
+  const ref = doc(db, path('carol', 'student', 'a'));
+  await assertSucceeds(setDoc(ref, payload('a', 'student')));
+  await assertFails(updateDoc(ref, {status: 'approved'}));
+  await assertFails(deleteDoc(ref));
+  await assertFails(setDoc(doc(db, 'users/carol/memberships/student__a'),
+    {schoolId: 'a', role: 'student', status: 'active'}));
+  await assertFails(setDoc(doc(db, 'students/carol'),
+    {email: 'carol@example.test', role: 'student', schoolId: 'a', registrationNumber: 'S02'}));
+  await assertFails(setDoc(doc(db, 'lectures/carol'),
+    {email: 'carol@example.test', role: 'lecturer', schoolId: 'a', lectureId: 'L02'}));
+});
+test('unlinked identities cannot access legacy protected attendance or write modules', async () => {
+  const db = account('new-account');
+  await assertFails(getDoc(doc(db, 'session_attendance/demo')));
+  await assertFails(getDoc(doc(db, 'courses/demo/modules/example')));
+  await assertFails(setDoc(doc(db, 'courses/demo/modules/new'), {schoolId: 'a'}));
+  const legacy = account('legacy');
+  await assertSucceeds(getDoc(doc(legacy, 'session_attendance/demo')));
+});

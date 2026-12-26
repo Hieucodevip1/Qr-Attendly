@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:qr_attendly/config/school_countries.dart';
+import 'package:qr_attendly/config/app_contact.dart';
 import 'package:qr_attendly/services/OrgService.dart';
 import 'package:qr_attendly/views/shared/AuthShell.dart';
 
@@ -190,7 +191,7 @@ class _SchoolDialogState extends State<_SchoolDialog> {
             );
             if (index == matches.length + 1) return Padding(
               padding: const EdgeInsets.only(top: 12),
-              child: Text('schoolMissingHint'.tr,
+              child: Text('schoolMissingHint'.trArgs([AppContact.email]),
                 style: TextStyle(color: p.muted, fontSize: 12)),
             );
             final school = matches[index - 1];

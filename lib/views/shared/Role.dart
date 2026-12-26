@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:qr_attendly/config/app_contact.dart';
 import 'package:qr_attendly/controllers/Shared/RoleController.dart';
 import 'package:qr_attendly/controllers/Shared/UserSessionController.dart';
 import 'package:qr_attendly/views/shared/AuthShell.dart';
@@ -59,7 +60,8 @@ class Role extends StatelessWidget {
               },
             ),
             const SizedBox(height: 24),
-            Center(child: Text('Powered by Nshon.dev',
+            Center(child: Text('developerContact'.trArgs([AppContact.email]),
+              textAlign: TextAlign.center,
               style: TextStyle(color: p.muted, fontSize: 12))),
           ],
         ),

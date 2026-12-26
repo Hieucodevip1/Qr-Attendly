@@ -4,6 +4,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:get_storage/get_storage.dart';
 
 import '../../services/NotificationServices.dart';
+import '../../utils/showAlert.dart';
 
 class Signoutcontroller extends GetxController {
   void showLoading() {
@@ -26,12 +27,13 @@ class Signoutcontroller extends GetxController {
       await FirebaseAuth.instance.signOut();
 
       _hideDialog();
-      box.remove('role');
+      await box.remove('role');
+      await box.remove('schoolId');
 
       Get.offAllNamed('/');
     } catch (e) {
       _hideDialog();
-      Get.snackbar('errorTitle'.tr, 'errUnexpected'.trArgs(['$e']));
+      showAlert('errorTitle'.tr, 'errSomethingWrong'.tr, Colors.red);
     }
   }
 }
