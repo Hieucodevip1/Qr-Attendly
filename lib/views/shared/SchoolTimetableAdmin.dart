@@ -1,0 +1,167 @@
+import 'dart:convert';
+import 'package:file_picker/file_picker.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/material.dart';
+import 'package:get/get.dart';
+import 'package:qr_attendly/config/rest_api.dart';
+import 'package:qr_attendly/services/QrApiClient.dart';
+import 'package:qr_attendly/views/shared/AuthShell.dart';
+
+class SchoolTimetableAdmin extends StatefulWidget {
+  final String uid, schoolId, schoolName;
+  const SchoolTimetableAdmin({super.key, required this.uid,
+    required this.schoolId, required this.schoolName});
+
+  @override
+  State<SchoolTimetableAdmin> createState() => _SchoolTimetableAdminState();
+}
+
+class _SchoolTimetableAdminState extends State<SchoolTimetableAdmin> {
+  static const header = 'sessionId,semester,courseCode,title,room,startAt,endAt,lecturerUid,studentUids';
+  final zone = TextEditingController(text: RestApiConfig.localDemo ? 'Asia/Ho_Chi_Minh' : '');
+  final csv = TextEditingController(text: header);
+  QrApiClient? client;
+  bool busy = false;
+  Map<String, dynamic>? preview, roster;
+  String? message;
+  bool failed = false;
+
+  Future<Map<String, dynamic>> call(String action) async {
+    final auth = FirebaseAuth.instance;
+    if (auth.currentUser?.uid != widget.uid) throw const QrApiException('ACCOUNT_CHANGED');
+    client ??= QrApiClient(baseUrl: RestApiConfig.baseUrl, tokenProvider: (refresh) async {
+      final user = auth.currentUser;
+      if (user?.uid != widget.uid) throw const QrApiException('ACCOUNT_CHANGED');
+      final token = await user!.getIdToken(refresh);
+      if (auth.currentUser?.uid != widget.uid) throw const QrApiException('ACCOUNT_CHANGED');
+      return token;
+    });
+    final result = await client!.timetable(schoolId: widget.schoolId, action: action,
+      csv: csv.text, timeZone: zone.text.trim());
+    if (auth.currentUser?.uid != widget.uid) throw const QrApiException('ACCOUNT_CHANGED');
+    return result;
+  }
+
+  void invalidate() => setState(() { preview = null; message = null; });
+  Future<void> run(String action) async {
+    if (busy) return;
+    setState(() { busy = true; message = null; failed = false; if(action != 'roster') preview = null; });
+    try {
+      final result = await call(action);
+      if (!mounted) return;
+      setState(() {
+        if (action == 'roster') {
+          roster = result;
+        } else if (action == 'preview') {
+          if (result['published'] != false) throw const FormatException('Invalid preview.');
+          preview = result;
+        } else {
+          if (result['published'] != true) throw const FormatException('Invalid publish response.');
+          message = 'ttPublished'.tr + ' (${result['count']})';
+          csv.text = header;
+        }
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        failed = true;
+        message = e is QrApiException && e.message != null ? e.message
+          : (action == 'import' ? 'ttPublishUncertain' : 'ttError').tr;
+      });
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> pick() async {
+    if (busy) return;
+    setState(() { busy = true; message = null; });
+    try {
+      final result = await FilePicker.pickFiles(type: FileType.custom,
+        allowedExtensions: ['csv', 'tsv', 'txt'], withData: true);
+      if (!mounted || result == null) return;
+      final file = result.files.single;
+      if (file.bytes == null || file.size > 100000) throw const FormatException('Invalid file.');
+      final content = utf8.decode(file.bytes!);
+      setState(() { csv.text = content; preview = null; });
+    } catch (_) {
+      if(mounted) setState(() { failed = true; message = 'ttFileError'.tr; });
+    } finally {
+      if(mounted) setState(() => busy = false);
+    }
+  }
+
+  void sample() {
+    final start = DateTime.now().toUtc().add(const Duration(days: 2));
+    final end = start.add(const Duration(hours: 1));
+    csv.text = '$header\ntrial-${start.millisecondsSinceEpoch},2026-2027,IT101,Flutter Demo,B202,${start.toIso8601String()},${end.toIso8601String()},demo-api-lecturer,demo-api-student';
+    invalidate();
+  }
+
+  @override
+  void dispose() {
+    client?.close(); zone.dispose(); csv.dispose(); super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = AuthPalette.of(context);
+    final members = roster?['members'] as List? ?? [];
+    final rows = preview?['sessions'] as List? ?? [];
+    return PopScope(canPop: !busy, child: AuthShell(child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text('ttAdmin'.tr, style: TextStyle(color: p.ink, fontSize: 24, fontWeight: FontWeight.w800)),
+        const SizedBox(height: 8),
+        Text(widget.schoolName, style: TextStyle(color: p.accent, fontWeight: FontWeight.w700)),
+        const SizedBox(height: 12),
+        if (!RestApiConfig.configured) Text('dashboardScheduleUnavailable'.tr)
+        else ...[
+          Text('ttIntro'.tr, style: TextStyle(color: p.muted)),
+          const SizedBox(height: 14),
+          OutlinedButton.icon(onPressed: busy ? null : () => run('roster'),
+            icon: const Icon(Icons.groups_outlined), label: Text('ttRoster'.tr)),
+          if (roster != null) ...[
+            for (final member in members) Padding(padding: const EdgeInsets.symmetric(vertical: 4),
+              child: SelectableText("${member['role'].toString().tr} · ${member['uid']}")),
+            if (roster?['truncated'] == true) Text('ttTruncated'.tr),
+          ],
+          const SizedBox(height: 12),
+          TextField(controller: zone, enabled: !busy, onChanged: (_) => invalidate(),
+            decoration: const InputDecoration(labelText: 'Time zone (IANA)', hintText: 'Asia/Ho_Chi_Minh', border: OutlineInputBorder())),
+          const SizedBox(height: 12),
+          Text('ttColumns'.tr, style: TextStyle(color: p.muted)),
+          const SizedBox(height: 8),
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            OutlinedButton.icon(onPressed: busy ? null : pick, icon: const Icon(Icons.upload_file), label: Text('ttChoose'.tr)),
+            if (RestApiConfig.localDemo && widget.schoolId == 'demo-api-school')
+              OutlinedButton(onPressed: busy ? null : sample, child: Text('ttSample'.tr)),
+          ]),
+          const SizedBox(height: 8),
+          TextField(controller: csv, enabled: !busy, minLines: 5, maxLines: 10,
+            onChanged: (_) => invalidate(), decoration: const InputDecoration(labelText: 'CSV / TSV', border: OutlineInputBorder())),
+          const SizedBox(height: 12),
+          if (busy) const LinearProgressIndicator(),
+          FilledButton(onPressed: busy ? null : () => run('preview'),
+            style: FilledButton.styleFrom(backgroundColor: p.button, foregroundColor: Colors.white),
+            child: Text('ttPreview'.tr)),
+          if (preview != null) ...[
+            const SizedBox(height: 12),
+            Text("${'ttPreview'.tr} · ${preview!['count']}", style: TextStyle(color: p.ink, fontWeight: FontWeight.w700)),
+            for (final row in rows) Padding(padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text("${row['courseCode']} · ${row['title']}", style: TextStyle(color: p.ink, fontWeight: FontWeight.w600)),
+                Text("${row['room']} · ${row['semester']}\n${row['startAt']} – ${row['endAt']}\n${'student'.tr}: ${row['studentCount']}",
+                  style: TextStyle(color: p.muted)),
+              ])),
+            FilledButton(onPressed: busy ? null : () => run('import'),
+              style: FilledButton.styleFrom(backgroundColor: p.button, foregroundColor: Colors.white),
+              child: Text('ttPublish'.tr)),
+          ],
+          if (message != null) Padding(padding: const EdgeInsets.only(top: 12),
+            child: Text(message!, style: TextStyle(color: failed ? Colors.red : p.accent))),
+        ],
+      ],
+    )));
+  }
+}

@@ -1,4 +1,5 @@
 'use strict';
+const {TimetableError, parseImport} = require('./timetable.cjs');
 
 // Pure HTTP contract; Firebase and the source adapter are injected.
 class ApiError extends Error {
@@ -50,11 +51,32 @@ function createApiHandler({verifyToken, repository, onError = () => {}}) {
     res.set('Cache-Control', 'no-store');
     res.set('X-Content-Type-Options', 'nosniff');
     try {
+      const path = req.path;
+      const adminMatch = /^\/v1\/schools\/([a-z0-9][a-z0-9-]{0,39})\/timetable\/(roster|preview|import)$/.exec(path);
+      if (adminMatch) {
+        const [,schoolId,action] = adminMatch;
+        const expected = action === 'roster' ? 'GET' : 'POST';
+        if (req.method !== expected) {
+          res.set('Allow', expected);
+          throw new ApiError(405, 'METHOD_NOT_ALLOWED', 'Unsupported method.');
+        }
+        const uid = await authenticate(req);
+        if (!await repository.schoolAdmin(uid,schoolId)) {
+          throw new ApiError(403,'SCHOOL_ADMIN_REQUIRED','School administrator required.');
+        }
+        const school = await repository.school(schoolId);
+        if (!school || (school.status != null && school.status !== 'active')) {
+          throw new ApiError(404,'SCHOOL_UNAVAILABLE','School not available.');
+        }
+        if(action === 'roster') return res.status(200).json(await repository.roster(schoolId));
+        const data = parseImport(req.body);
+        const result = await repository.applyTimetable(uid,schoolId,data,action === 'import');
+        return res.status(200).json(result);
+      }
       if (req.method !== 'GET') {
         res.set('Allow', 'GET');
         throw new ApiError(405, 'METHOD_NOT_ALLOWED', 'Only GET is supported.');
       }
-      const path = req.path;
       if (path === '/v1/health') return res.status(200).json({status:'ok', version:'v1'});
       if (path === '/v1/me') {
         const uid = await authenticate(req);
@@ -73,10 +95,17 @@ function createApiHandler({verifyToken, repository, onError = () => {}}) {
           membership: {schoolId, role, status:'active'},
         });
       }
-      const schedule = await repository.schedule(uid, schoolId, role);
-      return res.status(200).json({schoolId, role, source:schedule.source, items:schedule.items});
+      const rawOffset=req.query.weekOffset;
+      if(rawOffset!==undefined && (typeof rawOffset!=='string' || !/^-?\d{1,2}$/.test(rawOffset) ||
+        Number(rawOffset)<-12 || Number(rawOffset)>12)){
+        throw new ApiError(400,'INVALID_WEEK','Week offset must be between -12 and 12.');
+      }
+      const schedule = await repository.schedule(uid, schoolId, role, rawOffset===undefined?undefined:Number(rawOffset));
+      return res.status(200).json({schoolId, role, source:schedule.source, items:schedule.items,
+        ...(schedule.timeZone ? {timeZone:schedule.timeZone,weekStart:schedule.weekStart,weekEnd:schedule.weekEnd} : {}),
+        ...(schedule.truncated ? {truncated:true} : {})});
     } catch (error) {
-      if (error instanceof ApiError) {
+      if (error instanceof ApiError || error instanceof TimetableError) {
         return res.status(error.status).json({error:{code:error.code, message:error.message}});
       }
       // Never log request headers, identity tokens, student data or raw errors.

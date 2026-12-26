@@ -2,6 +2,8 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
+import 'package:timezone/data/latest.dart' as tzdata;
+import 'package:timezone/timezone.dart' as tz;
 import 'package:qr_attendly/config/rest_api.dart';
 import 'package:qr_attendly/models/ApiSchedule.dart';
 import 'package:qr_attendly/services/QrApiClient.dart';
@@ -19,6 +21,9 @@ class SchoolSchedulePanel extends StatefulWidget {
 
 class _SchoolSchedulePanelState extends State<SchoolSchedulePanel> {
   QrApiClient? _client;
+  int _weekOffset = 0;
+  static bool _zonesReady = false;
+  void _move(int offset) => setState(() { _weekOffset = offset; _future = _load(); });
   late Future<ApiSchedule> _future = _load();
 
   Future<ApiSchedule> _load() async {
@@ -32,7 +37,7 @@ class _SchoolSchedulePanelState extends State<SchoolSchedulePanel> {
       if (auth.currentUser?.uid != uid) throw const QrApiException('ACCOUNT_CHANGED');
       return token;
     });
-    final result = await _client!.schedule(schoolId: widget.schoolId, role: widget.role);
+    final result = await _client!.schedule(schoolId: widget.schoolId, role: widget.role, weekOffset: _weekOffset);
     if (auth.currentUser?.uid != uid) throw const QrApiException('ACCOUNT_CHANGED');
     return result;
   }
@@ -72,20 +77,36 @@ class _SchoolSchedulePanelState extends State<SchoolSchedulePanel> {
         if (!data.connected) {
           return _card(p, Text('dashboardScheduleUnavailable'.tr, style: TextStyle(color: p.muted)));
         }
-        final now = DateTime.now();
+        if (!_zonesReady) { tzdata.initializeTimeZones(); _zonesReady = true; }
+        tz.Location? zone;
+        try { if(data.timeZone != null) zone = tz.getLocation(data.timeZone!); } catch (_) {}
+        DateTime localTime(DateTime date) => zone == null ? date.toLocal() : tz.TZDateTime.from(date, zone!);
+        final now = localTime(DateTime.now());
         final rows = data.sessions.where((s) {
           if (!widget.todayOnly) return true;
-          final local = s.startAt.toLocal();
+          final local = localTime(s.startAt);
           return local.year == now.year && local.month == now.month && local.day == now.day;
         });
         final fmt = DateFormat('dd/MM/yyyy HH:mm');
         return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          if (data.demo) Container(
+          if (data.demo || data.source == 'manual') Container(
             margin: const EdgeInsets.only(bottom: 10), padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(color: p.accentSoft, borderRadius: BorderRadius.circular(12)),
-            child: Text('apiScheduleDemo'.tr, style: TextStyle(color: p.accent, fontWeight: FontWeight.w600)),
+            child: Text((data.demo ? 'apiScheduleDemo' : 'ttManual').tr, style: TextStyle(color: p.accent, fontWeight: FontWeight.w600)),
           ),
-          Text('apiScheduleDeviceTime'.tr, style: TextStyle(color: p.muted, fontSize: 12)),
+          if (!widget.todayOnly) _card(p, Row(children: [
+            IconButton(tooltip: 'ttPrevious'.tr, onPressed: _weekOffset <= -12 ? null : () => _move(_weekOffset - 1),
+              icon: const Icon(Icons.chevron_left)),
+            Expanded(child: Column(children: [
+              Text(data.weekStart ?? '', textAlign: TextAlign.center, style: TextStyle(color: p.ink, fontWeight: FontWeight.w700)),
+              TextButton(onPressed: () => _move(0), child: Text('ttThisWeek'.tr)),
+            ])),
+            IconButton(tooltip: 'ttNext'.tr, onPressed: _weekOffset >= 12 ? null : () => _move(_weekOffset + 1),
+              icon: const Icon(Icons.chevron_right)),
+          ])),
+          Text(zone == null ? 'apiScheduleDeviceTime'.tr : '${'ttSchoolTime'.tr}: ${data.timeZone}',
+            style: TextStyle(color: p.muted, fontSize: 12)),
+          if (data.truncated) Text('ttTruncated'.tr, style: TextStyle(color: p.muted)),
           const SizedBox(height: 9),
           if (rows.isEmpty) _card(p, Text('apiScheduleEmpty'.tr, style: TextStyle(color: p.muted))),
           for (final session in rows) Padding(
@@ -98,9 +119,9 @@ class _SchoolSchedulePanelState extends State<SchoolSchedulePanel> {
               Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(session.title, style: TextStyle(color: p.ink, fontWeight: FontWeight.w800)),
                 const SizedBox(height: 6),
-                Text(session.room, style: TextStyle(color: p.muted)),
+                Text([session.courseCode, session.room, session.semester].where((v) => v.isNotEmpty).join(' · '), style: TextStyle(color: p.muted)),
                 const SizedBox(height: 4),
-                Text('${fmt.format(session.startAt.toLocal())} – ${fmt.format(session.endAt.toLocal())}',
+                Text('${fmt.format(localTime(session.startAt))} – ${fmt.format(localTime(session.endAt))}',
                   style: TextStyle(color: p.muted, fontSize: 12)),
               ])),
             ])),

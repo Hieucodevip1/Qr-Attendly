@@ -33,6 +33,38 @@ async function main() {
         (role==='student'?'lecturer':'student'),idToken)).status,403);
     }
   }
-  console.log('Emulator REST smoke test passed (Auth + Functions + Firestore).');
+  const admin=await token('admin.demo@example.test');
+  const student=await token('student.demo@example.test');
+  const lecturer=await token('lecturer.demo@example.test');
+  const prefix='/v1/schools/demo-api-school';
+  const roster=await get(prefix+'/timetable/roster',admin);
+  assert.equal(roster.status,200);
+  assert.equal((await roster.json()).members.length,2);
+  assert.equal((await get(prefix+'/timetable/roster',student)).status,403);
+  assert.equal((await get('/v1/schools/demo-api-other/timetable/roster',admin)).status,403);
+  const start=new Date(Date.now()+2*86400000), end=new Date(start.getTime()+3600000);
+  const id='smoke-'+Date.now();
+  const csv='sessionId,semester,courseCode,title,room,startAt,endAt,lecturerUid,studentUids\n'+
+    [id,'DEMO','IT101','Smoke import','B2',start.toISOString(),end.toISOString(),'demo-api-lecturer','demo-api-student'].join(',');
+  async function post(action,idToken,text=csv){
+    return fetch(base+prefix+'/timetable/'+action,{method:'POST',
+      headers:{Authorization:'Bearer '+idToken,'Content-Type':'application/json'},
+      body:JSON.stringify({csv:text,timeZone:'Asia/Ho_Chi_Minh'})});
+  }
+  assert.equal((await post('import',student)).status,403);
+  const preview=await post('preview',admin);
+  assert.equal(preview.status,200);
+  assert.equal((await preview.json()).published,false);
+  const read=async (role,t)=> (await (await get(prefix+'/schedule?role='+role,t)).json()).items;
+  assert.equal((await read('student',student)).some(s=>s.id===id),false);
+  const fake=csv.replace(id,'bad-'+id).replace('demo-api-student','unknown-student');
+  assert.equal((await post('import',admin,fake)).status,400);
+  const publication=await post('import',admin);
+  assert.equal(publication.status,200);
+  assert.equal((await publication.json()).published,true);
+  assert.equal((await post('import',admin)).status,409);
+  assert.equal((await read('student',student)).some(s=>s.id===id),true);
+  assert.equal((await read('lecturer',lecturer)).some(s=>s.id===id),true);
+  console.log('Emulator REST smoke test passed (Auth + Functions + Firestore + timetable).');
 }
 main().catch(error=>{console.error(error.message);process.exitCode=1;});

@@ -62,6 +62,37 @@ void main() {
     expect(schedule.sessions, isEmpty);
   });
 
+  test('weekly manual schedule carries school time zone and offset', () async {
+    final client = QrApiClient(baseUrl:'https://example.test/qrApi',
+      tokenProvider: (_) async => 'token', client: MockClient((request) async {
+        expect(request.url.queryParameters, {'role':'student','weekOffset':'1'});
+        final body = jsonDecode(scheduleBody(source:'manual')) as Map<String, dynamic>;
+        body.addAll({'timeZone':'Asia/Ho_Chi_Minh','weekStart':'2026-12-28','weekEnd':'2027-01-04'});
+        return http.Response(jsonEncode(body), 200);
+      }));
+    addTearDown(client.close);
+    final schedule = await client.schedule(schoolId:'demo-a',role:'student',weekOffset:1);
+    expect(schedule.connected, isTrue);
+    expect(schedule.demo, isFalse);
+    expect(schedule.timeZone, 'Asia/Ho_Chi_Minh');
+  });
+
+  test('timetable preview is scoped POST and write is not automatically retried', () async {
+    var calls = 0;
+    final client = QrApiClient(baseUrl:'https://example.test/qrApi',
+      tokenProvider: (_) async => 'token', client: MockClient((request) async {
+        calls++;
+        expect(request.method, 'POST');
+        expect(request.url.path, '/qrApi/v1/schools/demo-a/timetable/preview');
+        expect(jsonDecode(request.body), {'csv':'example','timeZone':'UTC'});
+        return http.Response('{"error":{"code":"UNAUTHENTICATED"}}',401);
+      }));
+    addTearDown(client.close);
+    await expectLater(client.timetable(schoolId:'demo-a',action:'preview',csv:'example',timeZone:'UTC'),
+      throwsA(isA<QrApiException>()));
+    expect(calls,1);
+  });
+
   test('non-loopback HTTP is rejected before a token is requested', () {
     expect(() => QrApiClient(baseUrl:'http://example.test/qrApi',
       tokenProvider: (_) async => 'test-token'), throwsA(isA<QrApiException>()));

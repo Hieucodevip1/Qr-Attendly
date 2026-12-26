@@ -1,9 +1,9 @@
 class ApiScheduleSession {
-  final String id, title, room;
+  final String id, title, room, courseCode, semester;
   final DateTime startAt, endAt;
   const ApiScheduleSession({
     required this.id, required this.title, required this.room,
-    required this.startAt, required this.endAt,
+    required this.startAt, required this.endAt, this.courseCode = '', this.semester = '',
   });
 
   factory ApiScheduleSession.fromJson(Map<String, dynamic> json) {
@@ -15,15 +15,20 @@ class ApiScheduleSession {
         !end.isAfter(start)) {
       throw const FormatException('Invalid schedule session.');
     }
-    return ApiScheduleSession(id: id, title: title, room: room, startAt: start, endAt: end);
+    return ApiScheduleSession(id: id, title: title, room: room, startAt: start, endAt: end,
+      courseCode: json['courseCode'] is String ? json['courseCode'] as String : '',
+      semester: json['semester'] is String ? json['semester'] as String : '');
   }
 }
 
 class ApiSchedule {
   final String schoolId, role, source;
   final List<ApiScheduleSession> sessions;
+  final String? timeZone, weekStart, weekEnd;
+  final bool truncated;
   const ApiSchedule({
     required this.schoolId, required this.role, required this.source, required this.sessions,
+    this.timeZone, this.weekStart, this.weekEnd, this.truncated = false,
   });
 
   bool get connected => source != 'unconfigured';
@@ -35,7 +40,7 @@ class ApiSchedule {
     final source = json['source'];
     final rows = json['items'];
     if (json['schoolId'] != expectedSchool || json['role'] != expectedRole ||
-        (source != 'demo' && source != 'unconfigured') || rows is! List ||
+        (!['demo', 'manual', 'unconfigured'].contains(source)) || rows is! List ||
         rows.length > 50 || (source == 'unconfigured' && rows.isNotEmpty)) {
       throw const FormatException('Invalid or mismatched schedule scope.');
     }
@@ -44,6 +49,8 @@ class ApiSchedule {
       return ApiScheduleSession.fromJson(row);
     }).toList(growable: false);
     return ApiSchedule(schoolId: expectedSchool, role: expectedRole,
-      source: source as String, sessions: List.unmodifiable(sessions));
+      source: source as String, sessions: List.unmodifiable(sessions),
+      timeZone: json['timeZone'] as String?, weekStart: json['weekStart'] as String?,
+      weekEnd: json['weekEnd'] as String?, truncated: json['truncated'] == true);
   }
 }

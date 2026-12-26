@@ -1,4 +1,5 @@
 'use strict';
+const {TimetableError,assertNoConflicts,validTimeZone,weekWindow} = require('./timetable.cjs');
 
 function isoDate(value) {
   const date = value && typeof value.toDate === 'function' ? value.toDate() : null;
@@ -12,12 +13,109 @@ function sessionDto(id, data) {
   if (!startAt || !endAt || endAt <= startAt || typeof data.title !== 'string' ||
       !data.title.trim() || data.title.length > 180 ||
       typeof data.room !== 'string' || data.room.length > 120) return null;
-  return {id, title:data.title, room:data.room, startAt, endAt};
+  return {id, title:data.title, room:data.room, startAt, endAt,
+    ...(typeof data.courseCode==='string' ? {courseCode:data.courseCode.slice(0,80)} : {}),
+    ...(typeof data.semester==='string' ? {semester:data.semester.slice(0,80)} : {})};
 }
 
 function createFirestoreRepository(db, now = () => new Date()) {
   const schoolRef = id => db.collection('schools').doc(id);
+  const userRef = uid => db.collection('users').doc(uid);
+  const memberRef = (uid,schoolId,role) => userRef(uid).collection('memberships').doc(role+'__'+schoolId);
+  const adminRef = (uid,schoolId) => userRef(uid).collection('school_admins').doc(schoolId);
+  const overrideRef = uid => db.collection('admins').doc(uid);
+  function isAdmin(grant,legacy,schoolId) {
+    return (grant?.role==='school_admin' && grant.status==='active' && grant.schoolId===schoolId) ||
+      (legacy?.role==='admin' && legacy.schoolId===schoolId);
+  }
+  const forbidden = () => new TimetableError(403,'SCHOOL_ADMIN_REQUIRED','School administrator required.');
   return {
+    async schoolAdmin(uid,schoolId) {
+      const [grant,legacy]=await Promise.all([adminRef(uid,schoolId).get(),overrideRef(uid).get()]);
+      return isAdmin(grant.data(),legacy.data(),schoolId);
+    },
+    async roster(schoolId) {
+      const snap=await db.collectionGroup('memberships').where('schoolId','==',schoolId).limit(201).get();
+      const members=snap.docs.slice(0,200).flatMap(doc=>{
+        const p=doc.ref.path.split('/'), d=doc.data();
+        if(p.length!==4||p[0]!=='users'||p[2]!=='memberships'||d.schoolId!==schoolId||
+          d.status!=='active'||!['student','lecturer'].includes(d.role)||
+          doc.id!==d.role+'__'+schoolId)return [];
+        return [{uid:p[1],role:d.role}];
+      });
+      return {schoolId,members,truncated:snap.docs.length>200};
+    },
+    async applyTimetable(uid,schoolId,{timeZone,sessions},publish) {
+      const school=schoolRef(schoolId);
+      const config=school.collection('api_config').doc('schedule');
+      const canonical=school.collection('timetable_sessions');
+      return db.runTransaction(async tx=>{
+        // Recheck trusted permission inside the same transaction as writes.
+        const grant=await tx.get(adminRef(uid,schoolId));
+        const legacy=await tx.get(overrideRef(uid));
+        if(!isAdmin(grant.data(),legacy.data(),schoolId))throw forbidden();
+        const schoolDoc=await tx.get(school);
+        if(!schoolDoc.exists||(schoolDoc.data().status!=null&&schoolDoc.data().status!=='active')){
+          throw new TimetableError(404,'SCHOOL_UNAVAILABLE','School not available.');
+        }
+        const conf=await tx.get(config);
+        const current=conf.data()||{};
+        if(current.mode && !['demo','manual','unconfigured'].includes(current.mode)){
+          throw new TimetableError(409,'SOURCE_LOCKED','School uses a different provider.');
+        }
+        if(current.timeZone && current.timeZone!==timeZone){
+          throw new TimetableError(409,'TIME_ZONE_LOCKED','Use the existing school time zone: '+current.timeZone);
+        }
+        const required=new Map();
+        for(const row of sessions){
+          required.set('lecturer:'+row.lecturerUid,{uid:row.lecturerUid,role:'lecturer'});
+          for(const student of row.studentUids)required.set('student:'+student,{uid:student,role:'student'});
+        }
+        const expectations=[...required.values()];
+        const grants=await tx.getAll(...expectations.map(g=>memberRef(g.uid,schoolId,g.role)));
+        for(let i=0;i<grants.length;i++){
+          const d=grants[i].data(), expected=expectations[i];
+          if(!d||d.status!=='active'||d.schoolId!==schoolId||d.role!==expected.role){
+            throw new TimetableError(400,'INVALID_MEMBER','An assigned lecturer or student lacks active membership in this school.');
+          }
+        }
+        const refs=sessions.map(s=>canonical.doc(s.sessionId));
+        const duplicates=await tx.getAll(...refs);
+        if(duplicates.some(d=>d.exists))throw new TimetableError(409,'DUPLICATE_SESSION','A session ID already exists. No rows were written.');
+        const lower=new Date(Math.min(...sessions.map(s=>s.startAt.getTime()))-12*3600000);
+        const upper=new Date(Math.max(...sessions.map(s=>s.endAt.getTime())));
+        const nearby=await tx.get(canonical.where('startAt','>=',lower).where('startAt','<',upper).orderBy('startAt').limit(501));
+        if(nearby.docs.length>500)throw new TimetableError(409,'IMPORT_WINDOW_TOO_LARGE','Split the import into smaller date ranges.');
+        const existing=nearby.docs.map(doc=>{
+          const d=doc.data(), startAt=d.startAt?.toDate(), endAt=d.endAt?.toDate();
+          if(!startAt||!endAt||typeof d.room!=='string'||typeof d.lecturerUid!=='string'||!Array.isArray(d.studentUids)){
+            throw new TimetableError(409,'INVALID_EXISTING_SESSION','Existing timetable needs administrator review.');
+          }
+          return {...d,sessionId:doc.id,startAt,endAt};
+        });
+        assertNoConflicts(sessions,existing);
+        const source=current.mode==='demo'?'demo':'manual';
+        if(publish){
+          // No projection can be published without its canonical record.
+          // Updating the shared config serializes concurrent imports.
+          for(const session of sessions){
+            const {sessionId,studentUids,lecturerUid,...schedule}=session;
+            tx.create(canonical.doc(sessionId),{...schedule,schoolId,lecturerUid,studentUids,
+              source,importedBy:uid,importedAt:now()});
+            for(const assignment of [{uid:lecturerUid,role:'lecturer'},...studentUids.map(uid=>({uid,role:'student'}))]){
+              const projection=school.collection('schedule_views').doc(assignment.uid)
+                .collection('roles').doc(assignment.role).collection('sessions').doc(sessionId);
+              tx.create(projection,schedule);
+            }
+          }
+          tx.set(config,{mode:source,timeZone,lastImportedAt:now()},{merge:true});
+        }
+        return {schoolId,source,timeZone,published:publish,count:sessions.length,
+          sessions:sessions.map(s=>({id:s.sessionId,title:s.title,room:s.room,courseCode:s.courseCode,
+            semester:s.semester,startAt:s.startAt.toISOString(),endAt:s.endAt.toISOString(),
+            studentCount:s.studentUids.length}))};
+      });
+    },
     async membership(uid, schoolId, role) {
       const snap = await db.collection('users').doc(uid).collection('memberships')
           .doc(role + '__' + schoolId).get();
@@ -27,24 +125,29 @@ function createFirestoreRepository(db, now = () => new Date()) {
       const snap = await schoolRef(schoolId).get();
       return snap.exists ? snap.data() : null;
     },
-    async schedule(uid, schoolId, role) {
+    async schedule(uid, schoolId, role, weekOffset) {
       // The provider is server-configured; accepting a client-provided source
       // would allow trial data to masquerade as an official timetable.
       const school = schoolRef(schoolId);
       const config = await school.collection('api_config').doc('schedule').get();
-      if (!config.exists || config.data().mode !== 'demo') {
+      if (!config.exists || !['demo','manual'].includes(config.data().mode)) {
         return {source:'unconfigured', items:[]};
       }
       // Per-identity, per-role projection in the authorized tenant. Only
       // trusted backend jobs will populate real timetable projections.
       const instant = now().getTime();
-      const from = new Date(instant - 24 * 60 * 60 * 1000);
-      const to = new Date(instant + 30 * 24 * 60 * 60 * 1000);
+      const timeZone=validTimeZone(config.data().timeZone)?config.data().timeZone:'UTC';
+      const window=weekOffset===undefined?null:weekWindow(now(),timeZone,weekOffset);
+      const from = window?.from || new Date(instant - 24 * 60 * 60 * 1000);
+      const to = window?.to || new Date(instant + 30 * 24 * 60 * 60 * 1000);
       const result = await school.collection('schedule_views').doc(uid)
           .collection('roles').doc(role).collection('sessions')
           .where('startAt', '>=', from).where('startAt', '<', to)
-          .orderBy('startAt').limit(50).get();
-      return {source:'demo', items:result.docs.map(doc => sessionDto(doc.id, doc.data())).filter(Boolean)};
+          .orderBy('startAt').limit(51).get();
+      return {source:config.data().mode,
+        items:result.docs.slice(0,50).map(doc => sessionDto(doc.id, doc.data())).filter(Boolean),
+        ...(window?{timeZone,weekStart:window.weekStart,weekEnd:window.weekEnd}:{}),
+        ...(result.docs.length>50?{truncated:true}:{})};
     },
   };
 }

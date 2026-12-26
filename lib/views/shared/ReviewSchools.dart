@@ -5,6 +5,7 @@ import 'package:get/get.dart';
 import 'package:qr_attendly/services/ReviewDecisionResult.dart';
 import 'package:qr_attendly/views/shared/AuthShell.dart';
 import 'package:qr_attendly/views/shared/SchoolRegistrationPage.dart';
+import 'package:qr_attendly/views/shared/SchoolTimetableAdmin.dart';
 
 typedef RequestDoc = QueryDocumentSnapshot<Map<String, dynamic>>;
 
@@ -84,12 +85,15 @@ class _ReviewEntryState extends State<ReviewEntry> {
               builder: (_) => SchoolRegistrationReview(reviewer: widget.uid)))),
           _action(context, Icons.fact_check_outlined, 'reviewSchools'.tr,
             () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const _ReviewSchools()))),
-        ] else
+        ],
           for (final school in access.schools) ...[
             Text(widget.schoolNames[school] ?? school, style: TextStyle(color: p.muted)),
             _action(context, Icons.fact_check_outlined, 'reviewSchools'.tr,
               () => Navigator.of(context).push(MaterialPageRoute<void>(
                 builder: (_) => _ReviewSchools(school: school)))),
+            _action(context, Icons.calendar_month_outlined, 'ttAdmin'.tr,
+              () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) =>
+                SchoolTimetableAdmin(uid: widget.uid, schoolId: school, schoolName: widget.schoolNames[school] ?? school)))),
           ],
         const SizedBox(height: 10),
       ]);

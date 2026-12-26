@@ -5,7 +5,8 @@ import 'package:qr_attendly/models/ApiSchedule.dart';
 class QrApiException implements Exception {
   final String code;
   final int? status;
-  const QrApiException(this.code, {this.status});
+  final String? message;
+  const QrApiException(this.code, {this.status, this.message});
   @override
   String toString() => 'QR API: $code';
 }
@@ -36,25 +37,29 @@ class QrApiClient {
     return _base.replace(path: '$prefix$path', queryParameters: query);
   }
 
-  Future<http.Response> _send(Uri uri, bool forceRefresh) async {
+  Future<http.Response> _send(Uri uri, bool forceRefresh, {String method = 'GET', Map<String, dynamic>? data}) async {
     final token = await tokenProvider(forceRefresh);
     if (token == null || token.isEmpty) throw const QrApiException('UNAUTHENTICATED', status: 401);
-    final request = http.Request('GET', uri)
+    final request = http.Request(method, uri)
       ..followRedirects = false
       ..headers['Authorization'] = 'Bearer $token'
       ..headers['Accept'] = 'application/json';
+    if (data != null) {
+      request.headers['Content-Type'] = 'application/json';
+      request.body = jsonEncode(data);
+    }
     return (() async {
       final streamed = await _client.send(request);
       return http.Response.fromStream(streamed);
     })().timeout(const Duration(seconds: 15));
   }
 
-  Future<ApiSchedule> schedule({required String schoolId, required String role}) async {
+  Future<ApiSchedule> schedule({required String schoolId, required String role, int? weekOffset}) async {
     if (!RegExp(r'^[a-z0-9][a-z0-9-]{0,39}$').hasMatch(schoolId) ||
         !['student','lecturer'].contains(role)) {
       throw const QrApiException('INVALID_SCOPE');
     }
-    final uri = _uri('/v1/schools/$schoolId/schedule', {'role': role});
+    final uri = _uri('/v1/schools/$schoolId/schedule', {'role': role, if (weekOffset != null) 'weekOffset': '$weekOffset'});
     var response = await _send(uri, false);
     if (response.statusCode == 401) response = await _send(uri, true);
     if (response.statusCode != 200) {
@@ -63,6 +68,33 @@ class QrApiClient {
     final decoded = jsonDecode(utf8.decode(response.bodyBytes));
     if (decoded is! Map<String, dynamic>) throw const FormatException('Invalid API response.');
     return ApiSchedule.fromJson(decoded, expectedSchool: schoolId, expectedRole: role);
+  }
+
+  Future<Map<String, dynamic>> timetable({
+    required String schoolId, required String action,
+    String? csv, String? timeZone,
+  }) async {
+    if (!RegExp(r'^[a-z0-9][a-z0-9-]{0,39} => _client.close();
+}
+).hasMatch(schoolId) ||
+        !['roster', 'preview', 'import'].contains(action)) {
+      throw const QrApiException('INVALID_SCOPE');
+    }
+    final method = action == 'roster' ? 'GET' : 'POST';
+    final uri = _uri('/v1/schools/$schoolId/timetable/$action', {});
+    final data = method == 'POST' ? <String, dynamic>{'csv': csv, 'timeZone': timeZone} : null;
+    var response = await _send(uri, false, method: method, data: data);
+    if (response.statusCode == 401 && method == 'GET') response = await _send(uri, true);
+    final decoded = jsonDecode(utf8.decode(response.bodyBytes));
+    if (decoded is! Map<String, dynamic>) throw const FormatException('Invalid response.');
+    if (response.statusCode != 200) {
+      final error = decoded['error'];
+      throw QrApiException('REQUEST_FAILED', status: response.statusCode,
+        message: [400, 409].contains(response.statusCode) && error is Map
+          ? error['message'] as String? : null);
+    }
+    if (decoded['schoolId'] != schoolId) throw const FormatException('Invalid school scope.');
+    return decoded;
   }
 
   void close() => _client.close();

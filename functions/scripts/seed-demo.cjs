@@ -7,6 +7,7 @@ const users = [
   {uid:'demo-api-student', email:'student.demo@example.test', role:'student'},
   {uid:'demo-api-lecturer', email:'lecturer.demo@example.test', role:'lecturer'},
   {uid:'demo-api-outsider', email:'outsider.demo@example.test', role:null},
+  {uid:'demo-api-admin', email:'admin.demo@example.test', role:null},
 ];
 const password = 'DemoOnly123!';
 
@@ -39,9 +40,11 @@ async function seed() {
   }
   const school = db.collection('schools').doc('demo-api-school');
   await school.set({code:'DEMO-API', name:'QR Attendly Demo School', countryCode:'VN', status:'active'});
-  await school.collection('api_config').doc('schedule').set({mode:'demo'});
-  const midnight = new Date();
-  midnight.setHours(0, 0, 0, 0);
+  await school.collection('api_config').doc('schedule').set({mode:'demo',timeZone:'Asia/Ho_Chi_Minh'});
+  await db.collection('users').doc('demo-api-admin').collection('school_admins').doc('demo-api-school')
+    .set({role:'school_admin',status:'active',schoolId:'demo-api-school',approvedBy:'demo-seed',approvedAt:Timestamp.now()});
+  const day = new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Ho_Chi_Minh',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+  const midnight = new Date(day+'T00:00:00+07:00');
   for (const user of users.filter(v => v.role)) {
     await db.collection('users').doc(user.uid).collection('memberships')
         .doc(user.role + '__demo-api-school').set({schoolId:'demo-api-school', role:user.role,
@@ -51,10 +54,13 @@ async function seed() {
     for (const [id, title, hour] of [
       ['demo-01','Demo — Software Engineering',9], ['demo-02','Demo — Database Systems',14],
     ]) {
-      const start = new Date(midnight); start.setHours(hour);
-      const end = new Date(start); end.setHours(hour + 2);
-      await schedule.doc(id).set({title, room:'DEMO-A101',
-        startAt:Timestamp.fromDate(start), endAt:Timestamp.fromDate(end)});
+      const start = new Date(midnight.getTime()+hour*3600000);
+      const end = new Date(start.getTime()+2*3600000);
+      const record={title, room:'DEMO-A101',semester:'DEMO',courseCode:id.toUpperCase(),
+        startAt:Timestamp.fromDate(start), endAt:Timestamp.fromDate(end)};
+      await schedule.doc(id).set(record);
+      await school.collection('timetable_sessions').doc(id).set({...record,schoolId:'demo-api-school',
+        lecturerUid:'demo-api-lecturer',studentUids:['demo-api-student'],source:'demo',importedBy:'demo-seed'});
     }
   }
   await db.collection('schools').doc('demo-api-other').set({
