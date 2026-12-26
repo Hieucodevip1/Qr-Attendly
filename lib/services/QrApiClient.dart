@@ -74,9 +74,7 @@ class QrApiClient {
     required String schoolId, required String action,
     String? csv, String? timeZone,
   }) async {
-    if (!RegExp(r'^[a-z0-9][a-z0-9-]{0,39} => _client.close();
-}
-).hasMatch(schoolId) ||
+    if (!RegExp(r'^[a-z0-9][a-z0-9-]{0,39}$').hasMatch(schoolId) ||
         !['roster', 'preview', 'import'].contains(action)) {
       throw const QrApiException('INVALID_SCOPE');
     }

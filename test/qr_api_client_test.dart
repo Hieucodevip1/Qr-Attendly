@@ -93,6 +93,32 @@ void main() {
     expect(calls,1);
   });
 
+  test('timetable accepts only safe school identifiers and actions', () async {
+    var calls = 0;
+    var tokens = 0;
+    final client = QrApiClient(baseUrl:'https://example.test/qrApi',
+      tokenProvider: (_) async { tokens++; return 'token'; },
+      client: MockClient((request) async {
+        calls++;
+        expect(request.method, 'GET');
+        expect(request.url.path, '/qrApi/v1/schools/demo-a/timetable/roster');
+        return http.Response('{"schoolId":"demo-a","members":[]}',200);
+      }));
+    addTearDown(client.close);
+    for (final schoolId in ['../demo-a', 'DEMO-A', '', 'a/b', 'demo-a?other']) {
+      await expectLater(client.timetable(schoolId:schoolId,action:'roster'),
+        throwsA(isA<QrApiException>()));
+    }
+    await expectLater(client.timetable(schoolId:'demo-a',action:'delete'),
+      throwsA(isA<QrApiException>()));
+    expect(calls,0);
+    expect(tokens,0);
+    final roster = await client.timetable(schoolId:'demo-a',action:'roster');
+    expect(roster['members'], isEmpty);
+    expect(calls,1);
+    expect(tokens,1);
+  });
+
   test('non-loopback HTTP is rejected before a token is requested', () {
     expect(() => QrApiClient(baseUrl:'http://example.test/qrApi',
       tokenProvider: (_) async => 'test-token'), throwsA(isA<QrApiException>()));
