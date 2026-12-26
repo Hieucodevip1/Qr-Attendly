@@ -9,6 +9,7 @@ import 'package:qr_attendly/models/ApiSchedule.dart';
 import 'package:qr_attendly/views/shared/AuthShell.dart';
 import 'package:qr_attendly/config/rest_api.dart';
 import 'package:qr_attendly/views/shared/AttendancePages.dart';
+import 'package:qr_attendly/services/AttendanceContext.dart';
 
 /// Renders only the timetable returned by the authorized REST endpoint.
 /// This widget has no Firestore or Auth dependency, so navigation and layout
@@ -260,7 +261,8 @@ class _SchoolWeekScheduleState extends State<SchoolWeekSchedule> {
           await Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) =>
             SchoolSessionDetail(session: row, schoolName: widget.schoolName, role: widget.schedule.role,
               schoolId:widget.schedule.schoolId,accountUid:widget.accountUid,
-              start: start, end: end, timeLabel: timeLabel)));
+              start: start, end: end, timeLabel: timeLabel,
+              serverNow: widget.schedule.serverNow == null ? null : _attendanceNow, now: widget.now)));
           if (mounted && widget.schedule.role == 'lecturer') widget.onRefresh();
         },
         child: Padding(padding: EdgeInsets.all(compact ? 9 : 12),
@@ -316,13 +318,133 @@ String _period(ApiScheduleSession session) {
   return '${'ttPeriod'.tr} ${first == last ? first : '$first–$last'}';
 }
 
-class SchoolSessionDetail extends StatelessWidget {
+class SchoolSessionDetail extends StatefulWidget {
   final ApiScheduleSession session;
   final String schoolName, role, timeLabel, schoolId, accountUid;
   final DateTime start, end;
+  final DateTime? serverNow, now;
   const SchoolSessionDetail({super.key, required this.session, required this.schoolName,
     required this.role, required this.timeLabel, required this.start, required this.end,
-    this.schoolId = '', this.accountUid = ''});
+    this.schoolId = '', this.accountUid = '', this.serverNow, this.now});
+
+  @override
+  State<SchoolSessionDetail> createState() => _SchoolSessionDetailState();
+}
+
+class _SchoolSessionDetailState extends State<SchoolSessionDetail> {
+  final _clock = Stopwatch()..start();
+  late DateTime? _anchor = widget.serverNow;
+  late AttendanceAvailability? _availability = widget.session.attendance;
+  Timer? _ticker;
+  bool _loading = false;
+  bool get _lecturer => widget.role == 'lecturer';
+  bool get _hasScope => widget.accountUid.isNotEmpty && widget.schoolId.isNotEmpty;
+  bool get _connected => _hasScope &&
+      (RestApiConfig.configured || (_anchor != null && _availability != null));
+  DateTime get _now => widget.now ?? _anchor?.add(_clock.elapsed) ?? DateTime.now().toUtc();
+
+  @override
+  void initState() {
+    super.initState();
+    if (_lecturer && _connected && widget.now == null) {
+      _ticker = Timer.periodic(const Duration(seconds: 10), (_) {
+        if (mounted) setState(() {});
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _ticker?.cancel();
+    _clock.stop();
+    super.dispose();
+  }
+
+  Future<void> _openAttendance() async {
+    if (_loading) return;
+    await Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) =>
+      AttendanceLecturerPage(uid: widget.accountUid, schoolId: widget.schoolId,
+        lessonId: widget.session.id, lessonTitle: widget.session.title)));
+    if (!mounted) return;
+    // Re-read authoritative status after an open/close so the header label
+    // doesn't continue showing the old QR state.
+    setState(() => _loading = true);
+    try {
+      requireAttendanceAccount(widget.accountUid);
+      final client = attendanceClient(widget.accountUid);
+      try {
+        final json = await client.attendance(schoolId: widget.schoolId, action: 'status',
+          data: {'lessonId': widget.session.id});
+        requireAttendanceAccount(widget.accountUid);
+        final round = AttendanceRound.fromJson(json, expectedLesson: widget.session.id);
+        if (mounted) setState(() {
+          _availability = round.availability;
+          _anchor = round.serverNow;
+          _clock.reset();
+        });
+      } finally {
+        client.close();
+      }
+    } catch (_) {
+      // The session screen still checks membership and time on every action.
+      // Do not present a stale active/closed label after a failed refresh.
+      if (mounted) setState(() => _availability = null);
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Widget _lecturerAction(AuthPalette p) {
+    final phase = _availability?.phase(_now);
+    if (!_connected) {
+      return Text('ttLecturerAttendancePending'.tr,
+        style: const TextStyle(color: Colors.white70, fontSize: 12));
+    }
+    final label = switch (phase) {
+      AttendancePhase.active => 'attShowQr',
+      AttendancePhase.supplemental => 'attOpenSupplemental',
+      AttendancePhase.early => 'attTooEarly',
+      AttendancePhase.ended => 'attEnded',
+      _ => 'attOpen',
+    };
+    final unavailable = phase == AttendancePhase.early || phase == AttendancePhase.ended;
+    return FilledButton.icon(
+      key: const Key('att-from-lesson'),
+      onPressed: unavailable || _loading ? null : _openAttendance,
+      style: FilledButton.styleFrom(backgroundColor: Colors.white, foregroundColor: p.button,
+        disabledBackgroundColor: Colors.white24, disabledForegroundColor: Colors.white70,
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12)),
+      icon: Icon(unavailable ? Icons.schedule : Icons.qr_code_scanner, size: 19),
+      label: Text(label.tr, textAlign: TextAlign.center),
+    );
+  }
+
+  Widget _header(AuthPalette p) {
+    final title = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      if (widget.schoolName.isNotEmpty) Text(widget.schoolName, style: const TextStyle(color: Colors.white70)),
+      const SizedBox(height: 6),
+      Text(widget.session.title, style: const TextStyle(color: Colors.white, fontSize: 23, fontWeight: FontWeight.w800)),
+      if (widget.session.courseCode.isNotEmpty) ...[const SizedBox(height: 8),
+        Text(widget.session.courseCode, style: const TextStyle(color: Colors.white))],
+    ]);
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(color: p.button, borderRadius: BorderRadius.circular(23)),
+      child: LayoutBuilder(builder: (context, constraints) {
+        if (!_lecturer) return title;
+        if (constraints.maxWidth >= 510) {
+          return Row(children: [
+            Expanded(child: title), const SizedBox(width: 16),
+            ConstrainedBox(constraints: BoxConstraints(maxWidth: constraints.maxWidth * .42),
+              child: _lecturerAction(p)),
+          ]);
+        }
+        return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          title, const SizedBox(height: 14), _lecturerAction(p),
+        ]);
+      }),
+    );
+  }
 
   Widget _field(AuthPalette p, String label, String value) => Padding(
     padding: const EdgeInsets.symmetric(vertical: 7),
@@ -336,41 +458,34 @@ class SchoolSessionDetail extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = AuthPalette.of(context);
     final full = DateFormat('dd/MM/yyyy HH:mm');
-    final credits = session.credits;
+    final credits = widget.session.credits;
     return Scaffold(backgroundColor: p.background,
       appBar: AppBar(backgroundColor: p.background, foregroundColor: p.ink,
         leading: const BackButton(key: Key('tt-detail-back')),
         title: Text('ttDetail'.tr)),
       body: SafeArea(child: Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 620),
         child: ListView(padding: const EdgeInsets.all(20), children: [
-          Container(padding: const EdgeInsets.all(20), decoration: BoxDecoration(
-            color: p.button, borderRadius: BorderRadius.circular(23)),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              if (schoolName.isNotEmpty) Text(schoolName, style: const TextStyle(color: Colors.white70)),
-              const SizedBox(height: 6),
-              Text(session.title, style: const TextStyle(color: Colors.white, fontSize: 23, fontWeight: FontWeight.w800)),
-              if (session.courseCode.isNotEmpty) ...[const SizedBox(height: 8),
-                Text(session.courseCode, style: const TextStyle(color: Colors.white))],
-            ])),
+          _header(p),
           const SizedBox(height: 12),
           Container(padding: const EdgeInsets.all(17), decoration: BoxDecoration(color: p.panel,
             border: Border.all(color: p.border), borderRadius: BorderRadius.circular(18)),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              _field(p, 'ttTime'.tr, '${full.format(start)} – ${full.format(end)}'),
-              Text(timeLabel, style: TextStyle(color: p.muted, fontSize: 12)),
-              _field(p, 'ttRoom'.tr, session.room),
-              _field(p, 'ttPeriod'.tr, _period(session)),
+              _field(p, 'ttTime'.tr, '${full.format(widget.start)} – ${full.format(widget.end)}'),
+              Text(widget.timeLabel, style: TextStyle(color: p.muted, fontSize: 12)),
+              _field(p, 'ttRoom'.tr, widget.session.room),
+              _field(p, 'ttPeriod'.tr, _period(widget.session)),
               Divider(color: p.border),
-              _field(p, 'ttLecturer'.tr, session.lecturerName),
-              _field(p, 'ttCourseCode'.tr, session.courseCode),
-              _field(p, 'ttSectionCode'.tr, session.sectionCode),
-              _field(p, 'ttClassCode'.tr, session.classCode),
-              _field(p, 'ttGroup'.tr, session.groupCode),
+              _field(p, 'ttLecturer'.tr, widget.session.lecturerName),
+              _field(p, 'ttCourseCode'.tr, widget.session.courseCode),
+              _field(p, 'ttSectionCode'.tr, widget.session.sectionCode),
+              _field(p, 'ttClassCode'.tr, widget.session.classCode),
+              _field(p, 'ttGroup'.tr, widget.session.groupCode),
               _field(p, 'ttCredits'.tr, credits == null ? '' : credits.toString()),
-              _field(p, 'ttAcademicYear'.tr, session.academicYear),
-              _field(p, 'ttSemester'.tr, session.semester),
-              _field(p, 'ttAcademicWeek'.tr, session.academicWeek?.toString() ?? ''),
+              _field(p, 'ttAcademicYear'.tr, widget.session.academicYear),
+              _field(p, 'ttSemester'.tr, widget.session.semester),
+              _field(p, 'ttAcademicWeek'.tr, widget.session.academicWeek?.toString() ?? ''),
             ])),
+          if (!_lecturer) ...[
           const SizedBox(height: 12),
           Container(padding: const EdgeInsets.all(16), decoration: BoxDecoration(
             color: p.panel, border: Border.all(color: p.border), borderRadius: BorderRadius.circular(18)),
@@ -380,18 +495,17 @@ class SchoolSessionDetail extends StatelessWidget {
               Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text('dashboardAttendance'.tr, style: TextStyle(color: p.ink, fontWeight: FontWeight.w800)),
                 const SizedBox(height: 5),
-                if (RestApiConfig.configured && accountUid.isNotEmpty && schoolId.isNotEmpty)
+                if (RestApiConfig.configured && widget.accountUid.isNotEmpty && widget.schoolId.isNotEmpty)
                   FilledButton.icon(key:const Key('att-from-lesson'),
                     onPressed:()=>Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>
-                      role=='lecturer'
-                        ? AttendanceLecturerPage(uid:accountUid,schoolId:schoolId,lessonId:session.id,lessonTitle:session.title)
-                        : AttendanceStudentPage(uid:accountUid,schoolId:schoolId,lessonId:session.id,lessonTitle:session.title))),
+                      AttendanceStudentPage(uid:widget.accountUid,schoolId:widget.schoolId,lessonId:widget.session.id,lessonTitle:widget.session.title))),
                     style:FilledButton.styleFrom(backgroundColor:p.button,foregroundColor:Colors.white),
-                    icon:const Icon(Icons.qr_code_scanner),label:Text((role=='lecturer'?'attOpen':'attStudentTitle').tr))
-                else Text((role == 'lecturer' ? 'ttLecturerAttendancePending' : 'ttStudentAttendancePending').tr,
+                    icon:const Icon(Icons.qr_code_scanner),label:Text('attStudentTitle'.tr))
+                else Text('ttStudentAttendancePending'.tr,
                   style: TextStyle(color: p.muted)),
               ])),
             ])),
+          ],
         ]),
       ))));
   }
