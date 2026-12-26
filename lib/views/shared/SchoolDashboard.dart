@@ -56,10 +56,15 @@ class SchoolDashboard extends StatelessWidget {
             ]),
           ),
           const SizedBox(height: 16),
-          OutlinedButton.icon(onPressed: onSwitchSchool,
+          OutlinedButton(onPressed: onSwitchSchool,
             style: OutlinedButton.styleFrom(foregroundColor: p.accent,
-              side: BorderSide(color: p.border), minimumSize: const Size.fromHeight(48)),
-            icon: const Icon(Icons.swap_horiz_rounded), label: Text('dashboardSwitchSchool'.tr)),
+              side: BorderSide(color: p.border), minimumSize: const Size.fromHeight(48),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12)),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              const Icon(Icons.swap_horiz_rounded, size: 20),
+              const SizedBox(width: 8),
+              Flexible(child: Text('dashboardSwitchSchool'.tr, textAlign: TextAlign.center)),
+            ])),
           const SizedBox(height: 24),
           Text('dashboardModules'.tr, style: TextStyle(color: p.ink,
             fontSize: 19, fontWeight: FontWeight.w800)),
@@ -86,7 +91,7 @@ class SchoolDashboard extends StatelessWidget {
     child: Row(mainAxisSize: MainAxisSize.min, children: [
       Icon(icon, color: Colors.white, size: 16),
       const SizedBox(width: 6),
-      Text(label, style: const TextStyle(color: Colors.white, fontSize: 13)),
+      Flexible(child: Text(label, style: const TextStyle(color: Colors.white, fontSize: 13))),
     ]),
   );
 
