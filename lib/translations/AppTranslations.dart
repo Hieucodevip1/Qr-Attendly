@@ -6,6 +6,13 @@ class AppTranslations extends Translations {
   @override
   Map<String, Map<String, String>> get keys => {
         'en_US': {
+          'ttLeaveStatus': 'Leave: %s',
+          'ttStudentStatus_open': 'Attendance is open',
+          'ttStudentStatus_upcoming': 'Not started',
+          'ttStudentStatus_waiting': 'Attendance not opened',
+          'ttStudentStatus_closed': 'Session closed · awaiting result',
+          'ttStudentStatus_awaiting': 'Awaiting attendance result',
+          'ttStudentStatus_unknown': 'Status unavailable',
           'inboxError': 'Unable to load or update notifications. Please try again.',
           'inboxDemo': 'Local demo · In-app notifications only. No real push messages are sent.',
           'inboxReminders': 'Teaching reminders',
@@ -893,6 +900,13 @@ class AppTranslations extends Translations {
               'This ID does not belong to %s. Select the correct school.',
         },
         'vi_VN': {
+          'ttLeaveStatus': 'Đơn nghỉ: %s',
+          'ttStudentStatus_open': 'Đang mở điểm danh',
+          'ttStudentStatus_upcoming': 'Chưa bắt đầu',
+          'ttStudentStatus_waiting': 'Chưa mở điểm danh',
+          'ttStudentStatus_closed': 'Phiên đã đóng · chờ kết quả',
+          'ttStudentStatus_awaiting': 'Chờ kết quả điểm danh',
+          'ttStudentStatus_unknown': 'Chưa có trạng thái',
           'inboxError': 'Không thể tải hoặc cập nhật thông báo. Vui lòng thử lại.',
           'inboxDemo': 'Chế độ thử nghiệm · Chỉ nhận thông báo trong app, không gửi push thật.',
           'inboxReminders': 'Tự động nhắc giờ dạy',

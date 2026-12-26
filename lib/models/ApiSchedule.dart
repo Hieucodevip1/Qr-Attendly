@@ -1,5 +1,37 @@
 import 'package:qr_attendly/models/AttendanceSession.dart';
 
+/// Only the signed-in student's result and non-secret session availability.
+class StudentLessonAttendance {
+  static const statuses=['present','late','absent','excused','pending','unrecorded'];
+  final String status;
+  final String? leaveStatus;
+  final bool hasRounds;
+  final DateTime? activeUntil;
+  const StudentLessonAttendance({required this.status,required this.hasRounds,this.activeUntil,this.leaveStatus});
+
+  static StudentLessonAttendance? tryFromJson(Object? json){
+    if(json is! Map)return null;
+    final status=json['status'],hasRounds=json['hasRounds'],raw=json['activeUntil'];
+    final expiry=raw is String?DateTime.tryParse(raw):null;
+    if(status is! String||!statuses.contains(status)||hasRounds is! bool||
+      (raw!=null&&(expiry==null||!expiry.isUtc||!hasRounds)))return null;
+    final leave=json['leaveStatus'];
+    return StudentLessonAttendance(status:status,hasRounds:hasRounds,activeUntil:expiry,
+      leaveStatus:leave is String&&['pending','approved','rejected','withdrawn'].contains(leave)?leave:null);
+  }
+
+  /// Official outcomes always win; pending sessions have a live UI label.
+  /// An elapsed QR deadline alone cannot prove absence.
+  String displayStatus(DateTime now,{required DateTime startAt,required DateTime endAt}){
+    if(status!='pending')return status;
+    if(activeUntil?.isAfter(now)==true)return 'open';
+    if(now.isBefore(startAt))return 'upcoming';
+    if(hasRounds)return 'closed';
+    if(!now.isBefore(endAt))return 'awaiting';
+    return 'waiting';
+  }
+}
+
 class ApiScheduleSession {
   final String id, title, room, courseCode, semester;
   final String academicYear, sectionCode, classCode, groupCode, lecturerName;
@@ -7,11 +39,12 @@ class ApiScheduleSession {
   final int? periodStart, periodEnd, academicWeek;
   final DateTime startAt, endAt;
   final AttendanceAvailability? attendance;
+  final StudentLessonAttendance? studentAttendance;
   const ApiScheduleSession({
     required this.id, required this.title, required this.room,
     required this.startAt, required this.endAt, this.courseCode = '', this.semester = '',
     this.academicYear = '', this.sectionCode = '', this.classCode = '', this.groupCode = '',
-    this.lecturerName = '', this.credits, this.periodStart, this.periodEnd, this.academicWeek, this.attendance,
+    this.lecturerName = '', this.credits, this.periodStart, this.periodEnd, this.academicWeek, this.attendance, this.studentAttendance,
   });
 
   factory ApiScheduleSession.fromJson(Map<String, dynamic> json) {
@@ -44,7 +77,8 @@ class ApiScheduleSession {
       credits: value is num && value.isFinite && value > 0 && value <= 60 ? value : null,
       periodStart: validPeriods ? pStart : null, periodEnd: validPeriods ? pEnd : null,
       academicWeek: optionalInt('academicWeek', 60),
-      attendance:AttendanceAvailability.tryFromJson(json['attendance']));
+      attendance:AttendanceAvailability.tryFromJson(json['attendance']),
+      studentAttendance:StudentLessonAttendance.tryFromJson(json['studentAttendance']));
   }
 }
 
@@ -80,6 +114,6 @@ class ApiSchedule {
       source: source as String, sessions: List.unmodifiable(sessions),
       timeZone: json['timeZone'] as String?, weekStart: json['weekStart'] as String?,
       weekEnd: json['weekEnd'] as String?, truncated: json['truncated'] == true,
-      serverNow: expectedRole=='lecturer' ? DateTime.tryParse(json['serverNow']?.toString()??'')?.toUtc() : null);
+      serverNow: DateTime.tryParse(json['serverNow']?.toString()??'')?.toUtc());
   }
 }

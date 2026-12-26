@@ -46,7 +46,7 @@ class _SchoolWeekScheduleState extends State<SchoolWeekSchedule> {
   @override
   void initState() {
     super.initState();
-    if (widget.schedule.role == 'lecturer' && widget.now == null) {
+    if (widget.now == null) {
       _attendanceTimer = Timer.periodic(const Duration(seconds: 10), (_) {
         if (mounted) setState(() {});
       });
@@ -173,9 +173,10 @@ class _SchoolWeekScheduleState extends State<SchoolWeekSchedule> {
             TextButton(key: const Key('tt-this-week'), onPressed: () {
               setState(() => selectedDay = null);
               widget.onWeekChanged(0);
-            }, child: Text('ttThisWeek'.tr)),
+            }, style:TextButton.styleFrom(foregroundColor:p.accent),child: Text('ttThisWeek'.tr)),
             if (wide) TextButton.icon(key: const Key('tt-toggle-grid'),
               onPressed: () => setState(() => grid = !grid),
+              style:TextButton.styleFrom(foregroundColor:p.accent),
               icon: Icon(showGrid ? Icons.view_agenda_outlined : Icons.view_week_outlined, size: 19),
               label: Text((showGrid ? 'ttAgenda' : 'ttGrid').tr)),
           ]),
@@ -205,7 +206,7 @@ class _SchoolWeekScheduleState extends State<SchoolWeekSchedule> {
           for (final row in visibleRows) Padding(padding: const EdgeInsets.only(bottom: 10),
             child: _sessionTile(p, row, local, timeLabel)),
         ],
-        TextButton.icon(onPressed: widget.onRefresh, icon: const Icon(Icons.refresh),
+        TextButton.icon(onPressed: widget.onRefresh,style:TextButton.styleFrom(foregroundColor:p.accent), icon: const Icon(Icons.refresh),
           label: Text('workspaceRefresh'.tr)),
       ]);
     });
@@ -249,6 +250,11 @@ class _SchoolWeekScheduleState extends State<SchoolWeekSchedule> {
         Text(row.lecturerName, style: TextStyle(color: p.muted, fontSize: 12))],
       if (!compact && row.sectionCode.isNotEmpty) ...[const SizedBox(height: 5),
         Text(row.sectionCode, style: TextStyle(color: p.accent, fontSize: 11, fontWeight: FontWeight.w600))],
+      if(widget.schedule.role=='student')...[
+        const SizedBox(height:7),
+        _StudentStatusBadge(key:ValueKey('tt-student-status-${row.id}'),attendance:row.studentAttendance,
+          now:_attendanceNow,startAt:row.startAt,endAt:row.endAt),
+      ],
     ]);
     final clock = Container(padding: const EdgeInsets.all(9),
       decoration: BoxDecoration(color: p.accentSoft, borderRadius: BorderRadius.circular(11)),
@@ -264,8 +270,8 @@ class _SchoolWeekScheduleState extends State<SchoolWeekSchedule> {
             SchoolSessionDetail(session: row, schoolName: widget.schoolName, role: widget.schedule.role,
               schoolId:widget.schedule.schoolId,accountUid:widget.accountUid,
               start: start, end: end, timeLabel: timeLabel,
-              serverNow: widget.schedule.serverNow == null ? null : _attendanceNow, now: widget.now)));
-          if (mounted && widget.schedule.role == 'lecturer') widget.onRefresh();
+              serverNow: widget.schedule.serverNow == null ? null : _attendanceNow, now: widget.now,weekOffset:widget.weekOffset)));
+          if (mounted) widget.onRefresh();
         },
         child: Padding(padding: EdgeInsets.all(compact ? 9 : 12),
           child: compact ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -320,14 +326,48 @@ String _period(ApiScheduleSession session) {
   return '${'ttPeriod'.tr} ${first == last ? first : '$first–$last'}';
 }
 
+/// Explicit colors instead of the legacy global outlined/text theme. Text
+/// alone conveys the status, so color is not required to understand it.
+class _StudentStatusBadge extends StatelessWidget {
+  final StudentLessonAttendance? attendance;
+  final DateTime now,startAt,endAt;
+  const _StudentStatusBadge({super.key,required this.attendance,required this.now,required this.startAt,required this.endAt});
+  @override
+  Widget build(BuildContext context){
+    final p=AuthPalette.of(context),dark=Theme.of(context).brightness==Brightness.dark;
+    final state=attendance?.displayStatus(now,startAt:startAt,endAt:endAt)??'unknown';
+    final (foreground,background)=switch(state){
+      'open'||'present'=>(dark?const Color(0xFF86EFAC):const Color(0xFF166534),
+        dark?const Color(0xFF163529):const Color(0xFFDCFCE7)),
+      'late'||'closed'||'awaiting'=>(dark?const Color(0xFFFCD34D):const Color(0xFF92400E),
+        dark?const Color(0xFF423018):const Color(0xFFFEF3C7)),
+      'absent'=>(dark?const Color(0xFFFCA5A5):const Color(0xFF991B1B),
+        dark?const Color(0xFF3B2330):const Color(0xFFFEE2E2)),
+      'excused'=>(p.accent,p.accentSoft),
+      _=>(p.muted,p.field),
+    };
+    final label=StudentLessonAttendance.statuses.contains(state)?'recStatus_$state':'ttStudentStatus_$state';
+    Widget badge(String text,Color fg,Color bg)=>Container(
+      padding:const EdgeInsets.symmetric(horizontal:9,vertical:5),
+      decoration:BoxDecoration(color:bg,borderRadius:BorderRadius.circular(8)),
+      child:Text(text,style:TextStyle(color:fg,fontSize:12,fontWeight:FontWeight.w700)));
+    final leave=attendance?.leaveStatus;
+    return Wrap(spacing:6,runSpacing:6,children:[
+      badge(label.tr,foreground,background),
+      if(leave!=null)badge('ttLeaveStatus'.trArgs([('leaveStatus_'+leave).tr]),p.accent,p.accentSoft),
+    ]);
+  }
+}
+
 class SchoolSessionDetail extends StatefulWidget {
   final ApiScheduleSession session;
   final String schoolName, role, timeLabel, schoolId, accountUid;
   final DateTime start, end;
   final DateTime? serverNow, now;
+  final int weekOffset;
   const SchoolSessionDetail({super.key, required this.session, required this.schoolName,
     required this.role, required this.timeLabel, required this.start, required this.end,
-    this.schoolId = '', this.accountUid = '', this.serverNow, this.now});
+    this.schoolId = '', this.accountUid = '', this.serverNow, this.now,this.weekOffset=0});
 
   @override
   State<SchoolSessionDetail> createState() => _SchoolSessionDetailState();
@@ -337,20 +377,27 @@ class _SchoolSessionDetailState extends State<SchoolSessionDetail> {
   final _clock = Stopwatch()..start();
   late DateTime? _anchor = widget.serverNow;
   late AttendanceAvailability? _availability = widget.session.attendance;
+  late StudentLessonAttendance? _studentAttendance=widget.session.studentAttendance;
   Timer? _ticker;
   bool _loading = false;
   bool get _lecturer => widget.role == 'lecturer';
   bool get _hasScope => widget.accountUid.isNotEmpty && widget.schoolId.isNotEmpty;
   bool get _connected => _hasScope &&
-      (RestApiConfig.configured || (_anchor != null && _availability != null));
+      (RestApiConfig.configured || (_anchor != null && (_lecturer?_availability!=null:_studentAttendance!=null)));
   DateTime get _now => widget.now ?? _anchor?.add(_clock.elapsed) ?? DateTime.now().toUtc();
 
   @override
   void initState() {
     super.initState();
-    if (_lecturer && _connected && widget.now == null) {
-      _ticker = Timer.periodic(const Duration(seconds: 10), (_) {
-        if (mounted) setState(() {});
+    if (_connected && widget.now == null) {
+      _ticker = Timer.periodic(const Duration(seconds: 10), (timer) {
+        if (!mounted) return;
+        setState(() {});
+        final interval=RestApiConfig.localDemo?2:6;
+        if(!_lecturer&&RestApiConfig.configured&&widget.weekOffset==0&&
+          timer.tick%interval==0&&ModalRoute.of(context)?.isCurrent==true){
+          _refreshStudent();
+        }
       });
     }
   }
@@ -421,6 +468,57 @@ class _SchoolSessionDetailState extends State<SchoolSessionDetail> {
     );
   }
 
+  Future<void> _refreshStudent()async{
+    if(_lecturer||!RestApiConfig.configured||!_hasScope||_loading||!mounted)return;
+    _loading=true;
+    try{
+      requireAttendanceAccount(widget.accountUid);
+      final client=attendanceClient(widget.accountUid);
+      try{
+        final schedule=await client.schedule(schoolId:widget.schoolId,role:'student',weekOffset:widget.weekOffset);
+        requireAttendanceAccount(widget.accountUid);
+        StudentLessonAttendance? status;
+        for(final lesson in schedule.sessions){
+          if(lesson.id==widget.session.id){status=lesson.studentAttendance;break;}
+        }
+        if(mounted)setState((){
+          _studentAttendance=status;_anchor=schedule.serverNow;_clock.reset();
+        });
+      }finally{client.close();}
+    }catch(_){if(mounted)setState(()=>_studentAttendance=null);}
+    finally{_loading=false;}
+  }
+
+  Future<void> _openStudentScan()async{
+    await Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>AttendanceStudentPage(
+      uid:widget.accountUid,schoolId:widget.schoolId,lessonId:widget.session.id,lessonTitle:widget.session.title)));
+    if(mounted)await _refreshStudent();
+  }
+
+  Widget _studentAction(AuthPalette p){
+    if(!_connected)return Text('ttStudentAttendancePending'.tr,
+      style:const TextStyle(color:Colors.white70,fontSize:12));
+    return FilledButton.icon(key:const Key('att-from-lesson'),
+      onPressed:_openStudentScan,
+      style:FilledButton.styleFrom(backgroundColor:Colors.white,foregroundColor:p.button,
+        iconColor:p.button,padding:const EdgeInsets.symmetric(horizontal:14,vertical:12)),
+      icon:const Icon(Icons.qr_code_scanner_rounded,size:19),
+      label:Text('attStudentTitle'.tr,textAlign:TextAlign.center,style:const TextStyle(fontWeight:FontWeight.w700)));
+  }
+
+  Widget _leaveAction(AuthPalette p)=>OutlinedButton.icon(key:const Key('leave-from-lesson'),
+    onPressed:()async{
+      await Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>LeaveLessonPage(
+        uid:widget.accountUid,schoolId:widget.schoolId,role:widget.role,
+        lessonId:widget.session.id,lessonTitle:widget.session.title)));
+      if(mounted&&!_lecturer)await _refreshStudent();
+    },
+    style:OutlinedButton.styleFrom(foregroundColor:p.accent,iconColor:p.accent,
+      side:BorderSide(color:p.accent),minimumSize:const Size.fromHeight(46),
+      textStyle:const TextStyle(fontWeight:FontWeight.w700)),
+    icon:const Icon(Icons.event_busy_outlined),
+    label:Text((_lecturer?'leaveReviewTitle':'leaveMyRequests').tr));
+
   Widget _header(AuthPalette p) {
     final title = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       if (widget.schoolName.isNotEmpty) Text(widget.schoolName, style: const TextStyle(color: Colors.white70)),
@@ -428,21 +526,26 @@ class _SchoolSessionDetailState extends State<SchoolSessionDetail> {
       Text(widget.session.title, style: const TextStyle(color: Colors.white, fontSize: 23, fontWeight: FontWeight.w800)),
       if (widget.session.courseCode.isNotEmpty) ...[const SizedBox(height: 8),
         Text(widget.session.courseCode, style: const TextStyle(color: Colors.white))],
+      if(!_lecturer)...[
+        const SizedBox(height:10),
+        _StudentStatusBadge(key:const Key('tt-detail-student-status'),attendance:_studentAttendance,
+          now:_now,startAt:widget.session.startAt,endAt:widget.session.endAt),
+      ],
     ]);
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(color: p.button, borderRadius: BorderRadius.circular(23)),
       child: LayoutBuilder(builder: (context, constraints) {
-        if (!_lecturer) return title;
+        final action=_lecturer?_lecturerAction(p):_studentAction(p);
         if (constraints.maxWidth >= 510) {
           return Row(children: [
             Expanded(child: title), const SizedBox(width: 16),
             ConstrainedBox(constraints: BoxConstraints(maxWidth: constraints.maxWidth * .42),
-              child: _lecturerAction(p)),
+              child: action),
           ]);
         }
         return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          title, const SizedBox(height: 14), _lecturerAction(p),
+          title, const SizedBox(height: 14), action,
         ]);
       }),
     );
@@ -468,6 +571,9 @@ class _SchoolSessionDetailState extends State<SchoolSessionDetail> {
       body: SafeArea(child: Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 620),
         child: ListView(padding: const EdgeInsets.all(20), children: [
           _header(p),
+          if(!_lecturer&&RestApiConfig.configured&&_hasScope)...[
+            const SizedBox(height:10),_leaveAction(p),
+          ],
           const SizedBox(height: 12),
           Container(padding: const EdgeInsets.all(17), decoration: BoxDecoration(color: p.panel,
             border: Border.all(color: p.border), borderRadius: BorderRadius.circular(18)),
@@ -496,35 +602,8 @@ class _SchoolSessionDetailState extends State<SchoolSessionDetail> {
               style:FilledButton.styleFrom(backgroundColor:p.button,foregroundColor:Colors.white),
               icon:const Icon(Icons.fact_check_outlined),label:Text('recRoster'.tr)),
           ],
-          if (RestApiConfig.configured && _hasScope) ...[
-            const SizedBox(height:10),
-            OutlinedButton.icon(key:const Key('leave-from-lesson'),
-              onPressed:()=>Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>LeaveLessonPage(
-                uid:widget.accountUid,schoolId:widget.schoolId,role:widget.role,lessonId:widget.session.id,
-                lessonTitle:widget.session.title))),
-              icon:const Icon(Icons.event_busy_outlined),
-              label:Text((_lecturer?'leaveReviewTitle':'leaveMyRequests').tr)),
-          ],
-          if (!_lecturer) ...[
-          const SizedBox(height: 12),
-          Container(padding: const EdgeInsets.all(16), decoration: BoxDecoration(
-            color: p.panel, border: Border.all(color: p.border), borderRadius: BorderRadius.circular(18)),
-            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Icon(Icons.qr_code_scanner, color: p.accent),
-              const SizedBox(width: 12),
-              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('dashboardAttendance'.tr, style: TextStyle(color: p.ink, fontWeight: FontWeight.w800)),
-                const SizedBox(height: 5),
-                if (RestApiConfig.configured && widget.accountUid.isNotEmpty && widget.schoolId.isNotEmpty)
-                  FilledButton.icon(key:const Key('att-from-lesson'),
-                    onPressed:()=>Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>
-                      AttendanceStudentPage(uid:widget.accountUid,schoolId:widget.schoolId,lessonId:widget.session.id,lessonTitle:widget.session.title))),
-                    style:FilledButton.styleFrom(backgroundColor:p.button,foregroundColor:Colors.white),
-                    icon:const Icon(Icons.qr_code_scanner),label:Text('attStudentTitle'.tr))
-                else Text('ttStudentAttendancePending'.tr,
-                  style: TextStyle(color: p.muted)),
-              ])),
-            ])),
+          if (_lecturer&&RestApiConfig.configured&&_hasScope)...[
+            const SizedBox(height:10),_leaveAction(p),
           ],
         ]),
       ))));

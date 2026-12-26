@@ -72,13 +72,48 @@ function roster(lesson){
     fail(409,'LESSON_UNAVAILABLE','Lesson roster needs administrator review.');
   return lesson.studentUids;
 }
+// One canonical evidence reader shared by records and the student timetable.
+// Only the requested student document(s) are read unless the assigned lecturer
+// is viewing the full roster.
+async function readLessonResults(tx,school,schoolId,id,lesson,students,instant,grace,fullRoster=false){
+  const rounds=school.collection('attendance_rounds');
+  const roundDocs=(await tx.get(rounds.where('lessonId','==',id).limit(51))).docs;
+  if(roundDocs.length>50)fail(409,'TOO_MANY_ROUNDS','Attendance needs administrator review.');
+  const validRounds=roundDocs.filter(d=>d.data().lecturerUid===lesson.lecturerUid);
+  const bounds=attendanceBounds(lesson,grace);
+  const finalized=instant>=Date.parse(bounds.extensionUntil)&&!validRounds.some(d=>active(d.data(),instant));
+  const evidence=new Map(students.map(s=>[s,[]]));
+  await Promise.all(validRounds.map(async d=>{
+    const ref=d.ref.collection('records');
+    const docs=fullRoster?(await tx.get(ref.limit(121))).docs:
+      students.length?await tx.getAll(...students.map(s=>ref.doc(s))):[];
+    if(fullRoster&&docs.length>120)fail(409,'LESSON_UNAVAILABLE','Attendance records need administrator review.');
+    for(const record of docs){
+      const value=record.data();
+      if(value&&value.uid===record.id&&evidence.has(record.id))
+        evidence.get(record.id).push({...value,kind:d.data().kind==='supplemental'?'supplemental':'regular'});
+    }
+  }));
+  const overrides=students.length?await tx.getAll(...students.map(s=>school.collection('attendance_corrections').doc(id).collection('students').doc(s))):[];
+  const leaves=students.length?await tx.getAll(...students.map(student=>
+    school.collection('leave_requests').doc(id).collection('students').doc(student))):[];
+  const ownLeaves=students.map((student,i)=>{
+    const leave=leaves[i]?.data();
+    return leave?.schoolId===schoolId&&leave.lessonId===id&&leave.studentUid===student?leave:null;
+  });
+  const rows=students.map((student,i)=>({studentUid:student,...aggregate({
+    records:evidence.get(student),override:overrides[i]?.data(),
+    approvedLeave:ownLeaves[i],hasRounds:validRounds.length>0,finalized})}));
+  const activeUntil=validRounds.reduce((max,d)=>active(d.data(),instant)?Math.max(max,millis(d.data().expiresAt)):max,-Infinity);
+  return {rows,hasRounds:validRounds.length>0,activeUntil:Number.isFinite(activeUntil)?new Date(activeUntil).toISOString():null,
+    leaveStatuses:ownLeaves.map(leave=>['pending','approved','rejected','withdrawn'].includes(leave?.status)?leave.status:null)};
+}
 function createAttendanceRecordsRepository(db,now=()=>new Date(),lookupNames=async()=>new Map()){
   return async(uid,schoolId,action,data)=>{
     const school=db.collection('schools').doc(schoolId);
     const role=action==='records-week'?data.role:'lecturer';
     const member=db.collection('users').doc(uid).collection('memberships').doc(role+'__'+schoolId);
     const lessons=school.collection('timetable_sessions');
-    const rounds=school.collection('attendance_rounds');
     const corrections=school.collection('attendance_corrections');
     const result=await db.runTransaction(async tx=>{
       const [schoolDoc,memberDoc,policyDoc,scheduleDoc]=await tx.getAll(school,member,
@@ -93,31 +128,7 @@ function createAttendanceRecordsRepository(db,now=()=>new Date(),lookupNames=asy
       const instant=now().getTime(),grace=graceMinutes(policyDoc.data());
       const correctionRef=(id,student)=>corrections.doc(id).collection('students').doc(student);
       async function readResults(id,lesson,students,fullRoster=false){
-        const roundDocs=(await tx.get(rounds.where('lessonId','==',id).limit(51))).docs;
-        if(roundDocs.length>50)fail(409,'TOO_MANY_ROUNDS','Attendance needs administrator review.');
-        const validRounds=roundDocs.filter(d=>d.data().lecturerUid===lesson.lecturerUid);
-        const bounds=attendanceBounds(lesson,grace);
-        const finalized=instant>=Date.parse(bounds.extensionUntil)&&!validRounds.some(d=>active(d.data(),instant));
-        const evidence=new Map(students.map(s=>[s,[]]));
-        await Promise.all(validRounds.map(async d=>{
-          const ref=d.ref.collection('records');
-          const docs=fullRoster?(await tx.get(ref.limit(121))).docs:
-            students.length?await tx.getAll(...students.map(s=>ref.doc(s))):[];
-          if(fullRoster&&docs.length>120)fail(409,'LESSON_UNAVAILABLE','Attendance records need administrator review.');
-          for(const record of docs){
-            const value=record.data();
-            if(value&&value.uid===record.id&&evidence.has(record.id))
-              evidence.get(record.id).push({...value,kind:d.data().kind==='supplemental'?'supplemental':'regular'});
-          }
-        }));
-        const overrides=students.length?await tx.getAll(...students.map(s=>correctionRef(id,s))):[];
-        const leaves=students.length?await tx.getAll(...students.map(student=>
-          school.collection('leave_requests').doc(id).collection('students').doc(student))):[];
-        return students.map((student,i)=>({studentUid:student,...aggregate({
-          records:evidence.get(student),override:overrides[i]?.data(),
-          approvedLeave:leaves[i]?.data()?.schoolId===schoolId&&leaves[i]?.data()?.lessonId===id&&
-            leaves[i]?.data()?.studentUid===student?leaves[i].data():null,
-          hasRounds:validRounds.length>0,finalized})}));
+        return (await readLessonResults(tx,school,schoolId,id,lesson,students,instant,grace,fullRoster)).rows;
       }
       if(action==='records-week'){
         const window=weekWindow(new Date(instant),timeZone,data.weekOffset);
@@ -181,4 +192,4 @@ function createAttendanceRecordsRepository(db,now=()=>new Date(),lookupNames=asy
     return result;
   };
 }
-module.exports={parseRecords,aggregate,countStatuses,rate,createAttendanceRecordsRepository};
+module.exports={parseRecords,aggregate,countStatuses,rate,readLessonResults,createAttendanceRecordsRepository};

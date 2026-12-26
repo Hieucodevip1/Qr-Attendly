@@ -210,7 +210,14 @@ class _LeaveLessonPageState extends State<LeaveLessonPage>{
         child:Text('leaveApproveHint'.tr,style:TextStyle(color:p.muted,fontSize:12))),
       if(req.status=='pending') ...[
         const SizedBox(height:12),
-        if(_student)OutlinedButton.icon(onPressed:_busy?null:_withdraw,icon:const Icon(Icons.undo),label:Text('leaveWithdraw'.tr))
+        if(_student)OutlinedButton.icon(
+          key:const Key('leave-withdraw'),
+          onPressed:_busy?null:_withdraw,
+          style:OutlinedButton.styleFrom(foregroundColor:p.accent,iconColor:p.accent,
+            disabledForegroundColor:p.muted,disabledIconColor:p.muted,
+            side:BorderSide(color:_busy?p.border:p.accent),
+            textStyle:const TextStyle(fontWeight:FontWeight.w700)),
+          icon:const Icon(Icons.undo,size:18),label:Text('leaveWithdraw'.tr))
         else Wrap(spacing:10,runSpacing:8,children:[
           FilledButton.icon(onPressed:_busy?null:()=>_review(req,'approved'),
             style:FilledButton.styleFrom(backgroundColor:p.button,foregroundColor:Colors.white),

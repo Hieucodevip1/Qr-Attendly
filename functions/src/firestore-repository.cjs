@@ -1,9 +1,9 @@
 'use strict';
 const {TimetableError,assertNoConflicts,validTimeZone,weekWindow,metadataDto} = require('./timetable.cjs');
 
-const {active,graceMinutes,attendanceBounds,millis}=require('./attendance.cjs');
+const {AttendanceError,active,graceMinutes,attendanceBounds,millis}=require('./attendance.cjs');
 const {createAttendanceRepository}=require('./attendance-repository.cjs');
-const {createAttendanceRecordsRepository}=require('./attendance-records.cjs');
+const {createAttendanceRecordsRepository,readLessonResults}=require('./attendance-records.cjs');
 const {createLeaveRepository}=require('./leave-requests.cjs');
 
 const {createNotificationRepository,createPushDeviceRepository}=require('./notifications.cjs');
@@ -157,7 +157,7 @@ function createFirestoreRepository(db, now = () => new Date(), lookupNames, {loc
           .collection('roles').doc(role).collection('sessions')
           .where('startAt', '>=', from).where('startAt', '<', to)
           .orderBy('startAt').limit(51).get();
-      const items=result.docs.slice(0,50).map(doc=>sessionDto(doc.id,doc.data())).filter(Boolean);
+      let items=result.docs.slice(0,50).map(doc=>sessionDto(doc.id,doc.data())).filter(Boolean);
       const serverInstant=now().getTime();
       if(role==='lecturer'&&items.length){
         // Only non-secret availability metadata, never QR material, is sent with a timetable.
@@ -177,8 +177,46 @@ function createFirestoreRepository(db, now = () => new Date(), lookupNames, {loc
           };
         }
       }
+      if(role==='student'&&items.length){
+        // Recheck the canonical assignment and membership before exposing
+        // only this student's aggregate and non-secret QR availability.
+        items=await db.runTransaction(async tx=>{
+          const [schoolDoc,grant,policyDoc]=await tx.getAll(school,memberRef(uid,schoolId,'student'),
+            school.collection('api_config').doc('attendance'));
+          if(!schoolDoc.exists||(schoolDoc.data().status!=null&&schoolDoc.data().status!=='active')||
+            grant.data()?.schoolId!==schoolId||grant.data()?.role!=='student'||grant.data()?.status!=='active')
+            throw new AttendanceError(403,'MEMBERSHIP_REQUIRED','Active school membership required.');
+          const grace=graceMinutes(policyDoc.data());
+          const canonical=await tx.getAll(...items.map(item=>school.collection('timetable_sessions').doc(item.id)));
+          const output=[];
+          // Bound simultaneous queries; avoid one unbounded Promise.all per week.
+          for(let start=0;start<canonical.length;start+=5){
+            const batch=await Promise.all(canonical.slice(start,start+5).map(async(doc)=>{
+              const lesson=doc.data();
+              if(!lesson||lesson.schoolId!==schoolId||!Array.isArray(lesson.studentUids)||
+                !lesson.studentUids.includes(uid))return null;
+              const item=sessionDto(doc.id,lesson);
+              if(!item||Date.parse(item.startAt)<from.getTime()||Date.parse(item.startAt)>=to.getTime())return null;
+              try{
+                const result=await readLessonResults(tx,school,schoolId,doc.id,lesson,[uid],serverInstant,grace);
+                // Do not expose names, reasons, other students, round IDs, QR or coordinates.
+                item.studentAttendance={status:result.rows[0].status,hasRounds:result.hasRounds,
+                  ...(result.activeUntil?{activeUntil:result.activeUntil}:{}),
+                  ...(result.leaveStatuses[0]?{leaveStatus:result.leaveStatuses[0]}:{})};
+              }catch(e){
+                // An over-limit lesson needs administrator review; keep its
+                // timetable visible with an unavailable status, not a false absence.
+                if(!(e instanceof AttendanceError)||e.code!=='TOO_MANY_ROUNDS')throw e;
+              }
+              return item;
+            }));
+            output.push(...batch.filter(Boolean));
+          }
+          return output.sort((a,b)=>a.startAt.localeCompare(b.startAt));
+        });
+      }
       return {source:config.data().mode,items,
-        ...(role==='lecturer'?{serverNow:new Date(serverInstant).toISOString()}:{}),
+        serverNow:new Date(serverInstant).toISOString(),
         ...(window?{timeZone,weekStart:window.weekStart,weekEnd:window.weekEnd}:{}),
         ...(result.docs.length>50?{truncated:true}:{})};
     },

@@ -32,4 +32,28 @@ void main() {
     expect(row.periodStart,isNull);
     expect(row.periodEnd,isNull);
   });
+  test('student status is optional and uses server time without inventing results',(){
+    final active=ApiScheduleSession.fromJson({...base,'studentAttendance':{
+      'status':'pending','hasRounds':true,'activeUntil':'2026-12-21T02:05:00Z'}});
+    final now=DateTime.utc(2026,12,21,2,1);
+    String state(ApiScheduleSession row,DateTime time)=>row.studentAttendance!.displayStatus(
+      time,startAt:row.startAt,endAt:row.endAt);
+    expect(state(active,now),'open');
+    expect(state(active,DateTime.utc(2026,12,21,2,5)),'closed');
+    final waiting=ApiScheduleSession.fromJson({...base,'studentAttendance':{'status':'pending','hasRounds':false}});
+    expect(state(waiting,DateTime.utc(2026,12,21,1)),'upcoming');
+    expect(state(waiting,now),'waiting');
+    expect(state(waiting,DateTime.utc(2026,12,21,4)),'awaiting');
+    for(final status in ['present','late','absent','excused','unrecorded']){
+      final row=ApiScheduleSession.fromJson({...base,'studentAttendance':{'status':status,'hasRounds':true}});
+      expect(state(row,now),status);
+    }
+    expect(ApiScheduleSession.fromJson({...base,'studentAttendance':{'status':'bad','hasRounds':true}}).studentAttendance,isNull);
+    expect(ApiScheduleSession.fromJson({...base,'studentAttendance':{
+      'status':'pending','hasRounds':false,'activeUntil':'2026-12-21T02:05:00Z'}}).studentAttendance,isNull);
+    final schedule=ApiSchedule.fromJson({'schoolId':'demo-a','role':'student','source':'demo',
+      'items':[base],'serverNow':'2026-12-21T02:01:00Z'},expectedSchool:'demo-a',expectedRole:'student');
+    expect(schedule.serverNow,now);
+  });
+
 }

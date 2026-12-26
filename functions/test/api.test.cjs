@@ -116,36 +116,83 @@ test('schedule mapper only returns whitelisted DTO fields and rejects malformed 
   assert.equal(sessionDto('s',{...data,startAt:'invalid'}),null);
 });
 
-test('Firestore repository reads only the scoped server-owned projection', async () => {
+test('student schedule reads scoped projection plus canonical own results, never another student', async () => {
   const reads=[];
-  const stamp=iso=>({toDate:()=>new Date(iso)});
-  function ref(path) {
-    return {
-      collection(name) { return ref(path+'/'+name); },
-      doc(id) { return ref(path+'/'+id); },
-      where() { return this; }, orderBy() { return this; }, limit() { return this; },
-      async get() {
-        reads.push(path);
-        if (path.endsWith('/api_config/schedule')) {
-          return {exists:true,data:()=>({mode:path.includes('/demo-a/')?'demo':'unconfigured'})};
-        }
-        return {docs:[{id:'demo',data:()=>({title:'Demo',room:'A1',
-          startAt:stamp('2026-01-01T08:00:00Z'),endAt:stamp('2026-01-01T09:00:00Z')})}]};
-      },
-    };
-  }
-  const db={collection:name=>ref(name)};
-  const repo=createFirestoreRepository(db,()=>new Date('2026-01-01T00:00:00Z'));
-  assert.equal((await repo.schedule('alice','demo-a','student')).source,'demo');
-  assert.deepEqual(reads,[
-    'schools/demo-a/api_config/schedule',
-    'schools/demo-a/schedule_views/alice/roles/student/sessions',
+  const school='schools/demo-a',uid='alice',teacher='teacher';
+  let instant=Date.parse('2026-01-01T08:30:00Z');
+  const stamp=iso=>({toDate:()=>new Date(iso),toMillis:()=>Date.parse(iso)});
+  const startAt=stamp('2026-01-01T08:00:00Z'),endAt=stamp('2026-01-01T09:00:00Z');
+  const base={title:'Demo',room:'A1',startAt,endAt,schoolId:'demo-a',lecturerUid:teacher,studentUids:[uid,'bob']};
+  const view=school+'/schedule_views/'+uid+'/roles/student/sessions';
+  const round=school+'/attendance_rounds/round1';
+  const documents=new Map([
+    [school,{status:'active'}],
+    [school+'/api_config/schedule',{mode:'demo',timeZone:'UTC'}],
+    ['schools/demo-b/api_config/schedule',{mode:'unconfigured'}],
+    ['users/alice/memberships/student__demo-a',{schoolId:'demo-a',role:'student',status:'active'}],
+    [view+'/demo',base],[view+'/stale',base],
+    [school+'/timetable_sessions/demo',base],
+    [school+'/timetable_sessions/stale',{...base,studentUids:['bob']}],
+    [round,{lessonId:'demo',lecturerUid:teacher,state:'open',expiresAt:new Date(instant+60000),kind:'regular',secret:'PRIVATE_QR'}],
+    [round+'/records/bob',{uid:'bob',status:'present',recordedAt:new Date(instant)}],
   ]);
+  function snapshot(path){return {id:path.split('/').at(-1),ref:ref(path),exists:documents.has(path),data:()=>documents.get(path)};}
+  function ref(path,filters=[],isQuery=false){
+    const q={path,filters,isQuery,collection:name=>ref(path+'/'+name),doc:id=>ref(path+'/'+id),
+      where:(field,op,value)=>ref(path,[...filters,[field,op,value]],true),
+      orderBy:()=>ref(path,filters,true),limit:()=>ref(path,filters,true),get:async()=>get(q)};
+    return q;
+  }
+  function get(r){
+    reads.push(r.path);
+    if(!r.isQuery)return snapshot(r.path);
+    return {docs:[...documents.keys()].filter(p=>p.startsWith(r.path+'/')&&
+      p.split('/').length===r.path.split('/').length+1).map(snapshot).filter(d=>r.filters.every(([field,op,value])=>{
+        const v=d.data()[field];
+        return op==='=='?v===value:op==='>='?v.toMillis()>=value.getTime():v.toMillis()<value.getTime();
+      }))};
+  }
+  const db={collection:name=>ref(name),runTransaction:async fn=>fn({get:async r=>get(r),getAll:async(...rs)=>rs.map(get)})};
+  const repo=createFirestoreRepository(db,()=>new Date(instant));
+  const list=()=>repo.schedule(uid,'demo-a','student',0);
+  const opened=await list();
+  assert.equal(opened.items.length,1,'stale projection must not expose an unassigned lesson');
+  assert.equal(opened.items[0].id,'demo');
+  assert.deepEqual(opened.items[0].studentAttendance,{status:'pending',hasRounds:true,activeUntil:new Date(instant+60000).toISOString()});
+  assert.equal(opened.serverNow,new Date(instant).toISOString());
+  assert.ok(reads.includes(view));
+  assert.ok(reads.includes(round+'/records/alice'));
+  assert.ok(!reads.includes(round+'/records/bob'));
+  assert.ok(!JSON.stringify(opened).includes('PRIVATE_QR'));
+  assert.equal(opened.items[0].studentUids,undefined);
+  documents.set(round+'/records/alice',{uid:'alice',status:'present',recordedAt:new Date(instant)});
+  assert.equal((await list()).items[0].studentAttendance.status,'present');
+  documents.set(round+'/records/alice',{uid:'alice',status:'late',recordedAt:new Date(instant)});
+  assert.equal((await list()).items[0].studentAttendance.status,'late');
+  documents.delete(round+'/records/alice');
+  const leave=school+'/leave_requests/demo/students/alice';
+  documents.set(leave,{schoolId:'demo-a',lessonId:'demo',studentUid:'alice',status:'approved',reviewedAt:new Date(instant),reason:'PRIVATE_REASON'});
+  const excused=await list();
+  assert.equal(excused.items[0].studentAttendance.status,'excused');
+  assert.equal(excused.items[0].studentAttendance.leaveStatus,'approved');
+  assert.ok(!JSON.stringify(excused).includes('PRIVATE_REASON'));
+  documents.set(leave,{...documents.get(leave),status:'pending'});
+  const pending=await list();
+  assert.equal(pending.items[0].studentAttendance.status,'pending');
+  assert.equal(pending.items[0].studentAttendance.leaveStatus,'pending');
+  documents.delete(leave);
+  documents.set(round,{...documents.get(round),state:'closed'});
+  assert.deepEqual((await list()).items[0].studentAttendance,{status:'pending',hasRounds:true});
+  instant=Date.parse('2026-01-01T09:31:00Z');
+  assert.deepEqual((await list()).items[0].studentAttendance,{status:'absent',hasRounds:true});
+  documents.delete(round);
+  assert.deepEqual((await list()).items[0].studentAttendance,{status:'unrecorded',hasRounds:false});
+  documents.delete('users/alice/memberships/student__demo-a');
+  await assert.rejects(list(),e=>e.code==='MEMBERSHIP_REQUIRED');
   reads.length=0;
-  assert.deepEqual(await repo.schedule('alice','demo-b','lecturer'),{source:'unconfigured',items:[]});
+  assert.deepEqual(await repo.schedule(uid,'demo-b','lecturer'),{source:'unconfigured',items:[]});
   assert.deepEqual(reads,['schools/demo-b/api_config/schedule']);
 });
-
 
 test('schedule DTO includes validated academic details without leaking member identities',()=>{
   const stamp=iso=>({toDate:()=>new Date(iso)});

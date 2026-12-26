@@ -148,4 +148,39 @@ void main(){
       expect(tester.takeException(),isNull);
     });
   }
+  for(final width in [320.0,1024.0]){
+    testWidgets('student scan is in header and status is visible on schedule at width $width',(tester)async{
+      tester.view.physicalSize=Size(width,720);
+      tester.view.devicePixelRatio=1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final now=DateTime.utc(2026,12,21,3);
+      final row=ApiScheduleSession(id:'direct-student',title:'Database systems',room:'A101',
+        startAt:now.subtract(const Duration(minutes:5)),endAt:now.add(const Duration(hours:1)),
+        studentAttendance:StudentLessonAttendance(status:'pending',hasRounds:true,leaveStatus:'pending',
+          activeUntil:now.add(const Duration(minutes:5))));
+      final schedule=ApiSchedule(schoolId:'demo-a',role:'student',source:'demo',sessions:[row],
+        serverNow:now,timeZone:'Asia/Ho_Chi_Minh',weekStart:'2026-12-21',weekEnd:'2026-12-28');
+      await tester.pumpWidget(GetMaterialApp(translations:AppTranslations(),locale:const Locale('vi','VN'),
+        theme:ThemeData(brightness:width==320?Brightness.light:Brightness.dark),
+        home:Scaffold(body:ListView(padding:const EdgeInsets.all(16),children:[
+          SchoolWeekSchedule(schedule:schedule,schoolName:'Demo School',accountUid:'test-student',
+            todayOnly:true,weekOffset:0,onWeekChanged:(_){},onRefresh:(){},now:now),
+        ]))));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('tt-student-status-direct-student')),findsOneWidget);
+      expect(find.text('Đang mở điểm danh'),findsOneWidget);
+      expect(find.text('Đơn nghỉ: Chờ xét duyệt'),findsOneWidget);
+      await tester.tap(find.byKey(const Key('tt-session-direct-student')));
+      await tester.pumpAndSettle();
+      final action=find.byKey(const Key('att-from-lesson'));
+      expect(action,findsOneWidget);
+      expect(action.hitTestable(),findsOneWidget);
+      expect(find.byKey(const Key('tt-detail-student-status')),findsOneWidget);
+      expect(find.text('Đang mở điểm danh'),findsOneWidget);
+      expect(tester.getBottomLeft(action).dy,lessThan(tester.getTopLeft(find.text('${'ttSchoolTime'.tr}: Asia/Ho_Chi_Minh')).dy));
+      expect(tester.takeException(),isNull);
+    });
+  }
+
 }
