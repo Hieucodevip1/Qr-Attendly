@@ -128,9 +128,17 @@ class _AccountWorkspaceState extends State<AccountWorkspace> {
     try {
       final grant = await SchoolMembershipService.verify(uid, selected);
       if (!mounted || FirebaseAuth.instance.currentUser?.uid != uid) return;
-      await Navigator.of(context).push<void>(MaterialPageRoute(builder: (routeContext) =>
+      final user = FirebaseAuth.instance.currentUser;
+      final signOut = await Navigator.of(context).push<bool>(MaterialPageRoute(builder: (routeContext) =>
         SchoolDashboard(membership: grant, schoolName: _schoolName(grant.schoolId),
-          onSwitchSchool: () { Navigator.of(routeContext).pop(); })));
+          displayName: user?.displayName ?? '', email: user?.email ?? '',
+          onSwitchSchool: () { Navigator.of(routeContext).pop(false); },
+          onSignOut: () { Navigator.of(routeContext).pop(true); })));
+      if (mounted && signOut == true) {
+        setState(() => _busy = false);
+        await _signOut();
+        return;
+      }
       if (mounted) await _load();
     } catch (_) {
       if (mounted) showAlert('errorTitle'.tr, 'dashboardMembershipUnavailable'.tr, Colors.red);

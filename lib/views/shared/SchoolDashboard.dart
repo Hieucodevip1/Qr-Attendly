@@ -1,115 +1,352 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:qr_attendly/config/app_contact.dart';
 import 'package:qr_attendly/models/SchoolMembership.dart';
 import 'package:qr_attendly/views/shared/AuthShell.dart';
 
-/// The Account V2 workspace is deliberately separate from legacy dashboards.
-/// Until school-scoped APIs are connected, academic modules are labelled
-/// unavailable rather than showing invented schedules or attendance results.
-class SchoolDashboard extends StatelessWidget {
+/// Separate Account V2 navigation. Academic pages remain read-only connection
+/// states until their school-scoped APIs are available.
+class SchoolDashboard extends StatefulWidget {
   final SchoolMembership membership;
   final String schoolName;
+  final String displayName;
+  final String email;
   final VoidCallback onSwitchSchool;
-  const SchoolDashboard({super.key, required this.membership,
-    required this.schoolName, required this.onSwitchSchool});
+  final VoidCallback? onSignOut;
+
+  const SchoolDashboard({
+    super.key,
+    required this.membership,
+    required this.schoolName,
+    this.displayName = '',
+    this.email = '',
+    required this.onSwitchSchool,
+    this.onSignOut,
+  });
+
+  @override
+  State<SchoolDashboard> createState() => _SchoolDashboardState();
+}
+
+class _SchoolDashboardState extends State<SchoolDashboard> {
+  int _selected = 0;
+
+  bool get _lecturer => widget.membership.lecturer;
+  String get _name => widget.displayName.trim().isNotEmpty
+      ? widget.displayName.trim()
+      : widget.email.trim().isNotEmpty ? widget.email.trim() : 'QR Attendly';
+  String get _qrTitle => (_lecturer ? 'dashboardOpenAttendance' : 'dashboardScan').tr;
+  String get _scheduleTitle => (_lecturer ? 'dashboardTeachingSchedule' : 'dashboardSchedule').tr;
 
   @override
   Widget build(BuildContext context) {
     final p = AuthPalette.of(context);
-    final modules = <(IconData, String)>[
-      (Icons.calendar_month_outlined, 'dashboardSchedule'),
-      (membership.lecturer ? Icons.qr_code_rounded : Icons.qr_code_scanner_rounded,
-        membership.lecturer ? 'dashboardOpenAttendance' : 'dashboardScan'),
-      (Icons.fact_check_outlined, 'dashboardAttendance'),
-      (Icons.notifications_none_rounded, 'dashboardNotifications'),
-      (Icons.event_busy_outlined, 'dashboardLeave'),
+    final labels = [
+      'home'.tr,
+      'dashboardNavSchedule'.tr,
+      (_lecturer ? 'dashboardNavCheckIn' : 'dashboardNavQr').tr,
+      'dashboardNavAttendance'.tr,
+      'account'.tr,
     ];
+    final icons = [
+      Icons.home_outlined,
+      Icons.calendar_month_outlined,
+      _lecturer ? Icons.qr_code_rounded : Icons.qr_code_scanner_rounded,
+      Icons.bar_chart_rounded,
+      Icons.person_outline_rounded,
+    ];
+    final selectedIcons = [
+      Icons.home_rounded,
+      Icons.calendar_month_rounded,
+      icons[2],
+      Icons.bar_chart_rounded,
+      Icons.person_rounded,
+    ];
+    const keys = ['home', 'schedule', 'qr', 'attendance', 'account'];
+
     return Scaffold(
       backgroundColor: p.background,
-      body: SafeArea(child: Center(child: ConstrainedBox(
+      body: SafeArea(bottom: false, child: Center(child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 880),
-        child: ListView(padding: const EdgeInsets.fromLTRB(20, 20, 20, 28), children: [
-          Row(children: [
-            const AuthBrandMark(size: 42),
-            const SizedBox(width: 12),
-            Expanded(child: Text('QR Attendly', style: TextStyle(color: p.ink,
-              fontSize: 21, fontWeight: FontWeight.w800))),
-            IconButton(key: const Key('switch-school'), onPressed: onSwitchSchool,
-              tooltip: 'dashboardSwitchSchool'.tr,
-              icon: Icon(Icons.swap_horiz_rounded, color: p.accent)),
-          ]),
-          const SizedBox(height: 24),
-          Container(
-            decoration: BoxDecoration(color: p.button, borderRadius: BorderRadius.circular(24)),
-            padding: const EdgeInsets.all(22),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('dashboardTitle'.tr, style: const TextStyle(color: Colors.white,
-                fontSize: 14, fontWeight: FontWeight.w500)),
-              const SizedBox(height: 10),
-              Text(schoolName, style: const TextStyle(color: Colors.white,
-                fontSize: 25, fontWeight: FontWeight.w800, height: 1.2)),
-              const SizedBox(height: 12),
-              Wrap(spacing: 8, runSpacing: 8, children: [
-                _pill(membership.role.tr, Icons.badge_outlined),
-                _pill('dashboardActive'.tr, Icons.verified_outlined),
-              ]),
+        child: ListView(
+          key: ValueKey('dashboard-page-${keys[_selected]}'),
+          padding: const EdgeInsets.fromLTRB(20, 24, 20, 24),
+          children: _page(p),
+        ),
+      ))),
+      bottomNavigationBar: SafeArea(top: false, child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 6, 12, 8),
+        child: Center(heightFactor: 1, child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 880),
+          child: Material(
+            color: p.panel,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(24),
+              side: BorderSide(color: p.border),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              for (var i = 0; i < labels.length; i++)
+                Expanded(child: _navItem(p, i, keys[i], labels[i],
+                  _selected == i ? selectedIcons[i] : icons[i])),
             ]),
           ),
-          const SizedBox(height: 16),
-          OutlinedButton(onPressed: onSwitchSchool,
-            style: OutlinedButton.styleFrom(foregroundColor: p.accent,
-              side: BorderSide(color: p.border), minimumSize: const Size.fromHeight(48),
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12)),
-            child: Row(mainAxisSize: MainAxisSize.min, children: [
-              const Icon(Icons.swap_horiz_rounded, size: 20),
-              const SizedBox(width: 8),
-              Flexible(child: Text('dashboardSwitchSchool'.tr, textAlign: TextAlign.center)),
-            ])),
-          const SizedBox(height: 24),
-          Text('dashboardModules'.tr, style: TextStyle(color: p.ink,
-            fontSize: 19, fontWeight: FontWeight.w800)),
-          const SizedBox(height: 8),
-          Text('dashboardIntegrationNotice'.tr, style: TextStyle(color: p.muted, height: 1.4)),
-          const SizedBox(height: 12),
-          LayoutBuilder(builder: (context, constraints) {
-            final columns = constraints.maxWidth >= 580 ? 2 : 1;
-            final width = (constraints.maxWidth - (columns - 1) * 12) / columns;
-            return Wrap(spacing: 12, runSpacing: 12, children: [
-              for (final module in modules)
-                SizedBox(width: width, child: _module(p, module.$1, module.$2.tr)),
-            ]);
-          }),
-        ]),
-      ))),
+        )),
+      )),
     );
   }
 
-  Widget _pill(String label, IconData icon) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
-    decoration: BoxDecoration(color: Colors.white.withValues(alpha: .17),
-      borderRadius: BorderRadius.circular(12)),
-    child: Row(mainAxisSize: MainAxisSize.min, children: [
-      Icon(icon, color: Colors.white, size: 16),
-      const SizedBox(width: 6),
-      Flexible(child: Text(label, style: const TextStyle(color: Colors.white, fontSize: 13))),
+  Widget _navItem(AuthPalette p, int index, String key, String label, IconData icon) {
+    final selected = _selected == index;
+    final isQr = index == 2;
+    final color = selected ? p.accent : p.muted;
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: label,
+      child: InkWell(
+        key: ValueKey('nav-$key'),
+        onTap: () => setState(() => _selected = index),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(2, 7, 2, 8),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            SizedBox(height: 48, child: Center(child: Container(
+              width: isQr ? 46 : 38,
+              height: isQr ? 46 : 38,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: isQr ? p.button : selected ? p.accentSoft : Colors.transparent,
+                shape: BoxShape.circle,
+              ),
+              child: Icon(icon, size: isQr ? 25 : 23, color: isQr ? Colors.white : color),
+            ))),
+            const SizedBox(height: 2),
+            ExcludeSemantics(child: Text(label,
+              textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 10.5, height: 1.2, color: color,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w500))),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  List<Widget> _page(AuthPalette p) {
+    switch (_selected) {
+      case 1:
+        return [
+          ..._heading(p, _scheduleTitle),
+          _connectionCard(p, Icons.calendar_month_outlined, 'dashboardScheduleUnavailable'.tr),
+        ];
+      case 2:
+        return [
+          ..._heading(p, _qrTitle),
+          _connectionCard(p, _lecturer ? Icons.qr_code_rounded : Icons.qr_code_scanner_rounded,
+            (_lecturer ? 'dashboardOpenUnavailable' : 'dashboardScanUnavailable').tr),
+        ];
+      case 3:
+        return [
+          ..._heading(p, 'dashboardAttendance'.tr),
+          _summaryCard(p),
+          const SizedBox(height: 16),
+          _connectionCard(p, Icons.fact_check_outlined, 'dashboardRecordsUnavailable'.tr),
+        ];
+      case 4:
+        return _account(p);
+      default:
+        return _home(p);
+    }
+  }
+
+  List<Widget> _heading(AuthPalette p, String title) => [
+    Row(children: [
+      const AuthBrandMark(size: 42),
+      const SizedBox(width: 12),
+      Expanded(child: Text(title, style: _title(p))),
+    ]),
+    const SizedBox(height: 9),
+    Text(widget.schoolName, style: TextStyle(fontSize: 14, color: p.muted)),
+    const SizedBox(height: 22),
+  ];
+
+  TextStyle _title(AuthPalette p) => TextStyle(
+    color: p.ink, fontSize: 25, height: 1.2, fontWeight: FontWeight.w800,
+  );
+
+  TextStyle _sectionTitle(AuthPalette p) => TextStyle(
+    color: p.ink, fontSize: 19, fontWeight: FontWeight.w700,
+  );
+
+  List<Widget> _home(AuthPalette p) => [
+    Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('dashboardGreeting'.tr, style: TextStyle(color: p.muted, fontSize: 14)),
+        const SizedBox(height: 5),
+        Text(_name, maxLines: 2, overflow: TextOverflow.ellipsis, style: _title(p)),
+        const SizedBox(height: 4),
+        InkWell(
+          key: const Key('switch-school'),
+          onTap: widget.onSwitchSchool,
+          borderRadius: BorderRadius.circular(8),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              Flexible(child: Text(widget.schoolName,
+                style: TextStyle(color: p.muted, fontWeight: FontWeight.w600))),
+              Icon(Icons.expand_more_rounded, color: p.accent, size: 19),
+            ]),
+          ),
+        ),
+        Text('${widget.membership.role.tr} · ${'dashboardActive'.tr}',
+          style: TextStyle(color: p.muted, fontSize: 12)),
+      ])),
+      const SizedBox(width: 8),
+      IconButton(
+        key: const Key('open-notifications'),
+        tooltip: 'dashboardNotifications'.tr,
+        onPressed: () => _openDetail('dashboardNotifications'.tr,
+          Icons.notifications_none_rounded, 'dashboardNotificationsUnavailable'.tr),
+        icon: Icon(Icons.notifications_none_rounded, color: p.ink, size: 26),
+      ),
+    ]),
+    const SizedBox(height: 20),
+    _summaryCard(p),
+    const SizedBox(height: 22),
+    Row(children: [
+      Expanded(child: Text((_lecturer ? 'dashboardTeachingToday' : 'dashboardToday').tr,
+        style: _sectionTitle(p))),
+      TextButton(onPressed: () => setState(() => _selected = 1),
+        child: Text('dashboardViewAll'.tr, style: TextStyle(color: p.accent, fontSize: 12))),
+    ]),
+    const SizedBox(height: 8),
+    _connectionCard(p, Icons.calendar_today_outlined, 'dashboardScheduleUnavailable'.tr),
+    const SizedBox(height: 20),
+    _actionTile(p, Icons.event_busy_outlined, 'dashboardLeave'.tr,
+      () => _openDetail('dashboardLeave'.tr, Icons.event_busy_outlined, 'dashboardLeaveUnavailable'.tr)),
+    const SizedBox(height: 12),
+  ];
+
+  Widget _summaryCard(AuthPalette p) => Container(
+    padding: const EdgeInsets.all(22),
+    decoration: BoxDecoration(color: p.button, borderRadius: BorderRadius.circular(22)),
+    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text((_lecturer ? 'dashboardSessionSummary' : 'dashboardAttendanceRate').tr,
+        style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w600)),
+      const SizedBox(height: 12),
+      const Text('—', style: TextStyle(color: Colors.white, fontSize: 42,
+        height: 1.1, fontWeight: FontWeight.w800)),
+      const SizedBox(height: 10),
+      Text('dashboardNoSchoolData'.tr, style: const TextStyle(color: Colors.white, height: 1.4)),
     ]),
   );
 
-  Widget _module(AuthPalette p, IconData icon, String label) => Container(
-    padding: const EdgeInsets.all(14),
-    decoration: BoxDecoration(color: p.panel, border: Border.all(color: p.border),
-      borderRadius: BorderRadius.circular(18)),
-    child: Row(children: [
-      Container(width: 44, height: 44, alignment: Alignment.center,
-        decoration: BoxDecoration(color: p.accentSoft, borderRadius: BorderRadius.circular(12)),
-        child: Icon(icon, color: p.accent)),
-      const SizedBox(width: 12),
+  Widget _connectionCard(AuthPalette p, IconData icon, String description) => _panel(
+    p, child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      _tileIcon(p, icon),
+      const SizedBox(width: 13),
       Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(label, style: TextStyle(color: p.ink, fontWeight: FontWeight.w700)),
-        const SizedBox(height: 4),
-        Text('dashboardNotConnected'.tr, style: TextStyle(color: p.muted, fontSize: 12)),
+        Text('dashboardNotConnected'.tr, style: TextStyle(color: p.ink, fontWeight: FontWeight.w700)),
+        const SizedBox(height: 6),
+        Text(description, style: TextStyle(color: p.muted, height: 1.45)),
       ])),
-      Icon(Icons.lock_outline_rounded, color: p.muted, size: 18),
     ]),
   );
+
+  List<Widget> _account(AuthPalette p) => [
+    ..._heading(p, 'account'.tr),
+    _panel(p, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Row(children: [
+        _tileIcon(p, Icons.person_outline_rounded),
+        const SizedBox(width: 12),
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(_name, style: TextStyle(color: p.ink, fontWeight: FontWeight.w800, fontSize: 18)),
+          if (widget.email.isNotEmpty && _name != widget.email) ...[
+            const SizedBox(height: 5),
+            Text(widget.email, style: TextStyle(color: p.muted)),
+          ],
+        ])),
+      ]),
+      const SizedBox(height: 16),
+      Divider(color: p.border),
+      const SizedBox(height: 10),
+      Text(widget.schoolName, style: TextStyle(color: p.ink, fontWeight: FontWeight.w700)),
+      const SizedBox(height: 5),
+      Text('${widget.membership.role.tr} · ${'dashboardActive'.tr}',
+        style: TextStyle(color: p.muted)),
+    ])),
+    const SizedBox(height: 16),
+    _actionTile(p, Icons.swap_horiz_rounded, 'dashboardSwitchSchool'.tr, widget.onSwitchSchool,
+      key: const Key('account-switch-school')),
+    const SizedBox(height: 12),
+    _actionTile(p, Icons.event_busy_outlined, 'dashboardLeave'.tr,
+      () => _openDetail('dashboardLeave'.tr, Icons.event_busy_outlined, 'dashboardLeaveUnavailable'.tr)),
+    const SizedBox(height: 12),
+    _panel(p, child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      _tileIcon(p, Icons.mail_outline_rounded),
+      const SizedBox(width: 12),
+      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('developerContactTitle'.tr, style: TextStyle(color: p.ink, fontWeight: FontWeight.w700)),
+        const SizedBox(height: 6),
+        SelectableText(AppContact.email, style: TextStyle(color: p.muted)),
+      ])),
+    ])),
+    if (widget.onSignOut != null) ...[
+      const SizedBox(height: 16),
+      _actionTile(p, Icons.logout_rounded, 'signOut'.tr, widget.onSignOut!,
+        key: const Key('dashboard-sign-out')),
+    ],
+  ];
+
+  Widget _panel(AuthPalette p, {required Widget child}) => Container(
+    padding: const EdgeInsets.all(16),
+    decoration: BoxDecoration(color: p.panel, border: Border.all(color: p.border),
+      borderRadius: BorderRadius.circular(18)),
+    child: child,
+  );
+
+  Widget _tileIcon(AuthPalette p, IconData icon) => Container(
+    width: 44, height: 44, alignment: Alignment.center,
+    decoration: BoxDecoration(color: p.accentSoft, borderRadius: BorderRadius.circular(12)),
+    child: Icon(icon, color: p.accent, size: 23),
+  );
+
+  Widget _actionTile(AuthPalette p, IconData icon, String label, VoidCallback onTap, {Key? key}) =>
+      Material(
+        color: p.panel,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18),
+          side: BorderSide(color: p.border)),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          key: key,
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Row(children: [
+              _tileIcon(p, icon),
+              const SizedBox(width: 12),
+              Expanded(child: Text(label, style: TextStyle(color: p.ink, fontWeight: FontWeight.w700))),
+              Icon(Icons.chevron_right_rounded, color: p.muted),
+            ]),
+          ),
+        ),
+      );
+
+  void _openDetail(String title, IconData icon, String description) {
+    Navigator.of(context).push<void>(MaterialPageRoute(builder: (context) {
+      final p = AuthPalette.of(context);
+      return Scaffold(
+        backgroundColor: p.background,
+        appBar: AppBar(backgroundColor: p.background, foregroundColor: p.ink,
+          title: Text(title, maxLines: 2, overflow: TextOverflow.ellipsis)),
+        body: SafeArea(child: Center(child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 880),
+          child: ListView(padding: const EdgeInsets.all(20), children: [
+            Text(widget.schoolName, style: TextStyle(color: p.muted)),
+            const SizedBox(height: 16),
+            _connectionCard(p, icon, description),
+          ]),
+        ))),
+      );
+    }));
+  }
 }
