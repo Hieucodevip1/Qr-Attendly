@@ -79,13 +79,28 @@ void main() {
 
         await tester.tap(find.byKey(const Key('nav-account')));
         await tester.pumpAndSettle();
-        final switchTile = find.byKey(const Key('account-switch-school'));
-        await tester.scrollUntilVisible(switchTile, 120, scrollable: find.byType(Scrollable).first);
-        await tester.tap(switchTile);
+        // A lazily built tile is not necessarily on-screen. Align its center
+        // in the actual account viewport and complete layout before tapping.
+        Future<void> tapAccountTile(Key key) async {
+          final target = find.byKey(key);
+          final scrollable = find.descendant(
+            of: find.byKey(const ValueKey('dashboard-page-account')),
+            matching: find.byType(Scrollable),
+          ).first;
+          await tester.scrollUntilVisible(target, 100, scrollable: scrollable);
+          await tester.pumpAndSettle();
+          await Scrollable.ensureVisible(tester.element(target),
+            alignment: 0.5, duration: Duration.zero);
+          await tester.pumpAndSettle();
+          final tappable = target.hitTestable();
+          expect(tappable, findsOneWidget, reason: 'Account tile must be tappable: $key');
+          await tester.tap(tappable);
+          await tester.pumpAndSettle();
+        }
+
+        await tapAccountTile(const Key('account-switch-school'));
         expect(switches, 2);
-        final signOutTile = find.byKey(const Key('dashboard-sign-out'));
-        await tester.scrollUntilVisible(signOutTile, 140, scrollable: find.byType(Scrollable).first);
-        await tester.tap(signOutTile);
+        await tapAccountTile(const Key('dashboard-sign-out'));
         expect(signOuts, 1);
         expect(tester.takeException(), isNull);
       });
