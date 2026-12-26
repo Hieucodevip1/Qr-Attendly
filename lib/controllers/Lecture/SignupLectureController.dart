@@ -83,7 +83,12 @@ class SignupLectureController extends GetxController {
   void _listenOrgCatalogue() {
     final schoolId = selectedSchoolId.value;
     _facultiesSub?.cancel();
+    _faculties = [];
+    _legacyDepartments = [];
+    facultyNames.clear();
+    departments.clear();
     _facultiesSub = OrgService.watchFaculties(schoolId: schoolId).listen((list) {
+      if (selectedSchoolId.value != schoolId) return;
       _faculties = list;
       facultyNames.assignAll(list.map((f) => f.name));
       _rebuildDepartments();
@@ -92,7 +97,9 @@ class SignupLectureController extends GetxController {
     _departmentsSub?.cancel();
     _departmentsSub = _firestore.collection('departments').snapshots().listen(
       (snapshot) {
+        if (selectedSchoolId.value != schoolId) return;
         _legacyDepartments = snapshot.docs
+            .where((doc) => OrgService.schoolIdOf(doc.data()) == schoolId)
             .map((doc) => doc.data()['name'])
             .whereType<String>()
             .toList();
@@ -102,6 +109,16 @@ class SignupLectureController extends GetxController {
         debugPrint('Failed to load departments: $error');
       },
     );
+  }
+
+  void selectSchoolById(String? id) {
+    for (final school in schools) {
+      if (school.id == id) {
+        selectedSchoolName.value = school.name;
+        selectedSchoolId.value = school.id;
+        return;
+      }
+    }
   }
 
   void selectSchoolByName(String? name) {
@@ -165,7 +182,7 @@ class SignupLectureController extends GetxController {
   }
 
   Future<void> submitForm() async {
-    if (!formKey.currentState!.validate()) return;
+    if (isLoading.value || formKey.currentState?.validate() != true) return;
 
     final id = lectureId.text.trim();
     final mail = email.text.trim();
@@ -186,7 +203,7 @@ class SignupLectureController extends GetxController {
       if (idCheck.docs.any(
         (doc) => OrgService.schoolIdOf(doc.data()) == schoolId,
       )) {
-        Get.back(); // Close loading dialog
+        if (Get.isDialogOpen ?? false) Get.back(); // Close loading dialog
         showAlert('errorTitle'.tr, 'errLectureIdExists'.tr, Colors.red);
         return;
       }
@@ -199,7 +216,7 @@ class SignupLectureController extends GetxController {
               .get();
 
       if (emailCheck.docs.isNotEmpty) {
-        Get.back(); // Close loading dialog
+        if (Get.isDialogOpen ?? false) Get.back(); // Close loading dialog
         showAlert(
           'errorTitle'.tr,
           'errEmailUsed'.tr,
@@ -241,10 +258,11 @@ class SignupLectureController extends GetxController {
 
       // Save role locally
       box.write('role', 'lecture');
+      box.write('schoolId', schoolId);
 
       // Close the spinner before doing any notification setup. On web the
       // local-notifications/FCM plugins can block indefinitely, so don't await it.
-      Get.back();
+      if (Get.isDialogOpen ?? false) Get.back();
       if (!kIsWeb) {
         NotificationService.initialize().catchError((error) {
           debugPrint('Notification setup skipped: $error');
@@ -259,14 +277,14 @@ class SignupLectureController extends GetxController {
 
       Get.offAllNamed('/LectureNavigation');
     } on FirebaseAuthException catch (e) {
-      Get.back(); // Close loading dialog
+      if (Get.isDialogOpen ?? false) Get.back(); // Close loading dialog
       showAlert(
         'errorTitle'.tr,
         e.message ?? 'errAuthFailed'.tr,
         Colors.red,
       );
     } catch (e) {
-      Get.back(); // Close loading dialog
+      if (Get.isDialogOpen ?? false) Get.back(); // Close loading dialog
       showAlert(
         'errorTitle'.tr,
         'errUnexpected'.trArgs(['$e']),

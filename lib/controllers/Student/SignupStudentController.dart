@@ -38,6 +38,7 @@ class SignupStudentController extends GetxController {
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
   final FirebaseAuth _auth = FirebaseAuth.instance;
 
+  var isLoading = false.obs;
   var obscurePassword = true.obs;
   var obscureConfirmPassword = true.obs;
 
@@ -46,6 +47,9 @@ class SignupStudentController extends GetxController {
   StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _catalogueSub;
   Worker? _schoolWorker;
   Worker? _classWorker;
+  Worker? _courseWorker;
+  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _coursesSub;
+  List<Map<String, dynamic>> _courseCatalogue = [];
 
   List<ScheduleSessionLite> _sessions = [];
   List<ClassInfo> _catalogue = [];
@@ -76,17 +80,31 @@ class SignupStudentController extends GetxController {
     _listenClasses();
 
     // Reset selectedYear when selectedCourse changes
-    ever(selectedCourse, (_) {
+    _courseWorker = ever(selectedCourse, (_) {
       selectedYear.value = ''; // Clear selected year
       fetchYearsForCourse(); // Reload year list
     });
 
     _schoolWorker = ever(selectedSchoolId, (_) {
+      selectedCourse.value = '';
+      selectedYear.value = '';
+      years.clear();
+      _rebuildCourses();
       selectedClass.value = '';
       facultyNameOfClass.value = '';
       _rebuildClasses();
     });
     _classWorker = ever(selectedClass, (_) => _refreshFacultyName());
+  }
+
+  void selectSchoolById(String? id) {
+    for (final school in schools) {
+      if (school.id == id) {
+        selectedSchoolName.value = school.name;
+        selectedSchoolId.value = school.id;
+        return;
+      }
+    }
   }
 
   void selectSchoolByName(String? value) {
@@ -101,10 +119,22 @@ class SignupStudentController extends GetxController {
   }
 
   void fetchCourses() {
-    _firestore.collection('courses').snapshots().listen((snapshot) {
-      courses.value =
-          snapshot.docs.map((doc) => doc['name'] as String).toList();
+    _coursesSub?.cancel();
+    _coursesSub = _firestore.collection('courses').snapshots().listen((snapshot) {
+      _courseCatalogue = snapshot.docs.map((doc) => doc.data()).toList();
+      _rebuildCourses();
+      fetchYearsForCourse();
     }, onError: (_) {});
+  }
+
+  void _rebuildCourses() {
+    final schoolId = selectedSchoolId.value;
+    final names = _courseCatalogue
+        .where((data) => OrgService.schoolIdOf(data) == schoolId)
+        .map((data) => (data['name'] ?? '').toString().trim())
+        .where((name) => name.isNotEmpty).toSet().toList()..sort();
+    courses.assignAll(names);
+    if (!names.contains(selectedCourse.value)) selectedCourse.value = '';
   }
 
   /// Class list comes from both the class catalogue and timetable sessions of
@@ -161,31 +191,26 @@ class SignupStudentController extends GetxController {
       return;
     }
     try {
-      final doc = await _firestore.collection('classes').doc(maLop).get();
-      final facultyId = (doc.data()?['facultyId'] ?? '').toString().trim();
-      facultyNameOfClass.value = facultyId.isEmpty
-          ? ''
-          : await OrgService.facultyNameOfId(facultyId);
+      final school = selectedSchoolId.value;
+      final matches = _catalogue.where((item) =>
+          item.schoolId == school && item.maLop == maLop);
+      final facultyId = matches.isEmpty ? '' : matches.first.facultyId;
+      final facultyName = facultyId.isEmpty ? '' : await OrgService.facultyNameOfId(facultyId);
+      if (selectedSchoolId.value == school && selectedClass.value == maLop) {
+        facultyNameOfClass.value = facultyName;
+      }
     } catch (_) {
       facultyNameOfClass.value = '';
     }
   }
 
   Future<void> fetchYearsForCourse() async {
-    if (selectedCourse.value.isEmpty) return;
-
-    final query =
-        await _firestore
-            .collection('courses')
-            .where('name', isEqualTo: selectedCourse.value)
-            .get();
-
-    if (query.docs.isNotEmpty) {
-      final year = query.docs.first['year'];
-      years.value = _parseYearRange(year);
-    } else {
-      years.clear();
-    }
+    final matches = _courseCatalogue.where((data) =>
+        OrgService.schoolIdOf(data) == selectedSchoolId.value &&
+        data['name'] == selectedCourse.value);
+    years.assignAll(matches.isEmpty ? <String>[] :
+        _parseYearRange((matches.first['year'] ?? '').toString()));
+    if (!years.contains(selectedYear.value)) selectedYear.value = '';
   }
 
   List<String> _parseYearRange(String yearString) {
@@ -214,7 +239,8 @@ class SignupStudentController extends GetxController {
   }
 
   Future<void> submitForm() async {
-    if (!formKey.currentState!.validate()) return;
+    if (isLoading.value || formKey.currentState?.validate() != true) return;
+    isLoading.value = true;
 
     final regNo = registrationNumber.text.trim();
     final emailText = email.text.trim();
@@ -285,6 +311,7 @@ class SignupStudentController extends GetxController {
 
       final box = GetStorage();
       box.write('role', 'student');
+      box.write('schoolId', schoolId);
       if (!kIsWeb) {
         NotificationService.initialize().catchError((error) {
           debugPrint('Notification setup skipped: $error');
@@ -313,6 +340,8 @@ class SignupStudentController extends GetxController {
         'errSignupFailed'.trArgs(['$e']),
         Colors.red,
       );
+    } finally {
+      isLoading.value = false;
     }
   }
 
@@ -322,6 +351,8 @@ class SignupStudentController extends GetxController {
     _classesSub?.cancel();
     _catalogueSub?.cancel();
     _schoolWorker?.dispose();
+    _courseWorker?.dispose();
+    _coursesSub?.cancel();
     _classWorker?.dispose();
     registrationNumber.dispose();
     name.dispose();

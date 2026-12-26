@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:qr_attendly/models/ScheduleSession.dart';
 import 'package:qr_attendly/models/UserScope.dart';
 
@@ -67,6 +68,35 @@ class OrgService {
       }).toList();
       list.sort((a, b) => a.name.compareTo(b.name));
       return list;
+    });
+  }
+
+  /// Only a trusted platform administrator can add a school. The transaction
+  /// prevents overwriting an existing tenant and the server rules recheck access.
+  static Future<void> createSchool({
+    required String code,
+    required String name,
+  }) async {
+    final id = code.trim().toLowerCase();
+    final label = name.trim();
+    if (!RegExp(r'^[a-z0-9][a-z0-9-]{1,39}$').hasMatch(id) || label.isEmpty) {
+      throw ArgumentError('Invalid school code or name.');
+    }
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null) throw StateError('Sign in first.');
+    final override = await _firestore.collection(adminsCol).doc(uid).get(
+        const GetOptions(source: Source.server));
+    if (override.data()?['role'] != UserScope.rolePlatformAdmin) {
+      throw StateError('Platform administrator required.');
+    }
+    final ref = _firestore.collection(schoolsCol).doc(id);
+    await _firestore.runTransaction((tx) async {
+      if ((await tx.get(ref)).exists) throw StateError('School code already exists.');
+      tx.set(ref, {
+        'code': id.toUpperCase(),
+        'name': label,
+        'createdAt': FieldValue.serverTimestamp(),
+      });
     });
   }
 

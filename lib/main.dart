@@ -10,6 +10,8 @@ import 'package:qr_attendly/bindings/LectureBindings.dart';
 import 'package:qr_attendly/bindings/SharedBindings.dart';
 import 'package:qr_attendly/bindings/StudentBindings.dart';
 import 'package:qr_attendly/config/theme.dart';
+import 'package:qr_attendly/utils/showAlert.dart';
+import 'package:qr_attendly/views/shared/SchoolCatalog.dart';
 
 import 'package:qr_attendly/controllers/Shared/UserSessionController.dart';
 import 'package:qr_attendly/controllers/Shared/ThemeController.dart'; //
@@ -112,6 +114,7 @@ class MyApp extends StatelessWidget {
     return Obx(
       () => GetMaterialApp(
         navigatorKey: navigatorKey,
+        scaffoldMessengerKey: appMessengerKey,
         debugShowCheckedModeBanner: false,
         initialRoute: initialRoute, // ← Dynamic
         locale: localeController.currentLocale.value,
@@ -135,6 +138,7 @@ class MyApp extends StatelessWidget {
           GetPage(name: '/', page: () => WelcomePage()),
           GetPage(name: '/Settings', page: () => Settings()),
           GetPage(name: '/ImportSchedule', page: () => const ImportSchedule()),
+          GetPage(name: '/SchoolCatalog', page: () => const SchoolCatalog()),
           GetPage(
             name: '/TimetableAdmin',
             page: () => TimetableAdmin(),

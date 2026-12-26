@@ -1,0 +1,186 @@
+import 'package:flutter/material.dart';
+import 'package:get/get.dart';
+import 'package:qr_attendly/services/OrgService.dart';
+import 'package:qr_attendly/views/shared/AuthShell.dart';
+
+class AuthSignupForm extends StatelessWidget {
+  final bool lecturer;
+  final GlobalKey<FormState> formKey;
+  final List<SchoolInfo> schools;
+  final String schoolId;
+  final ValueChanged<String?> onSchoolChanged;
+  final List<Widget> academicFields;
+  final TextEditingController name, email, password, confirmation;
+  final bool obscure, obscureConfirmation, busy;
+  final VoidCallback togglePassword, toggleConfirmation, submit;
+  const AuthSignupForm({
+    super.key, required this.lecturer, required this.formKey, required this.schools,
+    required this.schoolId, required this.onSchoolChanged, required this.academicFields,
+    required this.name, required this.email, required this.password, required this.confirmation,
+    required this.obscure, required this.obscureConfirmation, required this.busy,
+    required this.togglePassword, required this.toggleConfirmation, required this.submit,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final p = AuthPalette.of(context);
+    return AuthShell(
+      child: Form(
+        key: formKey,
+        child: AutofillGroup(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text((lecturer ? 'lecturerSignUp' : 'studentSignUp').tr,
+                style: TextStyle(color: p.ink, fontSize: 27,
+                  fontWeight: FontWeight.w800, height: 1.18, letterSpacing: -.5)),
+              const SizedBox(height: 8),
+              Text('authSignupHint'.tr, style: TextStyle(color: p.muted, height: 1.4)),
+              const SizedBox(height: 24),
+              _section(p, Icons.account_balance_outlined, 'academicInformation'.tr),
+              const SizedBox(height: 14),
+              AuthChoiceField(
+                label: 'schoolLabel'.tr, icon: Icons.account_balance_outlined,
+                options: {for (final school in schools) school.id: school.name},
+                selected: schoolId, changed: onSchoolChanged,
+              ),
+              if (schools.isEmpty) ...[
+                const SizedBox(height: 8),
+                Text('authNoSchools'.tr, style: TextStyle(color: p.muted, fontSize: 12)),
+              ],
+              for (final field in academicFields) ...[
+                const SizedBox(height: 14), field,
+              ],
+              const SizedBox(height: 26),
+              _section(p, Icons.person_outline_rounded, 'personalInformation'.tr),
+              const SizedBox(height: 14),
+              AuthTextField(controller: name,
+                label: (lecturer ? 'lecturerName' : 'fullName').tr,
+                icon: Icons.person_outline, autofill: const [AutofillHints.name]),
+              const SizedBox(height: 14),
+              AuthTextField(controller: email, label: 'email'.tr,
+                icon: Icons.email_outlined, keyboard: TextInputType.emailAddress,
+                autofill: const [AutofillHints.email],
+                validate: (value) => value.contains('@') ? null : 'authInvalidEmail'.tr),
+              const SizedBox(height: 14),
+              AuthTextField(controller: password, label: 'password'.tr,
+                icon: Icons.lock_outline_rounded, obscure: obscure,
+                toggle: togglePassword, autofill: const [AutofillHints.newPassword],
+                validate: (value) => value.length >= 6 ? null : 'authPasswordLength'.tr),
+              const SizedBox(height: 14),
+              AuthTextField(controller: confirmation, label: 'authConfirmPassword'.tr,
+                icon: Icons.lock_outline_rounded, obscure: obscureConfirmation,
+                toggle: toggleConfirmation,
+                validate: (value) => value == password.text ? null : 'authPasswordMismatch'.tr),
+              const SizedBox(height: 24),
+              FilledButton(
+                onPressed: busy ? null : submit,
+                style: FilledButton.styleFrom(
+                  backgroundColor: p.button, foregroundColor: Colors.white,
+                  minimumSize: const Size.fromHeight(54),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13)),
+                ),
+                child: busy
+                    ? const SizedBox(width: 20, height: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2))
+                    : Text('signUp'.tr, style: const TextStyle(fontWeight: FontWeight.w700)),
+              ),
+              const SizedBox(height: 12),
+              Wrap(alignment: WrapAlignment.center, crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text('alreadyHaveAccount'.tr, style: TextStyle(color: p.muted)),
+                  TextButton(onPressed: () {
+                    Get.offNamed(lecturer ? '/Signin_lecture' : '/Signin_student');
+                  }, style: TextButton.styleFrom(foregroundColor: p.accent),
+                    child: Text('signInHere'.tr)),
+                ]),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _section(AuthPalette p, IconData icon, String label) => Row(children: [
+    Icon(icon, color: p.accent, size: 20), const SizedBox(width: 8),
+    Expanded(child: Text(label,
+      style: TextStyle(color: p.ink, fontWeight: FontWeight.w800, fontSize: 16))),
+  ]);
+}
+
+InputDecoration authFieldDecoration(AuthPalette p, String label, IconData icon, {Widget? suffix}) {
+  OutlineInputBorder border(Color color) => OutlineInputBorder(
+    borderRadius: BorderRadius.circular(13), borderSide: BorderSide(color: color),
+  );
+  return InputDecoration(
+    labelText: label, labelStyle: TextStyle(color: p.muted),
+    prefixIcon: Icon(icon, color: p.muted, size: 20), suffixIcon: suffix,
+    filled: true, fillColor: p.field,
+    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
+    border: border(p.border), enabledBorder: border(p.border), focusedBorder: border(p.accent),
+  );
+}
+
+class AuthTextField extends StatelessWidget {
+  final TextEditingController controller;
+  final String label;
+  final IconData icon;
+  final bool obscure;
+  final VoidCallback? toggle;
+  final TextInputType? keyboard;
+  final List<String>? autofill;
+  final String? Function(String)? validate;
+  const AuthTextField({
+    super.key, required this.controller, required this.label, required this.icon,
+    this.obscure = false, this.toggle, this.keyboard, this.autofill, this.validate,
+  });
+  @override
+  Widget build(BuildContext context) {
+    final p = AuthPalette.of(context);
+    return TextFormField(
+      controller: controller, style: TextStyle(color: p.ink),
+      cursorColor: p.accent, keyboardType: keyboard,
+      obscureText: obscure, autocorrect: toggle == null,
+      enableSuggestions: toggle == null, autofillHints: autofill,
+      textInputAction: TextInputAction.next,
+      validator: (value) {
+        if (value == null || value.trim().isEmpty) return 'required'.tr;
+        return validate?.call(value);
+      },
+      decoration: authFieldDecoration(p, label, icon,
+        suffix: toggle == null ? null : IconButton(
+          onPressed: toggle, tooltip: (obscure ? 'authShowPassword' : 'authHidePassword').tr,
+          icon: Icon(obscure ? Icons.visibility_outlined : Icons.visibility_off_outlined,
+            color: p.muted, size: 20),
+        )),
+    );
+  }
+}
+
+class AuthChoiceField extends StatelessWidget {
+  final String label, selected;
+  final IconData icon;
+  final Map<String, String> options;
+  final ValueChanged<String?> changed;
+  const AuthChoiceField({
+    super.key, required this.label, required this.selected,
+    required this.icon, required this.options, required this.changed,
+  });
+  @override
+  Widget build(BuildContext context) {
+    final p = AuthPalette.of(context);
+    final value = options.containsKey(selected) ? selected : null;
+    return DropdownButtonFormField<String>(
+      key: ValueKey('$label:$value:${options.length}'),
+      initialValue: value, isExpanded: true, dropdownColor: p.panel,
+      style: TextStyle(color: p.ink, fontSize: 15),
+      decoration: authFieldDecoration(p, label, icon),
+      items: options.entries.map((item) => DropdownMenuItem(
+        value: item.key, child: Text(item.value, overflow: TextOverflow.ellipsis),
+      )).toList(),
+      onChanged: options.isEmpty ? null : changed,
+      validator: (value) => value == null || value.isEmpty ? 'pleaseSelectHint'.trArgs([label]) : null,
+    );
+  }
+}

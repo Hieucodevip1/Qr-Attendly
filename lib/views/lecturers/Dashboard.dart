@@ -78,6 +78,12 @@ class LectureDashboard extends StatelessWidget {
             'label': 'announcement'.tr,
             'route': '/Announcement',
           },
+          if (scope?.isPlatformAdmin == true)
+            {
+              'iconData': Icons.account_balance_outlined,
+              'label': 'schoolCatalog'.tr,
+              'route': '/SchoolCatalog',
+            },
           if (isStaff)
             {
               'iconData': Icons.admin_panel_settings_outlined,
