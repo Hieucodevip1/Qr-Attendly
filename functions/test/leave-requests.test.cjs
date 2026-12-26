@@ -85,6 +85,10 @@ test('student creates one own request; assigned lecturer reviews and approved le
   assert.equal(approved.items[0].status,'excused');
   assert.equal(approved.items[0].method,'leave');
   assert.equal(approved.rate,null);
+  const notices=[...docs.entries()].filter(([path])=>path.includes('/notification_inboxes/'));
+  assert.equal(notices.length,2);
+  assert.ok(notices.some(([path,d])=>path.includes('/lecturer__'+teacher+'/')&&d.type==='leave_submitted'&&d.reason===undefined));
+  assert.ok(notices.some(([path,d])=>path.includes('/student__'+a+'/')&&d.type==='leave_approved'&&d.reviewReason===undefined));
   const path=school+'/leave_requests/'+lessonId+'/students/'+a;
   assert.equal(docs.get(path+'/history/1').status,'pending');
   assert.equal(docs.get(path+'/history/2').changedBy,teacher);

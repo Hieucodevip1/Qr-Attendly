@@ -15,6 +15,7 @@ import 'package:qr_attendly/models/SchoolMembershipRequest.dart';
 import 'package:qr_attendly/services/LegacyAccountService.dart';
 import 'package:qr_attendly/services/MembershipRequestService.dart';
 import 'package:qr_attendly/services/NotificationServices.dart';
+import 'package:qr_attendly/services/WorkspacePush.dart';
 import 'package:qr_attendly/services/OrgService.dart';
 import 'package:qr_attendly/utils/showAlert.dart';
 import 'package:qr_attendly/views/shared/AuthSchoolPicker.dart';
@@ -242,6 +243,12 @@ class _AccountWorkspaceState extends State<AccountWorkspace> {
       await box.remove('schoolId');
       if (Get.isRegistered<UserSessionController>()) {
         Get.find<UserSessionController>().clearSession();
+      }
+      final uid=FirebaseAuth.instance.currentUser?.uid;
+      if(uid!=null){
+        // Revoke the Account V2 device while the ID token is still valid.
+        // Offline sign-out must still be possible; OS payloads are generic.
+        try{await WorkspacePush.disable(uid);}catch(_){}
       }
       await FirebaseAuth.instance.signOut();
       Get.offAllNamed('/');

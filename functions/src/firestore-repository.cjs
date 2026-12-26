@@ -6,6 +6,8 @@ const {createAttendanceRepository}=require('./attendance-repository.cjs');
 const {createAttendanceRecordsRepository}=require('./attendance-records.cjs');
 const {createLeaveRepository}=require('./leave-requests.cjs');
 
+const {createNotificationRepository,createPushDeviceRepository}=require('./notifications.cjs');
+
 function isoDate(value) {
   const date = value && typeof value.toDate === 'function' ? value.toDate() : null;
   return date instanceof Date && Number.isFinite(date.getTime()) ? date.toISOString() : null;
@@ -24,7 +26,7 @@ function sessionDto(id, data) {
     ...metadataDto(data)};
 }
 
-function createFirestoreRepository(db, now = () => new Date(), lookupNames) {
+function createFirestoreRepository(db, now = () => new Date(), lookupNames, {local=false}={}) {
   const schoolRef = id => db.collection('schools').doc(id);
   const userRef = uid => db.collection('users').doc(uid);
   const memberRef = (uid,schoolId,role) => userRef(uid).collection('memberships').doc(role+'__'+schoolId);
@@ -36,6 +38,8 @@ function createFirestoreRepository(db, now = () => new Date(), lookupNames) {
   }
   const forbidden = () => new TimetableError(403,'SCHOOL_ADMIN_REQUIRED','School administrator required.');
   return {
+    notifications:createNotificationRepository(db,now,{local}),
+    pushDevice:createPushDeviceRepository(db,now),
     attendance:createAttendanceRepository(db,now),
     attendanceRecords:createAttendanceRecordsRepository(db,now,lookupNames),
     leave:createLeaveRepository(db,now,lookupNames),

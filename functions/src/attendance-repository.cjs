@@ -1,5 +1,6 @@
 'use strict';
 const {AttendanceError,newRound,roundView,active,verifyQr,verifyLocation,deviceKey,recordStatus,millis,graceMinutes,attendanceBounds}=require('./attendance.cjs');
+const {writeNotification,activeRecipients}=require('./notifications.cjs');
 const error=(status,code,message)=>{throw new AttendanceError(status,code,message);};
 
 function createAttendanceRepository(db,now=()=>new Date()) {
@@ -73,7 +74,11 @@ function createAttendanceRepository(db,now=()=>new Date()) {
       }
       if(active(current,instant))error(409,'SESSION_ALREADY_OPEN','An attendance session is already open.');
       const created=newRound(lesson,uid,data,instant,grace);
+      const recipients=await activeRecipients(tx,db,schoolId,lesson.studentUids,'student');
       tx.create(rounds.doc(created.id),created.record);
+      for(const student of recipients)writeNotification(tx,school,{schoolId,uid:student,role:'student',
+        eventKey:'attendance:'+created.id,type:'attendance_open',lessonId:data.lessonId,lessonTitle:lesson.title,
+        createdAt:new Date(instant),roundId:created.id,expiresAt:created.record.expiresAt});
       // A single shared lock serializes competing opens for this lesson.
       tx.set(lockRef,{sessionId:created.id});
       return view(created.id,created.record);

@@ -1,6 +1,7 @@
 'use strict';
 const {AttendanceError,millis}=require('./attendance.cjs');
 const {validTimeZone,weekWindow}=require('./timetable.cjs');
+const {writeNotification}=require('./notifications.cjs');
 const fail=(status,code,message)=>{throw new AttendanceError(status,code,message);};
 const invalid=()=>fail(400,'INVALID_LEAVE','Invalid leave request.');
 const forbidden=()=>fail(403,'NOT_ASSIGNED','You are not assigned to this lesson.');
@@ -147,7 +148,11 @@ function createLeaveRepository(db,now=()=>new Date(),lookupNames=async()=>new Ma
         if(old)fail(409,'LEAVE_EXISTS','A request already exists for this lesson.');
         if(instant>deadline(l))fail(409,'LEAVE_DEADLINE','The leave request deadline has passed.');
         const next={schoolId,lessonId:id,studentUid:uid,status:'pending',reason:data.reason,createdAt:stamp};
+        const teacherActive=typeof l.lecturerUid==='string'&&uidPattern.test(l.lecturerUid)&&
+          activeMember(await tx.get(membership(l.lecturerUid,'lecturer')),schoolId,'lecturer');
         tx.create(ref,next);
+        if(teacherActive)writeNotification(tx,school,{schoolId,uid:l.lecturerUid,role:'lecturer',
+          eventKey:'leave-submit:'+id+':'+uid,type:'leave_submitted',lessonId:id,lessonTitle:l.title,createdAt:stamp});
         tx.create(ref.collection('history').doc('1'),{status:'pending',changedAt:stamp,changedBy:uid});
         return {schoolId,lessonId:id,request:requestDto(next)};
       }
@@ -163,6 +168,8 @@ function createLeaveRepository(db,now=()=>new Date(),lookupNames=async()=>new Ma
         fail(403,'MEMBERSHIP_REQUIRED','Student membership is no longer active.');
       const update={status:data.decision,reviewedAt:stamp,reviewedBy:uid,reviewReason:data.reason};
       tx.update(ref,update);
+      writeNotification(tx,school,{schoolId,uid:student,role:'student',eventKey:'leave-review:'+id,
+        type:'leave_'+data.decision,lessonId:id,lessonTitle:l.title,createdAt:stamp});
       tx.create(ref.collection('history').doc('2'),{status:data.decision,changedAt:stamp,changedBy:uid,reason:data.reason});
       return {schoolId,lessonId:id,studentUid:student,request:requestDto({...old,...update})};
     });

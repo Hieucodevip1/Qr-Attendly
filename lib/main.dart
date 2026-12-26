@@ -65,9 +65,12 @@ import 'package:qr_attendly/views/lecturers/Navigation.dart';
 import 'package:qr_attendly/views/lecturers/Schedule.dart';
 
 //Background initialization in push notification
+@pragma('vm:entry-point')
 Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
-  await Firebase.initializeApp();
-  debugPrint('📥 Background message received: ${message.messageId}');
+  if (Firebase.apps.isEmpty) {
+    await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+  }
+  // System notifications contain only a generic alert. Fetch private data after sign-in.
 }
 
 //implement global navigation for ontap pushNotification behaviour

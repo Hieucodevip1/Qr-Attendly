@@ -64,6 +64,9 @@ test('assigned lecturer, authorized student, one installation per round, repeat 
   const {run,docs,advance}=fixture();
   await assert.rejects(run('other-teacher',schoolId,'open',openData()),code('NOT_ASSIGNED'));
   const opened=await run(teacher,schoolId,'open',openData());
+  const notices=[...docs.entries()].filter(([path])=>path.includes('/notification_inboxes/'));
+  assert.equal(notices.length,2);
+  assert.ok(notices.every(([path,d])=>!path.includes('outsider')&&d.type==='attendance_open'&&d.roundId===opened.sessionId&&d.secret===undefined&&d.center===undefined));
   await assert.rejects(run(teacher,schoolId,'open',openData()),code('SESSION_ALREADY_OPEN'));
   await assert.rejects(run('outsider',schoolId,'check-in',check(opened.qr)),code('NOT_ASSIGNED'));
   await assert.rejects(run(a,schoolId,'check-in',check(opened.qr,{lessonId:'different'})),code('WRONG_LESSON'));

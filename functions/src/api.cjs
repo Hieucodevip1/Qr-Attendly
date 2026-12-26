@@ -4,6 +4,8 @@ const {AttendanceError,parseAttendance}=require('./attendance.cjs');
 const {parseRecords}=require('./attendance-records.cjs');
 const {parseLeave,leaveRole}=require('./leave-requests.cjs');
 
+const {parseNotifications,parsePushDevice}=require('./notifications.cjs');
+
 // Pure HTTP contract; Firebase and the source adapter are injected.
 class ApiError extends Error {
   constructor(status, code, message) {
@@ -55,6 +57,26 @@ function createApiHandler({verifyToken, repository, onError = () => {}}) {
     res.set('X-Content-Type-Options', 'nosniff');
     try {
       const path = req.path;
+      if(path==='/v1/me/push-device'){
+        if(req.method!=='POST'){
+          res.set('Allow','POST');
+          throw new ApiError(405,'METHOD_NOT_ALLOWED','Only POST is supported.');
+        }
+        const uid=await authenticate(req);
+        return res.status(200).json(await repository.pushDevice(uid,parsePushDevice(req.body)));
+      }
+      const notificationMatch=/^\/v1\/schools\/([a-z0-9][a-z0-9-]{0,39})\/notifications\/(list|read|preferences)$/.exec(path);
+      if(notificationMatch){
+        if(req.method!=='POST'){
+          res.set('Allow','POST');
+          throw new ApiError(405,'METHOD_NOT_ALLOWED','Only POST is supported.');
+        }
+        const [,schoolId,action]=notificationMatch;
+        const uid=await authenticate(req);
+        const data=parseNotifications(action,req.body);
+        await authorizeSchool(uid,schoolId,data.role);
+        return res.status(200).json(await repository.notifications(uid,schoolId,action,data));
+      }
       const leaveMatch=/^\/v1\/schools\/([a-z0-9][a-z0-9-]{0,39})\/leave\/(week|lesson|submit|withdraw|review)$/.exec(path);
       if(leaveMatch){
         if(req.method!=='POST'){

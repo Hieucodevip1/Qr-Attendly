@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:qr_attendly/config/app_contact.dart';
@@ -8,6 +10,10 @@ import 'package:qr_attendly/views/shared/AttendanceRecordsPage.dart';
 import 'package:qr_attendly/views/shared/LeaveRequestsPage.dart';
 import 'package:qr_attendly/models/SchoolMembership.dart';
 import 'package:qr_attendly/views/shared/AuthShell.dart';
+import 'package:qr_attendly/views/shared/SchoolInboxPage.dart';
+import 'package:qr_attendly/models/SchoolNotification.dart';
+import 'package:qr_attendly/services/SchoolInboxService.dart';
+import 'package:qr_attendly/services/WorkspacePush.dart';
 
 /// Separate Account V2 navigation. Academic pages remain read-only connection
 /// states until their school-scoped APIs are available.
@@ -35,8 +41,71 @@ class SchoolDashboard extends StatefulWidget {
   State<SchoolDashboard> createState() => _SchoolDashboardState();
 }
 
-class _SchoolDashboardState extends State<SchoolDashboard> {
+class _SchoolDashboardState extends State<SchoolDashboard> with WidgetsBindingObserver {
   int _selected = 0;
+  SchoolInbox? _inbox;
+  bool _inboxLoading=false;
+  Timer? _inboxTimer;
+  StreamSubscription<RemoteMessage>? _pushMessages,_pushTaps;
+  bool get _hasInbox=>RestApiConfig.configured&&widget.accountUid.isNotEmpty;
+
+  @override
+  void initState(){
+    super.initState();
+    if(!_hasInbox)return;
+    WidgetsBinding.instance.addObserver(this);
+    unawaited(_refreshInbox());
+    _inboxTimer=Timer.periodic(Duration(seconds:RestApiConfig.localDemo?20:60),(_){
+      if(mounted&&ModalRoute.of(context)?.isCurrent==true)_refreshInbox();
+    });
+    if(WorkspacePush.supported){
+      unawaited(WorkspacePush.restore(widget.accountUid).catchError((Object _){}));
+      _pushMessages=FirebaseMessaging.onMessage.listen((message){
+        if(message.data['type']=='qr_inbox')_refreshInbox();
+      });
+      // A push opens the app, not an unverified school or a camera.
+      _pushTaps=FirebaseMessaging.onMessageOpenedApp.listen((message){
+        if(message.data['type']=='qr_inbox')_refreshInbox();
+      });
+    }
+  }
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state){
+    if(state==AppLifecycleState.resumed&&_hasInbox)_refreshInbox();
+  }
+  @override
+  void dispose(){
+    WidgetsBinding.instance.removeObserver(this);
+    _inboxTimer?.cancel();_pushMessages?.cancel();_pushTaps?.cancel();
+    super.dispose();
+  }
+  Future<void> _refreshInbox()async{
+    if(!_hasInbox||_inboxLoading||!mounted)return;
+    _inboxLoading=true;
+    try{
+      final data=await SchoolInboxService(uid:widget.accountUid,schoolId:widget.membership.schoolId,
+        role:widget.membership.role).list();
+      if(mounted)setState(()=>_inbox=data);
+    }catch(_){if(mounted)setState(()=>_inbox=null);}
+    finally{_inboxLoading=false;}
+  }
+  Future<void> _openInbox()async{
+    if(!_hasInbox){
+      _openDetail('dashboardNotifications'.tr,Icons.notifications_none_rounded,'dashboardNotificationsUnavailable'.tr);
+      return;
+    }
+    await Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>SchoolInboxPage(
+      uid:widget.accountUid,schoolId:widget.membership.schoolId,role:widget.membership.role,schoolName:widget.schoolName)));
+    if(mounted)await _refreshInbox();
+  }
+
+  SchoolNotification? get _activeScan{
+    if(_lecturer)return null;
+    for(final item in _inbox?.items??const <SchoolNotification>[]){
+      if(item.scanAvailable(DateTime.now()))return item;
+    }
+    return null;
+  }
 
   bool get _lecturer => widget.membership.lecturer;
   String get _name => widget.displayName.trim().isNotEmpty
@@ -213,7 +282,9 @@ class _SchoolDashboardState extends State<SchoolDashboard> {
     color: p.ink, fontSize: 19, fontWeight: FontWeight.w700,
   );
 
-  List<Widget> _home(AuthPalette p) => [
+  List<Widget> _home(AuthPalette p) {
+    final activeScan=_activeScan;
+    return [
     Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text('dashboardGreeting'.tr, style: TextStyle(color: p.muted, fontSize: 14)),
@@ -240,12 +311,34 @@ class _SchoolDashboardState extends State<SchoolDashboard> {
       IconButton(
         key: const Key('open-notifications'),
         tooltip: 'dashboardNotifications'.tr,
-        onPressed: () => _openDetail('dashboardNotifications'.tr,
-          Icons.notifications_none_rounded, 'dashboardNotificationsUnavailable'.tr),
-        icon: Icon(Icons.notifications_none_rounded, color: p.ink, size: 26),
+        onPressed: _openInbox,
+        icon: Badge(
+          isLabelVisible:(_inbox?.unread??0)>0,
+          label:Text((_inbox?.unread??0).toString()),
+          child:Icon(Icons.notifications_none_rounded,color:p.ink,size:26),
+        ),
       ),
     ]),
     const SizedBox(height: 20),
+    if(activeScan!=null)...[
+      _panel(p,child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        Text('inboxType_attendance_open'.tr,style:TextStyle(color:p.ink,fontWeight:FontWeight.w800)),
+        const SizedBox(height:6),
+        Text(activeScan.lessonTitle,style:TextStyle(color:p.muted)),
+        const SizedBox(height:10),
+        FilledButton.icon(
+          onPressed:(){
+            final item=_activeScan;
+            if(item==null){_refreshInbox();return;}
+            Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>AttendanceStudentPage(
+              uid:widget.accountUid,schoolId:widget.membership.schoolId,lessonId:item.lessonId,lessonTitle:item.lessonTitle)))
+              .then((_)=>_refreshInbox());
+          },
+          style:FilledButton.styleFrom(backgroundColor:p.button,foregroundColor:Colors.white),
+          icon:const Icon(Icons.qr_code_scanner_rounded),label:Text('dashboardScan'.tr)),
+      ])),
+      const SizedBox(height:12),
+    ],
     if (RestApiConfig.configured && widget.accountUid.isNotEmpty)
       AttendanceRecordsPanel(uid:widget.accountUid,schoolId:widget.membership.schoolId,role:widget.membership.role,summaryOnly:true)
     else _summaryCard(p),
@@ -265,6 +358,7 @@ class _SchoolDashboardState extends State<SchoolDashboard> {
     _actionTile(p, Icons.event_busy_outlined, (_lecturer ? 'attLeaveRequests' : 'dashboardLeave').tr, _openLeave),
     const SizedBox(height: 12),
   ];
+  }
 
   Widget _summaryCard(AuthPalette p) => Container(
     padding: const EdgeInsets.all(22),
@@ -319,6 +413,10 @@ class _SchoolDashboardState extends State<SchoolDashboard> {
       key: const Key('account-switch-school')),
     const SizedBox(height: 12),
     _actionTile(p, Icons.event_busy_outlined, (_lecturer ? 'attLeaveRequests' : 'dashboardLeave').tr, _openLeave),
+    if(_hasInbox)...[
+      const SizedBox(height:12),
+      _actionTile(p, Icons.notifications_outlined, 'dashboardNotifications'.tr, _openInbox),
+    ],
     const SizedBox(height: 12),
     _panel(p, child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
       _tileIcon(p, Icons.mail_outline_rounded),

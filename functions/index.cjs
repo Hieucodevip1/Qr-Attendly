@@ -1,5 +1,9 @@
 'use strict';
 const {onRequest} = require('firebase-functions/v2/https');
+const {onDocumentCreated} = require('firebase-functions/v2/firestore');
+const {onSchedule} = require('firebase-functions/v2/scheduler');
+const {getMessaging} = require('firebase-admin/messaging');
+const {deliverNotification,runReminders} = require('./src/notifications.cjs');
 const {initializeApp} = require('firebase-admin/app');
 const {getAuth} = require('firebase-admin/auth');
 const {getFirestore} = require('firebase-admin/firestore');
@@ -7,6 +11,7 @@ const {createApiHandler} = require('./src/api.cjs');
 const {createFirestoreRepository} = require('./src/firestore-repository.cjs');
 
 initializeApp();
+const local=process.env.FUNCTIONS_EMULATOR==='true'||!!process.env.FIRESTORE_EMULATOR_HOST||process.env.GCLOUD_PROJECT==='demo-qr-attendly';
 
 exports.qrApi = onRequest({
   region: 'asia-southeast1',
@@ -26,6 +31,24 @@ exports.qrApi = onRequest({
       }catch(_){ /* Fall back to the roster identifier, not private email. */ }
     }
     return names;
-  }),
+  }, {local}),
   onError: () => console.error('QR API request failed.'),
 }));
+
+// Emulator never sends real FCM. Durable inbox records remain testable locally.
+exports.qrNotificationPush = onDocumentCreated({
+  document:'schools/{schoolId}/notification_inboxes/{inboxId}/items/{notificationId}',
+  region:'asia-southeast1', maxInstances:3, retry:false,
+}, async event=>{
+  if(local||!event.data)return;
+  await deliverNotification(getFirestore(),message=>getMessaging().send(message),event.data.ref);
+});
+
+// UTC schedule; actual lesson startAt is an absolute instant regardless of school zone.
+exports.qrLessonReminders = onSchedule({
+  schedule:'every 2 minutes',timeZone:'UTC',region:'asia-southeast1',maxInstances:1,timeoutSeconds:120,
+},async()=>{
+  if(local)return;
+  const result=await runReminders(getFirestore());
+  if(result.truncated)console.warn('Lesson reminder batch limit reached.');
+});
