@@ -111,6 +111,11 @@ class AppTranslations extends Translations {
           // Auth
           'lectureSignIn': 'Lecture Sign In',
           'studentSignIn': 'Student Sign In',
+          'authSignInHint': 'Choose your school and use your QR Attendly account.',
+          'authShowPassword': 'Show password',
+          'authHidePassword': 'Hide password',
+          'authStudentDetail': 'Schedule, QR check-in and attendance',
+          'authLecturerDetail': 'Teaching schedule and classroom attendance',
           'authentication': 'Authentication',
           'lectureId': 'Lecture ID',
           'registrationNumber': 'Registration Number',
@@ -660,6 +665,11 @@ class AppTranslations extends Translations {
           // Auth
           'lectureSignIn': 'Đăng nhập giảng viên',
           'studentSignIn': 'Đăng nhập sinh viên',
+          'authSignInHint': 'Chọn trường và sử dụng tài khoản QR Attendly của bạn.',
+          'authShowPassword': 'Hiện mật khẩu',
+          'authHidePassword': 'Ẩn mật khẩu',
+          'authStudentDetail': 'Lịch học, quét QR và chuyên cần',
+          'authLecturerDetail': 'Lịch giảng dạy và quản lý điểm danh',
           'authentication': 'Xác thực',
           'lectureId': 'Mã giảng viên',
           'registrationNumber': 'Mã số sinh viên',

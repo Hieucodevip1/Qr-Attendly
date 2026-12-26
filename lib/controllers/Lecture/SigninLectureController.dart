@@ -57,6 +57,17 @@ class SigninLectureController extends GetxController {
 
   void onIdChanged(String value) => idInput.value = value.trim();
 
+  void selectSchoolById(String? id) {
+    if (id == null) return;
+    for (final school in schools) {
+      if (school.id == id) {
+        selectedSchoolName.value = school.name;
+        selectedSchoolId.value = school.id;
+        return;
+      }
+    }
+  }
+
   void selectSchoolByName(String? value) {
     if (value == null || value.isEmpty) return;
     for (final s in schools) {

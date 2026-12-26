@@ -1,174 +1,123 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:get/get.dart';
 import 'package:qr_attendly/controllers/Shared/NotificationController%20.dart';
-
 import 'package:qr_attendly/models/Notification.dart';
+import 'package:qr_attendly/services/NotificationRepository.dart';
+
+class MemoryNotifications implements NotificationRepository {
+  final items = [
+    for (var i = 0; i < 4; i++)
+      NotificationModel(
+        from: ['Admin', 'System', 'Lecturer', 'Admin'][i],
+        title: 'Message $i',
+        content: 'Content $i',
+        timestamp: DateTime.utc(2026, 12, 26, 12 - i),
+      ),
+  ];
+  Set<String> hashes = {};
+
+  @override
+  Set<String> loadDeletedHashes() => Set.of(hashes);
+  @override
+  Future<void> saveDeletedHashes(Set<String> next) async { hashes = Set.of(next); }
+  @override
+  Future<void> requestPermissions() async {}
+  @override
+  Stream<List<NotificationModel>> watch() => Stream.value(items);
+}
+
+class MemoryEffects implements NotificationEffects {
+  String? copied;
+  int deletedCount = 0;
+  int restoredCount = 0;
+  @override
+  void deleted(int count, VoidCallback undo) { deletedCount = count; }
+  @override
+  void restored() { restoredCount++; }
+  @override
+  Future<void> copy(String text) async { copied = text; }
+}
 
 void main() {
-  late NotificationController notificationController;
+  late NotificationController controller;
+  late MemoryNotifications repository;
+  late MemoryEffects effects;
 
-  setUp(() {
-    notificationController = NotificationController();
-    notificationController.onInit(); // simulate fetch
+  setUp(() async {
+    repository = MemoryNotifications();
+    effects = MemoryEffects();
+    controller = NotificationController(repository: repository, effects: effects);
+    controller.onInit();
+    await Future<void>.delayed(Duration.zero);
   });
 
-  tearDown(() {
-    Get.reset(); // Reset GetX between tests
+  tearDown(() => controller.onClose());
+
+  test('fixture feed has four notifications sorted by time', () {
+    expect(controller.notifications.length, 4);
+    expect(controller.notifications.first.from, 'Admin');
   });
 
-  group('NotificationController Tests', () {
-    test('Initial state has 4 notifications', () {
-      expect(notificationController.notifications.length, 4);
-    });
+  test('toggle selection adds/removes indexes', () {
+    controller.toggleSelection(0);
+    expect(controller.selectedIndexes, {0});
+    controller.toggleSelection(0);
+    expect(controller.selectedIndexes, isEmpty);
+  });
 
-    test('Toggle selection adds/removes indexes', () {
-      notificationController.toggleSelection(0);
-      expect(notificationController.selectedIndexes.contains(0), true);
+  test('clear selection removes all indexes', () {
+    controller.toggleSelection(0);
+    controller.toggleSelection(1);
+    controller.clearSelection();
+    expect(controller.selectedIndexes, isEmpty);
+  });
 
-      notificationController.toggleSelection(0);
-      expect(notificationController.selectedIndexes.contains(0), false);
-    });
+  test('delete adjacent items and undo preserve all items and their order', () {
+    controller.toggleSelection(0);
+    controller.toggleSelection(1);
+    controller.deleteSelectedNotifications();
+    expect(controller.notifications.map((n) => n.title), ['Message 2', 'Message 3']);
+    expect(repository.hashes.length, 2);
+    expect(effects.deletedCount, 2);
+    controller.undoDelete();
+    expect(controller.notifications.map((n) => n.title),
+        ['Message 0', 'Message 1', 'Message 2', 'Message 3']);
+    expect(repository.hashes, isEmpty);
+    expect(effects.restoredCount, 1);
+  });
 
-    test('Clear selection removes all selections', () {
-      notificationController.toggleSelection(0);
-      notificationController.toggleSelection(1);
-      notificationController.clearSelection();
-      expect(notificationController.selectedIndexes.isEmpty, true);
-    });
+  test('delete all and undo restores all', () {
+    for (var i = 0; i < 4; i++) { controller.toggleSelection(i); }
+    controller.deleteSelectedNotifications();
+    expect(controller.notifications, isEmpty);
+    controller.undoDelete();
+    expect(controller.notifications.length, 4);
+  });
 
-    testWidgets('Delete and undo restores notifications correctly', (
-      tester,
-    ) async {
-      // Setup minimal widget tree for snackbar context
-      await tester.pumpWidget(
-        GetMaterialApp(
-          home: Scaffold(
-            body: Builder(
-              builder: (context) {
-                return Column(
-                  children: [
-                    ElevatedButton(
-                      onPressed: () {
-                        notificationController.toggleSelection(0);
-                        notificationController.toggleSelection(1);
-                        notificationController.deleteSelectedNotifications();
-                      },
-                      child: const Text("Delete"),
-                    ),
-                    Obx(
-                      () => Text(
-                        "Count: ${notificationController.notifications.length}",
-                      ),
-                    ),
-                  ],
-                );
-              },
-            ),
-          ),
-        ),
-      );
+  test('copy selected clears selection without calling device clipboard', () async {
+    controller.toggleSelection(0);
+    controller.toggleSelection(1);
+    // Extra invalid index models a list that changed during selection.
+    controller.selectedIndexes.add(100);
+    await controller.copySelectedNotifications();
+    expect(effects.copied, isNotEmpty);
+    expect(controller.selectedIndexes, isEmpty);
+  });
 
-      // Initial count
-      expect(find.text("Count: 4"), findsOneWidget);
+  test('undo with no deletion leaves list unchanged', () {
+    final before = List<NotificationModel>.of(controller.notifications);
+    controller.undoDelete();
+    expect(controller.notifications, before);
+  });
 
-      // Select and delete first two notifications
-      await tester.tap(find.byType(ElevatedButton));
-      await tester.pump();
-
-      // Verify deletion
-      expect(notificationController.notifications.length, 2);
-      expect(find.text("Count: 2"), findsOneWidget);
-
-      // Simulate undo action
-      notificationController.undoDelete();
-      await tester.pump();
-
-      // Verify restoration
-      expect(notificationController.notifications.length, 4);
-      expect(find.text("Count: 4"), findsOneWidget);
-
-      // Verify original order
-      expect(notificationController.notifications[0].from, "Admin");
-      expect(notificationController.notifications[1].from, "System");
-    });
-
-    testWidgets('Delete all and undo restores correctly', (tester) async {
-      await tester.pumpWidget(
-        GetMaterialApp(
-          home: Scaffold(
-            body: Builder(
-              builder: (context) {
-                return ElevatedButton(
-                  onPressed: () {
-                    for (
-                      int i = 0;
-                      i < notificationController.notifications.length;
-                      i++
-                    ) {
-                      notificationController.toggleSelection(i);
-                    }
-                    notificationController.deleteSelectedNotifications();
-                  },
-                  child: const Text("Delete All"),
-                );
-              },
-            ),
-          ),
-        ),
-      );
-
-      // Delete all
-      await tester.tap(find.byType(ElevatedButton));
-      await tester.pump();
-
-      expect(notificationController.notifications.isEmpty, true);
-
-      // Undo
-      notificationController.undoDelete();
-      await tester.pump();
-
-      expect(notificationController.notifications.length, 4);
-    });
-
-    test('Copy selected notifications clears selection', () {
-      notificationController.toggleSelection(0);
-      notificationController.toggleSelection(1);
-
-      expect(notificationController.selectedIndexes.length, 2);
-
-      notificationController.copySelectedNotifications();
-
-      expect(notificationController.selectedIndexes.isEmpty, true);
-    });
-
-    test('Undo with empty deleted items does nothing', () {
-      final initialNotifications = List<NotificationModel>.from(
-        notificationController.notifications,
-      );
-
-      notificationController.undoDelete();
-
-      expect(notificationController.notifications, initialNotifications);
-    });
-
-    test('Delete with invalid indexes handles gracefully', () {
-      // Get initial count
-      final initialCount = notificationController.notifications.length;
-
-      // Add both valid and invalid indexes
-      notificationController.selectedIndexes.add(0); // Valid
-      notificationController.selectedIndexes.add(100); // Invalid
-
-      notificationController.deleteSelectedNotifications();
-
-      // Should only delete the valid one
-      expect(notificationController.notifications.length, initialCount - 1);
-      expect(notificationController.selectedIndexes.isEmpty, true);
-
-      // Verify undo still works with only valid deletions
-      notificationController.undoDelete();
-      expect(notificationController.notifications.length, initialCount);
-    });
+  test('invalid deletion indices are ignored', () {
+    controller.selectedIndexes.addAll([0, 100]);
+    controller.deleteSelectedNotifications();
+    expect(controller.notifications.length, 3);
+    expect(controller.selectedIndexes, isEmpty);
+    controller.undoDelete();
+    expect(controller.notifications.length, 4);
   });
 }

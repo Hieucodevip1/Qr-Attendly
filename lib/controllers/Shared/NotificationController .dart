@@ -1,269 +1,175 @@
 import 'dart:async';
 
-import 'package:get/get.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_auth/firebase_auth.dart';
-import 'package:get_storage/get_storage.dart';
-
+import 'package:get/get.dart';
 import 'package:qr_attendly/models/Notification.dart';
-import 'package:qr_attendly/services/NotificationServices.dart';
+import 'package:qr_attendly/services/NotificationRepository.dart';
 
-class NotificationController extends GetxController {
-  final notifications = <NotificationModel>[].obs;
-  final selectedIndexes = <int>{}.obs;
-  final deletedItems = <NotificationModel>[].obs;
-  final deletedIndexes = <int>[].obs;
+/// Side effects are separate from selection/deletion logic so unit tests
+/// need neither a snackbar overlay nor the device clipboard.
+abstract class NotificationEffects {
+  void deleted(int count, VoidCallback undo);
+  void restored();
+  Future<void> copy(String text);
+}
 
-  final FirebaseFirestore _firestore = FirebaseFirestore.instance;
-  final FirebaseAuth _auth = FirebaseAuth.instance;
-  final box = GetStorage();
-
-  StreamSubscription? _adminSub;
-  StreamSubscription? _lectureSub;
-
-  Set<String> deletedHashes = {};
-  var isLoading = false.obs;
-
+class GetNotificationEffects implements NotificationEffects {
   @override
-  void onInit() {
-    super.onInit();
-    NotificationService.requestPermissions();
-    _loadDeletedHashes();
-    _initListeners();
-  }
-
-  void _loadDeletedHashes() {
-    final stored = box.read<List>('deletedNotificationHashes');
-    if (stored != null) {
-      deletedHashes = stored.cast<String>().toSet();
-    }
-  }
-
-  void _saveDeletedHashes() {
-    box.write('deletedNotificationHashes', deletedHashes.toList());
-  }
-
-  void _initListeners() async {
-    isLoading.value = true;
-
-    final currentUser = _auth.currentUser;
-    if (currentUser == null) {
-      isLoading.value = false;
-      return;
-    }
-
-    final String role = box.read('role') ?? '';
-    final String userId = currentUser.uid;
-
-    List<NotificationModel> allNotifications = [];
-
-    _adminSub?.cancel();
-    _lectureSub?.cancel();
-
-    _adminSub = _firestore.collection('sentMessages').snapshots().listen((
-      snapshot,
-    ) {
-      allNotifications.removeWhere((n) => n.from == "Admin");
-
-      for (var doc in snapshot.docs) {
-        final data = doc.data();
-        final audience = data['audience'] ?? 'all';
-
-        if (audience == 'all' ||
-            (role == 'student' && audience == 'students') ||
-            (role == 'lecture' && audience == 'lecturers')) {
-          allNotifications.add(
-            NotificationModel(
-              from: "Admin",
-              title: data['title'] ?? '',
-              content: data['body'] ?? '',
-
-              timestamp: (data['timestamp'] as Timestamp).toDate(),
-            ),
-          );
-        }
-      }
-
-      _updateAndSort(allNotifications);
-    });
-
-    if (role == 'student') {
-      try {
-        final studentDoc =
-            await _firestore.collection('students').doc(userId).get();
-        final studentData = studentDoc.data();
-
-        if (studentData != null) {
-          final course = studentData['course'] ?? '';
-          final year = studentData['year'] ?? '';
-          final combinedCourse = "$course $year";
-
-          _lectureSub = _firestore
-              .collection('lectureMessages')
-              .where('course', isEqualTo: combinedCourse)
-              .snapshots()
-              .listen((snapshot) {
-                allNotifications.removeWhere((n) => n.from == "Lecturer");
-
-                for (var doc in snapshot.docs) {
-                  final data = doc.data();
-                  allNotifications.add(
-                    NotificationModel(
-                      from: "Lecturer",
-                      title: data['title'] ?? '',
-                      content: data['content'] ?? '',
-
-                      timestamp: (data['timestamp'] as Timestamp).toDate(),
-                    ),
-                  );
-                }
-
-                _updateAndSort(allNotifications);
-              });
-        }
-      } catch (e) {
-        print("Error loading student course: $e");
-      }
-    }
-
-    isLoading.value = false;
-  }
-
-  void _updateAndSort(List<NotificationModel> items) {
-    final filtered =
-        items.where((n) {
-          final hash = _generateHash(n);
-          final isInDeletedItems = deletedItems.any(
-            (d) =>
-                d.title == n.title &&
-                d.content == n.content &&
-                d.timestamp == n.timestamp,
-          );
-          return !deletedHashes.contains(hash) && !isInDeletedItems;
-        }).toList();
-
-    filtered.sort((a, b) => b.timestamp.compareTo(a.timestamp));
-    notifications.assignAll(filtered);
-  }
-
-  String _generateHash(NotificationModel n) {
-    return '${n.from}_${n.title}_${n.content}_${n.timestamp.toIso8601String()}';
-  }
-
-  void toggleSelection(int index) {
-    if (selectedIndexes.contains(index)) {
-      selectedIndexes.remove(index);
-    } else {
-      selectedIndexes.add(index);
-    }
-  }
-
-  void clearSelection() => selectedIndexes.clear();
-
-  void deleteSelectedNotifications() {
-    if (selectedIndexes.isEmpty) return;
-
-    final validIndexes =
-        selectedIndexes
-            .where((i) => i >= 0 && i < notifications.length)
-            .toList();
-    if (validIndexes.isEmpty) {
-      selectedIndexes.clear();
-      return;
-    }
-
-    deletedItems.value = validIndexes.map((i) => notifications[i]).toList();
-    deletedIndexes.value = validIndexes.toList()..sort();
-
-    for (var item in deletedItems) {
-      deletedHashes.add(_generateHash(item));
-    }
-    _saveDeletedHashes();
-
-    notifications.removeWhere(
-      (notification) =>
-          validIndexes.contains(notifications.indexOf(notification)),
-    );
-
-    selectedIndexes.clear();
-
+  void deleted(int count, VoidCallback undo) {
     Get.snackbar(
       'msgDeleted'.tr,
-      'msgNotificationsDeleted'.trArgs(['${deletedItems.length}']),
+      'msgNotificationsDeleted'.trArgs(['$count']),
       snackPosition: SnackPosition.BOTTOM,
       backgroundColor: Colors.orange,
       mainButton: TextButton(
-        onPressed: () {
-          Get.closeCurrentSnackbar();
-          undoDelete();
-        },
+        onPressed: () { Get.closeCurrentSnackbar(); undo(); },
         child: Text('msgUndo'.tr, style: const TextStyle(color: Colors.white)),
       ),
       duration: const Duration(seconds: 5),
     );
   }
 
-  void undoDelete() {
-    if (deletedItems.isEmpty || deletedIndexes.isEmpty) return;
-
-    for (var item in deletedItems) {
-      deletedHashes.remove(_generateHash(item));
-    }
-    _saveDeletedHashes();
-
-    notifications.addAll(deletedItems);
-    notifications.sort((a, b) => b.timestamp.compareTo(a.timestamp));
-
-    Get.snackbar(
-      'msgUndo'.tr,
-      'msgNotificationsRestored'.tr,
-      snackPosition: SnackPosition.BOTTOM,
-      backgroundColor: Colors.green,
-      duration: const Duration(seconds: 2),
-    );
-
-    deletedItems.clear();
-    deletedIndexes.clear();
+  @override
+  void restored() {
+    Get.snackbar('msgUndo'.tr, 'msgNotificationsRestored'.tr,
+      snackPosition: SnackPosition.BOTTOM, backgroundColor: Colors.green,
+      duration: const Duration(seconds: 2));
   }
 
-  void copySelectedNotifications() {
-    if (selectedIndexes.isEmpty) return;
+  @override
+  Future<void> copy(String text) async {
+    await Clipboard.setData(ClipboardData(text: text));
+    Get.snackbar('msgCopied'.tr, 'msgNotificationsCopied'.tr,
+      snackPosition: SnackPosition.BOTTOM, backgroundColor: Colors.blue);
+  }
+}
 
-    final text = selectedIndexes
-        .map((i) {
-          final n = notifications[i];
-          final fromLabel =
-              n.from == 'Admin'
-                  ? 'fromAdmin'.tr
-                  : n.from == 'Lecturer'
-                  ? 'fromLecturer'.tr
-                  : n.from;
-          return '${'msgNotificationCopyFormat'.trArgs([fromLabel, n.title, n.content, '${n.timestamp}'])}\n';
-        })
-        .join("\n-----------------\n");
+class NotificationController extends GetxController {
+  NotificationController({
+    NotificationRepository? repository,
+    NotificationEffects? effects,
+  }) : _repository = repository ?? FirebaseNotificationRepository(),
+       _effects = effects ?? GetNotificationEffects();
 
-    Clipboard.setData(ClipboardData(text: text)).then((_) {
-      Get.snackbar(
-        'msgCopied'.tr,
-        'msgNotificationsCopied'.tr,
-        snackPosition: SnackPosition.BOTTOM,
-        backgroundColor: Colors.blue,
-      );
-    });
+  final NotificationRepository _repository;
+  final NotificationEffects _effects;
+  final notifications = <NotificationModel>[].obs;
+  final selectedIndexes = <int>{}.obs;
+  final deletedItems = <NotificationModel>[].obs;
+  final deletedIndexes = <int>[].obs;
 
+  StreamSubscription<List<NotificationModel>>? _subscription;
+  Set<String> deletedHashes = {};
+  final isLoading = false.obs;
+
+  @override
+  void onInit() {
+    super.onInit();
+    isLoading.value = true;
+    try {
+      deletedHashes = _repository.loadDeletedHashes();
+      _subscription = _repository.watch().listen((items) {
+        _updateAndSort(items);
+        isLoading.value = false;
+      }, onError: (Object error) {
+        debugPrint('Notification feed unavailable: $error');
+        isLoading.value = false;
+      });
+      unawaited(_repository.requestPermissions().catchError((Object error) {
+        debugPrint('Notification permissions unavailable: $error');
+      }));
+    } catch (error) {
+      debugPrint('Notification setup unavailable: $error');
+      isLoading.value = false;
+    }
+  }
+
+  void _saveDeletedHashes() {
+    unawaited(_repository.saveDeletedHashes(Set<String>.of(deletedHashes))
+        .catchError((Object error) {
+      debugPrint('Could not save notification preferences: $error');
+    }));
+  }
+
+  String _generateHash(NotificationModel n) =>
+      '${n.from}_${n.title}_${n.content}_${n.timestamp.toIso8601String()}';
+
+  void _updateAndSort(List<NotificationModel> items) {
+    final selected = _validIndexes.map((i) => _generateHash(notifications[i])).toSet();
+    final filtered = items.where((n) => !deletedHashes.contains(_generateHash(n))).toList()
+      ..sort((a, b) => b.timestamp.compareTo(a.timestamp));
+    notifications.assignAll(filtered);
+    selectedIndexes.clear();
+    selectedIndexes.addAll([
+      for (var i = 0; i < filtered.length; i++)
+        if (selected.contains(_generateHash(filtered[i]))) i,
+    ]);
+  }
+
+  List<int> get _validIndexes => selectedIndexes
+      .where((i) => i >= 0 && i < notifications.length).toList()..sort();
+
+  void toggleSelection(int index) {
+    if (index < 0 || index >= notifications.length) return;
+    if (!selectedIndexes.remove(index)) selectedIndexes.add(index);
+  }
+
+  void clearSelection() => selectedIndexes.clear();
+
+  void deleteSelectedNotifications() {
+    final indexes = _validIndexes;
     clearSelection();
+    if (indexes.isEmpty) return;
+    deletedItems.assignAll(indexes.map((i) => notifications[i]));
+    deletedIndexes.assignAll(indexes);
+    deletedHashes.addAll(deletedItems.map(_generateHash));
+    _saveDeletedHashes();
+    // Remove from highest to lowest index so adjacent selections stay correct.
+    for (final index in indexes.reversed) {
+      notifications.removeAt(index);
+    }
+    _effects.deleted(deletedItems.length, undoDelete);
+  }
+
+  void undoDelete() {
+    if (deletedItems.isEmpty) return;
+    deletedHashes.removeAll(deletedItems.map(_generateHash));
+    _saveDeletedHashes();
+    final existing = notifications.map(_generateHash).toSet();
+    notifications.addAll(deletedItems.where((n) => !existing.contains(_generateHash(n))));
+    sortByTime();
+    deletedItems.clear();
+    deletedIndexes.clear();
+    _effects.restored();
+  }
+
+  Future<void> copySelectedNotifications() async {
+    final indexes = _validIndexes;
+    if (indexes.isEmpty) {
+      clearSelection();
+      return;
+    }
+    final text = indexes.map((i) {
+      final n = notifications[i];
+      final fromLabel = n.from == 'Admin' ? 'fromAdmin'.tr
+          : n.from == 'Lecturer' ? 'fromLecturer'.tr : n.from;
+      return 'msgNotificationCopyFormat'.trArgs([
+        fromLabel, n.title, n.content, '${n.timestamp}'
+      ]);
+    }).join('\n-----------------\n');
+    clearSelection();
+    await _effects.copy(text);
   }
 
   void sortByTime() {
+    clearSelection();
     notifications.sort((a, b) => b.timestamp.compareTo(a.timestamp));
   }
 
   @override
   void onClose() {
-    _adminSub?.cancel();
-    _lectureSub?.cancel();
+    _subscription?.cancel();
     super.onClose();
   }
 }

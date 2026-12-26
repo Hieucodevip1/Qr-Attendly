@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:qr_attendly/controllers/Shared/RoleController.dart';
 import 'package:qr_attendly/controllers/Shared/UserSessionController.dart';
+import 'package:qr_attendly/views/shared/AuthShell.dart';
 
 class Role extends StatelessWidget {
   final RoleController controller = Get.find();
@@ -11,227 +12,112 @@ class Role extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      body: SafeArea(
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            return SingleChildScrollView(
-              child: ConstrainedBox(
-                constraints: BoxConstraints(minHeight: constraints.maxHeight),
-                child: IntrinsicHeight(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 24.0),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            const SizedBox(height: 40),
-
-                            // App Logo
-                            const CircleAvatar(
-                              radius: 60,
-                              backgroundColor: Colors.white,
-                              backgroundImage: AssetImage(
-                                'assets/icons/logos/appLogo.png',
-                              ),
-                            ),
-
-                            const SizedBox(height: 24),
-
-                            // Auth Action Text (Sign Up/Sign In)
-                            Obx(
-                              () => Text(
-                                controller.authAction.value == 'Sign In'
-                                    ? 'signIn'.tr
-                                    : 'signUp'.tr,
-                                style: const TextStyle(
-                                  color: Colors.blue,
-                                  fontSize: 28,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                            ),
-
-                            // Improved Switch Action Button
-                            const SizedBox(height: 8),
-                            Obx(
-                              () => Container(
-                                decoration: BoxDecoration(
-                                  color: Colors.blue.withOpacity(0.1),
-                                  borderRadius: BorderRadius.circular(20),
-                                  border: Border.all(
-                                    color: Colors.blue.withOpacity(0.3),
-                                    width: 1,
-                                  ),
-                                ),
-                                child: Material(
-                                  color: Colors.transparent,
-                                  child: InkWell(
-                                    borderRadius: BorderRadius.circular(20),
-                                    onTap: () {
-                                      String newAction =
-                                          controller.authAction.value ==
-                                                  "Sign Up"
-                                              ? "Sign In"
-                                              : "Sign Up";
-                                      controller.setAction(newAction);
-                                    },
-                                    child: Padding(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 16,
-                                        vertical: 8,
-                                      ),
-                                      child: Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          Icon(
-                                            Icons.swap_horiz_rounded,
-                                            color: Colors.blue[700],
-                                            size: 20,
-                                          ),
-                                          const SizedBox(width: 8),
-                                          Text(
-                                            '${'switchTo'.tr} ${controller.authAction.value == "Sign Up" ? 'signIn'.tr : 'signUp'.tr}',
-                                            style: TextStyle(
-                                              color: Colors.blue[700],
-                                              fontSize: 14,
-                                              fontWeight: FontWeight.w500,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-
-                            const SizedBox(height: 40),
-
-                            // Title
-                            Text(
-                              'selectYourRole'.tr,
-                              style: TextStyle(
-                                fontSize: 24,
-                                fontWeight: FontWeight.w600,
-                                color: Colors.blueAccent,
-                              ),
-                            ),
-
-                            const SizedBox(height: 16),
-
-                            // Subtitle
-                            Text(
-                              'chooseRole'.tr,
-                              style: TextStyle(
-                                fontSize: 16,
-                                color: Colors.grey,
-                              ),
-                              textAlign: TextAlign.center,
-                            ),
-
-                            const SizedBox(height: 40),
-
-                            // Role Selection Buttons
-                            Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 20,
-                              ),
-                              child: Row(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceEvenly,
-                                children: [
-                                  _roleOption(
-                                    icon: Icons.school_outlined,
-                                    label: 'student'.tr,
-                                    color: Colors.teal,
-                                    onTap: () {
-                                      sessionController.setRole(
-                                        UserRole.student,
-                                      ); // 👈 Set role
-                                      controller.navigateToRole("student");
-                                    },
-                                  ),
-
-                                  _roleOption(
-                                    icon: Icons.cast_for_education_outlined,
-                                    label: 'lecturer'.tr,
-                                    color: Colors.indigoAccent,
-                                    onTap: () {
-                                      sessionController.setRole(
-                                        UserRole.lecturer,
-                                      ); // 👈 Set role
-                                      controller.navigateToRole("lecture");
-                                    },
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-
-                        // Footer pushed to the bottom
-                        Padding(
-                          padding: const EdgeInsets.only(top: 40, bottom: 40),
-                          child: Text(
-                            'Powered by Nshon.dev',
-                            style: TextStyle(
-                              color: Colors.grey[600],
-                              fontSize: 14,
-                              fontStyle: FontStyle.italic,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
+    final p = AuthPalette.of(context);
+    return Obx(() {
+      final signIn = controller.authAction.value == 'Sign In';
+      return AuthShell(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text('selectYourRole'.tr,
+              style: TextStyle(color: p.ink, fontSize: 27,
+                fontWeight: FontWeight.w800, letterSpacing: -.5)),
+            const SizedBox(height: 8),
+            Text('chooseRole'.tr,
+              style: TextStyle(color: p.muted, height: 1.45)),
+            const SizedBox(height: 24),
+            Container(
+              padding: const EdgeInsets.all(4),
+              decoration: BoxDecoration(
+                color: p.field, borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: p.border),
               ),
-            );
-          },
+              child: Row(children: [
+                Expanded(child: _modeButton(
+                  p, 'signIn'.tr, signIn, () => controller.setAction('Sign In'))),
+                Expanded(child: _modeButton(
+                  p, 'signUp'.tr, !signIn, () => controller.setAction('Sign Up'))),
+              ]),
+            ),
+            const SizedBox(height: 24),
+            _roleOption(
+              p: p, icon: Icons.school_rounded, label: 'student'.tr,
+              detail: 'authStudentDetail'.tr,
+              onTap: () {
+                sessionController.setRole(UserRole.student);
+                controller.navigateToRole('student');
+              },
+            ),
+            const SizedBox(height: 12),
+            _roleOption(
+              p: p, icon: Icons.co_present_rounded, label: 'lecturer'.tr,
+              detail: 'authLecturerDetail'.tr,
+              onTap: () {
+                sessionController.setRole(UserRole.lecturer);
+                controller.navigateToRole('lecture');
+              },
+            ),
+            const SizedBox(height: 24),
+            Center(child: Text('Powered by Nshon.dev',
+              style: TextStyle(color: p.muted, fontSize: 12))),
+          ],
         ),
+      );
+    });
+  }
+
+  Widget _modeButton(AuthPalette p, String label, bool selected, VoidCallback onTap) {
+    return TextButton(
+      onPressed: onTap,
+      style: TextButton.styleFrom(
+        backgroundColor: selected ? p.button : Colors.transparent,
+        foregroundColor: selected ? Colors.white : p.muted,
+        minimumSize: const Size(0, 44),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
       ),
+      child: Text(label, textAlign: TextAlign.center,
+        style: const TextStyle(fontWeight: FontWeight.w700)),
     );
   }
 
   Widget _roleOption({
-    required IconData icon,
-    required String label,
-    required Color color,
-    required VoidCallback onTap,
+    required AuthPalette p, required IconData icon,
+    required String label, required String detail, required VoidCallback onTap,
   }) {
-    return Column(
-      children: [
-        GestureDetector(
-          onTap: onTap,
-          child: Container(
-            width: 100,
-            height: 100,
-            decoration: BoxDecoration(
-              color: color.withOpacity(0.1),
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: color.withOpacity(0.3), width: 1),
+    return Material(
+      color: p.field, shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: p.border),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Row(children: [
+            Container(
+              width: 46, height: 46,
+              decoration: BoxDecoration(
+                color: p.accentSoft, borderRadius: BorderRadius.circular(12),
+              ),
+              child: Icon(icon, color: p.accent, size: 24),
             ),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
+            const SizedBox(width: 12),
+            Expanded(child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Icon(icon, color: color, size: 40),
-                const SizedBox(height: 8),
-                Text(
-                  label,
-                  style: TextStyle(
-                    fontSize: 16,
-                    color: color,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
+                Text(label, style: TextStyle(color: p.ink,
+                  fontWeight: FontWeight.w800, fontSize: 16)),
+                const SizedBox(height: 4),
+                Text(detail, style: TextStyle(color: p.muted, fontSize: 12, height: 1.35)),
               ],
-            ),
-          ),
+            )),
+            const SizedBox(width: 6),
+            Icon(Icons.chevron_right_rounded, color: p.accent),
+          ]),
         ),
-      ],
+      ),
     );
   }
 }
