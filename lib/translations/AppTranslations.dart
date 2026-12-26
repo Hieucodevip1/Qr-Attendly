@@ -6,6 +6,12 @@ class AppTranslations extends Translations {
   @override
   Map<String, Map<String, String>> get keys => {
         'en_US': {
+          'reviewListUnavailable': 'Could not reload the request list. Check the connection, permissions and schoolId index, then refresh.',
+          'reviewDecisionApproved': 'Request approved successfully.',
+          'reviewDecisionRejected': 'Request rejected successfully.',
+          'reviewDecisionAlreadyProcessed': 'This request has already been processed. The list has been refreshed.',
+          'reviewDecisionNotSaved': 'The server still reports pending. Refresh the status and check permissions before retrying.',
+          'reviewDecisionUnknown': 'The server result could not be confirmed. Refresh the status before trying again.',
           'schoolRegister': 'Register a school',
           'schoolRegistrationHint': 'For authorized school representatives. The school will appear only after platform verification and approval.',
           'schoolRegistrationName': 'Official school name',
@@ -684,6 +690,12 @@ class AppTranslations extends Translations {
               'This ID does not belong to %s. Select the correct school.',
         },
         'vi_VN': {
+          'reviewListUnavailable': 'Không tải được danh sách yêu cầu. Kiểm tra kết nối, quyền và chỉ mục schoolId, sau đó tải lại.',
+          'reviewDecisionApproved': 'Yêu cầu đã được duyệt thành công.',
+          'reviewDecisionRejected': 'Yêu cầu đã được từ chối thành công.',
+          'reviewDecisionAlreadyProcessed': 'Yêu cầu đã được xử lý trước đó. Danh sách đang được tải lại.',
+          'reviewDecisionNotSaved': 'Máy chủ vẫn báo chờ duyệt. Tải lại trạng thái và kiểm tra quyền trước khi thử lại.',
+          'reviewDecisionUnknown': 'Chưa xác minh được kết quả trên máy chủ. Hãy tải lại trạng thái trước khi thử lại.',
           'schoolRegister': 'Đăng ký trường học',
           'schoolRegistrationHint': 'Dành cho đại diện được nhà trường ủy quyền. Trường chỉ xuất hiện sau khi quản trị hệ thống xác minh và duyệt.',
           'schoolRegistrationName': 'Tên chính thức của trường',

@@ -1,8 +1,11 @@
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:qr_attendly/config/school_countries.dart';
 import 'package:qr_attendly/models/SchoolRegistration.dart';
 import 'package:qr_attendly/services/SchoolRegistrationService.dart';
+import 'package:qr_attendly/services/ReviewDecisionResult.dart';
 import 'package:qr_attendly/views/shared/AuthSchoolPicker.dart';
 import 'package:qr_attendly/views/shared/AuthShell.dart';
 import 'package:qr_attendly/views/shared/AuthSignupForm.dart';
@@ -171,24 +174,32 @@ class _SchoolRegistrationReviewState extends State<SchoolRegistrationReview> {
 
   Future<void> _decide(SchoolRegistrationDoc doc, bool approve) async {
     if (_busy || doc.reference.parent.parent!.id == widget.reviewer) return;
-    final action = (approve ? 'reviewApprove' : 'reviewReject').tr;
-    final yes = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
-      title: Text(action),
-      content: SingleChildScrollView(child: Text(
-        approve ? '${'schoolRegistrationReviewHint'.tr}\n\n${_detail(doc)}' : _detail(doc))),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text('cancel'.tr)),
-        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(action)),
-      ],
-    ));
-    if (!mounted || yes != true || _busy) return;
     setState(() => _busy = true);
     try {
-      await SchoolRegistrationService.decide(widget.reviewer, doc, approve);
-      if (mounted) setState(() => _rows = SchoolRegistrationService.listPending(widget.reviewer));
-    } catch (_) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('schoolRegistrationFailed'.tr)));
+      final action = (approve ? 'reviewApprove' : 'reviewReject').tr;
+      final yes = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+        title: Text(action),
+        content: SingleChildScrollView(child: Text(
+          approve ? '${'schoolRegistrationReviewHint'.tr}\n\n${_detail(doc)}' : _detail(doc))),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text('cancel'.tr)),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(action)),
+        ],
+      ));
+      if (!mounted || yes != true) return;
+      final result = await resolveReviewDecision(
+        approve: approve,
+        commit: () => SchoolRegistrationService.decide(widget.reviewer, doc, approve),
+        readServerStatus: () async {
+          if (FirebaseAuth.instance.currentUser?.uid != widget.reviewer) throw StateError('Account changed.');
+          final fresh = await doc.reference.get(const GetOptions(source: Source.server));
+          if (FirebaseAuth.instance.currentUser?.uid != widget.reviewer) throw StateError('Account changed.');
+          return fresh.data()?['status'] as String?;
+        },
+      );
+      if (!mounted || FirebaseAuth.instance.currentUser?.uid != widget.reviewer) return;
+      setState(() => _rows = SchoolRegistrationService.listPending(widget.reviewer));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(result.messageKey.tr)));
     } finally {
       if (mounted) setState(() => _busy = false);
     }

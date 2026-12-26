@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:qr_attendly/services/ReviewDecisionResult.dart';
 import 'package:qr_attendly/views/shared/AuthShell.dart';
 import 'package:qr_attendly/views/shared/SchoolRegistrationPage.dart';
 
@@ -133,35 +134,47 @@ class _ReviewSchoolsState extends State<_ReviewSchools> {
     final reviewer = FirebaseAuth.instance.currentUser?.uid;
     final owner = doc.reference.parent.parent!;
     if (reviewer == null || reviewer == owner.id) return;
-    final action = (approve ? 'reviewApprove' : 'reviewReject').tr;
-    final yes = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
-      title: Text(action),
-      content: SelectableText(description(doc)),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text('cancel'.tr)),
-        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(action)),
-      ],
-    ));
-    if (!mounted || yes != true || busy) return;
+    // Lock before the dialog, not after, to prevent duplicate confirmations.
     setState(() => busy = true);
     try {
-      final batch = FirebaseFirestore.instance.batch();
-      batch.update(doc.reference, {
-        'status': approve ? 'approved' : 'rejected',
-        'reviewedBy': reviewer, 'reviewedAt': FieldValue.serverTimestamp(),
-      });
-      if (approve) {
-        batch.set(owner.collection('memberships').doc(doc.id), {
-          'schoolId': doc.data()['schoolId'], 'role': doc.data()['requestedRole'],
-          'status': 'active', 'approvedBy': reviewer,
-          'approvedAt': FieldValue.serverTimestamp(),
-        });
-      }
-      await batch.commit();
-      if (mounted) setState(() => rows = loadRows());
-    } catch (_) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('workspaceActionFailed'.tr)));
+      final action = (approve ? 'reviewApprove' : 'reviewReject').tr;
+      final yes = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+        title: Text(action),
+        content: SelectableText(description(doc)),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text('cancel'.tr)),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(action)),
+        ],
+      ));
+      if (!mounted || yes != true) return;
+      final result = await resolveReviewDecision(
+        approve: approve,
+        commit: () async {
+          if (FirebaseAuth.instance.currentUser?.uid != reviewer) throw StateError('Account changed.');
+          final batch = FirebaseFirestore.instance.batch();
+          batch.update(doc.reference, {
+            'status': approve ? 'approved' : 'rejected',
+            'reviewedBy': reviewer, 'reviewedAt': FieldValue.serverTimestamp(),
+          });
+          if (approve) {
+            batch.set(owner.collection('memberships').doc(doc.id), {
+              'schoolId': doc.data()['schoolId'], 'role': doc.data()['requestedRole'],
+              'status': 'active', 'approvedBy': reviewer,
+              'approvedAt': FieldValue.serverTimestamp(),
+            });
+          }
+          await batch.commit();
+        },
+        readServerStatus: () async {
+          if (FirebaseAuth.instance.currentUser?.uid != reviewer) throw StateError('Account changed.');
+          final fresh = await doc.reference.get(const GetOptions(source: Source.server));
+          if (FirebaseAuth.instance.currentUser?.uid != reviewer) throw StateError('Account changed.');
+          return fresh.data()?['status'] as String?;
+        },
+      );
+      if (!mounted || FirebaseAuth.instance.currentUser?.uid != reviewer) return;
+      setState(() => rows = loadRows());
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(result.messageKey.tr)));
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -170,7 +183,7 @@ class _ReviewSchoolsState extends State<_ReviewSchools> {
   @override
   Widget build(BuildContext context) {
     final p = AuthPalette.of(context);
-    return AuthShell(child: Column(
+    return PopScope(canPop: !busy, child: AuthShell(child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text('reviewSchools'.tr, style: TextStyle(color: p.ink,
@@ -188,7 +201,7 @@ class _ReviewSchoolsState extends State<_ReviewSchools> {
             if (snapshot.connectionState != ConnectionState.done || busy) {
               return const LinearProgressIndicator();
             }
-            if (snapshot.hasError) return Text('reviewLoadError'.tr);
+            if (snapshot.hasError) return Text('reviewListUnavailable'.tr, style: TextStyle(color: p.muted));
             final docs = snapshot.data ?? <RequestDoc>[];
             if (docs.isEmpty) return Text('reviewNone'.tr);
             return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -213,6 +226,6 @@ class _ReviewSchoolsState extends State<_ReviewSchools> {
           style: TextButton.styleFrom(foregroundColor: p.accent),
           icon: const Icon(Icons.refresh), label: Text('workspaceRefresh'.tr)),
       ],
-    ));
+    )));
   }
 }
