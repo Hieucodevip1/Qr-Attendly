@@ -73,3 +73,7 @@ Auth state. Password for both demo accounts: `DemoOnly123!`.
 ## Navigation
 
 Lecturer lesson cards expose Open attendance / Show QR / Supplemental attendance based on server-provided bounds. The lecturer attendance tab lists today's teaching sessions; leave requests and attendance history are explicitly pending future modules. Student scanning starts immediately; GPS is requested during check-in. If the code expires during permission or GPS acquisition, retry with the latest QR. The local demo retains its explicit synthetic-location and paste controls.
+
+Lecturer lesson details place the same attendance action in the blue heading (right side on wide screens, below the title on narrow screens). Its label follows the opening window and refreshes after returning from the session screen. The student detail scan action remains available as before.
+
+Future notification module: a school policy and a lecturer preference can enable or disable the reminder at scheduled class start. A reminder never automatically opens attendance or obtains location. The notification scheduler and preference UI are not yet implemented.
