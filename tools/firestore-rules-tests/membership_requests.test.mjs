@@ -1,7 +1,7 @@
 import { before, after, test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
-import { doc, getDoc, setDoc, updateDoc, deleteDoc, serverTimestamp } from 'firebase/firestore';
+import { writeBatch, collectionGroup, getDocs, where, query, doc, getDoc, setDoc, updateDoc, deleteDoc, serverTimestamp } from 'firebase/firestore';
 
 // Prevent tests from ever targeting a real project.
 if (!/^(127\.0\.0\.1|localhost):\d+$/.test(process.env.FIRESTORE_EMULATOR_HOST ?? '')) {
@@ -71,4 +71,40 @@ test('unlinked identities cannot access legacy protected attendance or write mod
   await assertFails(setDoc(doc(db, 'courses/demo/modules/new'), {schoolId: 'a'}));
   const legacy = account('legacy');
   await assertSucceeds(getDoc(doc(legacy, 'session_attendance/demo')));
+});
+
+test('school review is scoped, atomic and cannot be replayed or self-approved', async () => {
+  await env.withSecurityRulesDisabled(async ctx => {
+    const db = ctx.firestore();
+    await setDoc(doc(db,'admins/reviewer'),{role:'admin', schoolId:'b'});
+    await setDoc(doc(db,'admins/root'),{role:'platform_admin'});
+  });
+  const admin = account('reviewer');
+  const root = account('root');
+  const requester = account('demoUser');
+  const create = (db, uid, school) => setDoc(doc(db,path(uid,'student',school)),payload(school,'student'));
+  await create(requester,'demoUser','b');
+  await create(requester,'demoUser','a');
+  await create(admin,'reviewer','b');
+  const list = (db,school) => getDocs(query(collectionGroup(db,'membership_requests'),where('schoolId','==',school)));
+  await assertSucceeds(list(admin,'b'));
+  await assertFails(list(admin,'a'));
+  await assertFails(list(requester,'b'));
+  await assertSucceeds(getDocs(collectionGroup(root,'membership_requests')));
+  function decide(db, who, uid, school, role='student', status='approved') {
+    const batch = writeBatch(db);
+    batch.update(doc(db,path(uid,'student',school)),{status, reviewedAt:serverTimestamp(), reviewedBy:who});
+    if (role) batch.set(doc(db,'users/'+uid+'/memberships/student__'+school),
+      {role,schoolId:school,status:'active',approvedBy:who,approvedAt:serverTimestamp()});
+    return batch.commit();
+  }
+  await assertFails(decide(admin,'reviewer','reviewer','b'));
+  await assertFails(decide(admin,'reviewer','demoUser','a'));
+  await assertFails(decide(admin,'reviewer','demoUser','b','lecturer'));
+  await assertFails(decide(admin,'reviewer','demoUser','b',null));
+  await assertFails(decide(requester,'demoUser','demoUser','b'));
+  await assertSucceeds(decide(admin,'reviewer','demoUser','b'));
+  await assertFails(decide(admin,'reviewer','demoUser','b',null,'rejected'));
+  await assertSucceeds(decide(root,'root','demoUser','a',null,'rejected'));
+  await assertFails(decide(root,'root','demoUser','a'));
 });

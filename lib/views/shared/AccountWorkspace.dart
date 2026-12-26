@@ -1,3 +1,4 @@
+import 'package:qr_attendly/views/shared/ReviewSchools.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
@@ -230,6 +231,7 @@ class _AccountWorkspaceState extends State<AccountWorkspace> {
         ] else ...[
           Text(_user!.email ?? '', style: TextStyle(color: p.muted)),
           const SizedBox(height: 20),
+          if (verified) ReviewEntry(uid: _user!.uid),
           if (_profileError) _notice(p, 'workspaceProfileLoadFailed'.tr, Icons.warning_amber_rounded),
           if (access != null) ...[
             Text('workspaceExistingSchool'.tr, style: TextStyle(color: p.ink,
@@ -246,7 +248,7 @@ class _AccountWorkspaceState extends State<AccountWorkspace> {
                 trailing: Icon(Icons.chevron_right, color: p.accent),
               )),
             const SizedBox(height: 20),
-          ] else if (!_profileError) _notice(p,
+          ] else if (!_profileError && _requests.isEmpty) _notice(p,
             _legacy?.hasLegacyDocuments == true ? 'authProfileUnavailable'.tr : 'workspaceNoSchool'.tr,
             Icons.school_outlined),
           if (!verified) ...[
@@ -268,7 +270,7 @@ class _AccountWorkspaceState extends State<AccountWorkspace> {
               title: Text(_schoolName(request.schoolId), style: TextStyle(color: p.ink)),
               subtitle: Text('${request.requestedRole.tr} · ${_status(request.status)}',
                 style: TextStyle(color: p.muted)),
-              leading: Icon(Icons.pending_actions_outlined, color: p.accent),
+              leading: Icon(request.status == 'approved' ? Icons.check_circle_outline : Icons.pending_actions_outlined, color: p.accent),
             ),
           ],
           if (verified && !_requestError && !_profileError) ...[

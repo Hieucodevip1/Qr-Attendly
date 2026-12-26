@@ -123,6 +123,18 @@ service cloud.firestore {
     }
 
     // ---------------------------------------------------------------------
+    function reviewer(school) {
+      return isSignedIn() && request.auth.token.get('email_verified', false) == true
+        && exists(adminPath()) && (
+          isPlatformAdmin() || (get(adminPath()).data.role == 'admin'
+            && get(adminPath()).data.schoolId == school));
+    }
+
+    match /{parent=**}/membership_requests/{id} {
+      allow list: if (isPlatformAdmin() && request.auth.token.get('email_verified', false) == true)
+        || reviewer(resource.data.schoolId);
+    }
+
     // New identity-to-school onboarding (development only)
     // Requests do not grant access or modify a legacy profile.
     match /users/{uid} {
@@ -145,13 +157,40 @@ service cloud.firestore {
           && request.resource.data.status == 'pending'
           && request.resource.data.createdAt == request.time
           && exists(/databases/$(database)/documents/schools/$(request.resource.data.schoolId));
-        // Decisions and all state changes belong to the trusted backend.
-        allow update, delete: if false;
+        allow get: if reviewer(resource.data.schoolId);
+        allow update: if reviewer(resource.data.schoolId) && request.auth.uid != uid
+          && resource.data.status == 'pending'
+          && resource.data.requestedRole in ['student', 'lecturer']
+          && requestId == resource.data.requestedRole + '__' + resource.data.schoolId
+          && exists(/databases/$(database)/documents/schools/$(resource.data.schoolId))
+          && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['status','reviewedBy','reviewedAt'])
+          && request.resource.data.reviewedBy == request.auth.uid
+          && request.resource.data.reviewedAt == request.time
+          && (request.resource.data.status == 'rejected' ||
+            (request.resource.data.status == 'approved' &&
+              !exists(/databases/$(database)/documents/users/$(uid)/memberships/$(requestId)) &&
+              getAfter(/databases/$(database)/documents/users/$(uid)/memberships/$(requestId)).data.status == 'active'));
+        allow delete: if false;
       }
 
       match /memberships/{membershipId} {
         allow read: if isSignedIn() && request.auth.uid == uid;
-        allow write: if false;
+        function pairedApproval() {
+          let path = /databases/$(database)/documents/users/$(uid)/membership_requests/$(membershipId);
+          let old = get(path).data;
+          let decision = getAfter(path).data;
+          let grant = request.resource.data;
+          return old.status == 'pending' && decision.status == 'approved'
+            && decision.reviewedBy == request.auth.uid
+            && grant.keys().hasOnly(['schoolId','role','status','approvedBy','approvedAt'])
+            && grant.schoolId == old.schoolId && grant.role == old.requestedRole
+            && grant.role in ['student','lecturer'] && grant.status == 'active'
+            && grant.approvedBy == request.auth.uid && grant.approvedAt == request.time;
+        }
+        allow create: if reviewer(request.resource.data.schoolId)
+          && request.auth.uid != uid && pairedApproval();
+        allow update, delete: if false;
       }
     }
 
