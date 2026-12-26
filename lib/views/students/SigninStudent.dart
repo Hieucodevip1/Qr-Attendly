@@ -19,6 +19,9 @@ class SigninStudent extends StatelessWidget {
     obscure: controller.obscureText.value,
     onTogglePassword: controller.togglePasswordVisibility,
     onSignIn: controller.login,
+    feedback: controller.loginFeedback.value,
+    busy: controller.signingIn.value,
+    onInputEdited: controller.clearLoginFeedback,
     onForgotPassword: controller.forgotPassword,
     onSignUp: () => Get.toNamed('/Signup_student'),
   ));

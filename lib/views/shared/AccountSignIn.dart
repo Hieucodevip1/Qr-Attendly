@@ -1,21 +1,25 @@
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:get_storage/get_storage.dart';
 import 'package:qr_attendly/controllers/Shared/UserSessionController.dart';
 import 'package:qr_attendly/config/account_v2.dart';
+import 'package:qr_attendly/config/rest_api.dart';
+import 'package:qr_attendly/utils/auth_feedback.dart';
 import 'package:qr_attendly/services/GoogleAccountService.dart';
 import 'package:qr_attendly/services/LegacyAccountService.dart';
 import 'package:qr_attendly/services/NotificationServices.dart';
-import 'package:qr_attendly/utils/showAlert.dart';
 import 'package:qr_attendly/views/shared/AuthShell.dart';
 import 'package:qr_attendly/views/shared/AuthSignupForm.dart';
 
 /// Common email entry point for existing profiles during the membership
 /// migration. Legacy identifier sign-in and signup remain available.
 class AccountSignIn extends StatefulWidget {
-  const AccountSignIn({super.key});
+  final Future<UserCredential> Function(String email, String password)? emailSignIn;
+  final Future<void> Function()? cleanupFailedSignIn;
+  const AccountSignIn({super.key, this.emailSignIn, this.cleanupFailedSignIn});
   @override
   State<AccountSignIn> createState() => _AccountSignInState();
 }
@@ -26,6 +30,19 @@ class _AccountSignInState extends State<AccountSignIn> {
   final _password = TextEditingController();
   bool _busy = false;
   bool _obscure = true;
+  String? _feedbackKey;
+  bool _feedbackSuccess = false;
+
+  void _clearFeedback() {
+    if (mounted && _feedbackKey != null) setState(() => _feedbackKey = null);
+  }
+
+  void _feedback(String key, {bool success = false}) {
+    if (mounted) setState(() { _feedbackKey = key; _feedbackSuccess = success; });
+  }
+
+  void _authFailure(String code) =>
+      _feedback(authFailureMessageKey(code, localDemo: RestApiConfig.localDemo));
 
   bool get _validEmail => _email.text.trim().contains('@');
 
@@ -46,22 +63,25 @@ class _AccountSignInState extends State<AccountSignIn> {
   }
 
   Future<void> _login() async {
-    if (_busy || _form.currentState?.validate() != true) return;
-    await _authenticate(() => FirebaseAuth.instance.signInWithEmailAndPassword(
-      email: _email.text.trim(), password: _password.text,
-    ));
+    if (_busy) return;
+    _clearFeedback();
+    if (_form.currentState?.validate() != true) return;
+    final email = _email.text.trim(), password = _password.text;
+    await _authenticate(() => widget.emailSignIn?.call(email, password) ??
+        FirebaseAuth.instance.signInWithEmailAndPassword(email: email, password: password));
   }
 
   Future<void> _authenticate(Future<UserCredential> Function() signIn) async {
     if (_busy) return;
-    setState(() => _busy = true);
+    setState(() { _busy = true; _feedbackKey = null; });
     var completed = false;
     try {
       // Invoke the provider from the button gesture before awaiting storage.
       // This avoids unnecessarily losing the browser popup's user activation.
       final credential = await signIn();
       await _clearLocalSession();
-      if (credential.user == null || !mounted) return;
+      if (!mounted) return;
+      if (credential.user == null) { _feedback('authEmailLoginFailed'); return; }
       if (AccountV2.enabled) {
         completed = true;
         Get.offAllNamed('/AccountWorkspace');
@@ -69,7 +89,7 @@ class _AccountSignInState extends State<AccountSignIn> {
       }
       final access = await LegacyAccountService.resolveCurrentUser();
       if (access == null || !mounted) {
-        if (mounted) showAlert('errorTitle'.tr, 'authProfileUnavailable'.tr, Colors.red);
+        if (mounted) _feedback('authProfileUnavailable');
         return;
       }
       final box = GetStorage();
@@ -88,19 +108,19 @@ class _AccountSignInState extends State<AccountSignIn> {
       }
       Get.offAllNamed(access.lecturer ? '/LectureNavigation' : '/StudentNavigation');
     } on FirebaseAuthException catch (error) {
-      if (mounted && !GoogleAccountService.cancelled(error.code)) {
-        showAlert('errLoginFailed'.tr,
-          error.code == 'account-exists-with-different-credential'
-            ? 'authProviderConflict'.tr
-            : ['operation-not-allowed', 'unauthorized-domain', 'popup-blocked'].contains(error.code)
-              ? 'authProviderNotReady'.tr : 'authEmailLoginFailed'.tr, Colors.red);
-      }
+      if (!GoogleAccountService.cancelled(error.code)) _authFailure(error.code);
+    } on FirebaseException catch (error) {
+      _authFailure(error.code);
     } catch (_) {
-      if (mounted) showAlert('errLoginFailed'.tr, 'authEmailLoginFailed'.tr, Colors.red);
+      _feedback('authEmailLoginFailed');
     } finally {
       if (!completed) {
-        try { await FirebaseAuth.instance.signOut(); } catch (_) {}
-        await _clearLocalSession();
+        if (widget.cleanupFailedSignIn != null) {
+          try { await widget.cleanupFailedSignIn!(); } catch (_) {}
+        } else {
+          try { await FirebaseAuth.instance.signOut(); } catch (_) {}
+          try { await _clearLocalSession(); } catch (_) {}
+        }
       }
       if (mounted) setState(() => _busy = false);
     }
@@ -108,22 +128,23 @@ class _AccountSignInState extends State<AccountSignIn> {
 
   Future<void> _reset() async {
     if (_busy) return;
+    _clearFeedback();
     if (!_validEmail) {
-      showAlert('errorTitle'.tr, 'authInvalidEmail'.tr, Colors.orange);
+      _feedback('authInvalidEmail');
       return;
     }
     setState(() => _busy = true);
     try {
       await FirebaseAuth.instance.sendPasswordResetEmail(email: _email.text.trim());
-      if (mounted) showAlert('msgPasswordReset'.tr, 'authResetIfExists'.tr, Colors.green);
+      _feedback('authResetIfExists', success: true);
     } on FirebaseAuthException catch (e) {
-      if (mounted) showAlert(
-        e.code == 'user-not-found' ? 'msgPasswordReset'.tr : 'errorTitle'.tr,
-        e.code == 'user-not-found' ? 'authResetIfExists'.tr : 'authEmailLoginFailed'.tr,
-        e.code == 'user-not-found' ? Colors.green : Colors.red,
-      );
+      if (e.code == 'user-not-found') {
+        _feedback('authResetIfExists', success: true);
+      } else {
+        _authFailure(e.code);
+      }
     } catch (_) {
-      if (mounted) showAlert('errorTitle'.tr, 'authEmailLoginFailed'.tr, Colors.red);
+      _feedback('authEmailLoginFailed');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -147,13 +168,13 @@ class _AccountSignInState extends State<AccountSignIn> {
               const SizedBox(height: 8),
               Text((AccountV2.enabled ? 'authV2SignInHint' : 'authEmailSignInHint').tr, style: TextStyle(color: p.muted, height: 1.45)),
               const SizedBox(height: 24),
-              AuthTextField(controller: _email, label: 'email'.tr,
+              AuthTextField(controller: _email, enabled: !_busy, onChanged: (_) => _clearFeedback(), label: 'email'.tr,
                 icon: Icons.email_outlined,
                 keyboard: TextInputType.emailAddress,
                 autofill: const [AutofillHints.email],
                 validate: (_) => _validEmail ? null : 'authInvalidEmail'.tr),
               const SizedBox(height: 14),
-              AuthTextField(controller: _password, label: 'password'.tr,
+              AuthTextField(controller: _password, enabled: !_busy, onChanged: (_) => _clearFeedback(), label: 'password'.tr,
                 icon: Icons.lock_outline_rounded, obscure: _obscure,
                 autofill: const [AutofillHints.password],
                 toggle: () => setState(() => _obscure = !_obscure)),
@@ -161,8 +182,13 @@ class _AccountSignInState extends State<AccountSignIn> {
                 child: TextButton(onPressed: _busy ? null : _reset,
                   style: TextButton.styleFrom(foregroundColor: p.accent),
                   child: Text('forgotPassword'.tr))),
+              if (_feedbackKey != null) ...[
+                AuthInlineFeedback(key: const Key('account-sign-in-feedback'),
+                  message: _feedbackKey!.tr, success: _feedbackSuccess),
+                const SizedBox(height: 10),
+              ],
               const SizedBox(height: 8),
-              FilledButton(onPressed: _busy ? null : _login,
+              FilledButton(key: const Key('account-sign-in-submit'), onPressed: _busy ? null : _login,
                 style: FilledButton.styleFrom(
                   backgroundColor: p.button, foregroundColor: Colors.white,
                   minimumSize: const Size.fromHeight(54),

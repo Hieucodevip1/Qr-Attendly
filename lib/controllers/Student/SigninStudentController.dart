@@ -1,6 +1,9 @@
 import 'dart:async';
 
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:qr_attendly/config/rest_api.dart';
+import 'package:qr_attendly/utils/auth_feedback.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
@@ -15,6 +18,9 @@ class SigninStudentController extends GetxController {
   final TextEditingController regNoController = TextEditingController();
   final TextEditingController passwordController = TextEditingController();
   final RxBool obscureText = true.obs;
+  final RxBool signingIn = false.obs;
+  final RxnString loginFeedback = RxnString();
+  void clearLoginFeedback() { loginFeedback.value = null; }
 
   var schools = <SchoolInfo>[].obs;
   var selectedSchoolId = UserScope.defaultSchoolId.obs;
@@ -132,15 +138,17 @@ class SigninStudentController extends GetxController {
   }
 
   Future<void> login() async {
+    if (signingIn.value) return;
+    clearLoginFeedback();
     final regNo = regNoController.text.trim();
     final password = passwordController.text.trim();
 
     if (regNo.isEmpty || password.isEmpty) {
-      showAlert('errorTitle'.tr, 'errFillAllFields'.tr, Colors.red);
+      loginFeedback.value = 'errFillAllFields'.tr;
       return;
     }
 
-    _showLoading();
+    signingIn.value = true;
 
     try {
       final query =
@@ -150,12 +158,7 @@ class SigninStudentController extends GetxController {
               .get();
 
       if (query.docs.isEmpty) {
-        _hideLoading();
-        showAlert(
-          'errorTitle'.tr,
-          'errNoStudentFound'.tr,
-          Colors.red,
-        );
+        loginFeedback.value = 'errNoStudentFound'.tr;
         return;
       }
 
@@ -164,12 +167,7 @@ class SigninStudentController extends GetxController {
         (d) => OrgService.schoolIdOf(d.data()) == schoolId,
       );
       if (match.isEmpty) {
-        _hideLoading();
-        showAlert(
-          'errorTitle'.tr,
-          'errAccountDifferentSchool'.trArgs([contextSchoolName]),
-          Colors.red,
-        );
+        loginFeedback.value = 'errAccountDifferentSchool'.trArgs([contextSchoolName]);
         return;
       }
 
@@ -215,26 +213,13 @@ class SigninStudentController extends GetxController {
         });
       }
 
-      _hideLoading();
-      showAlert('successTitle'.tr, 'msgLoginSuccess'.tr, Colors.green);
-
-      Future.delayed(const Duration(milliseconds: 600), () {
-        Get.offAllNamed('/StudentNavigation');
-      });
-    } on FirebaseAuthException catch (e) {
-      _hideLoading();
-      showAlert(
-        'errLoginFailed'.tr,
-        e.message ?? 'errAuthFailed'.tr,
-        Colors.red,
-      );
-    } catch (e) {
-      _hideLoading();
-      showAlert(
-        'errorTitle'.tr,
-        'errUnexpected'.trArgs(['$e']),
-        Colors.red,
-      );
+      Get.offAllNamed('/StudentNavigation');
+    } on FirebaseException catch (e) {
+      loginFeedback.value = authFailureMessageKey(e.code, localDemo: RestApiConfig.localDemo).tr;
+    } catch (_) {
+      loginFeedback.value = 'authEmailLoginFailed'.tr;
+    } finally {
+      signingIn.value = false;
     }
   }
 

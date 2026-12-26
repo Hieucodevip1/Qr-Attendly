@@ -123,3 +123,31 @@ class AuthBrandMark extends StatelessWidget {
       size: size * .61),
   );
 }
+
+/// Compact, persistent form feedback, accessible without a global snackbar.
+class AuthInlineFeedback extends StatelessWidget {
+  final String message;
+  final bool success;
+  const AuthInlineFeedback({super.key, required this.message, this.success = false});
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final foreground = success
+        ? (dark ? const Color(0xFF86EFAC) : const Color(0xFF166534))
+        : (dark ? const Color(0xFFFCA5A5) : const Color(0xFF991B1B));
+    final background = success
+        ? (dark ? const Color(0xFF163529) : const Color(0xFFF0FDF4))
+        : (dark ? const Color(0xFF3B2330) : const Color(0xFFFEF2F2));
+    return Semantics(liveRegion: true, child: Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(color: background, borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: foreground.withValues(alpha: .25))),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Icon(success ? Icons.check_circle_outline : Icons.error_outline, color: foreground, size: 20),
+        const SizedBox(width: 9),
+        Expanded(child: Text(message, style: TextStyle(color: foreground, fontSize: 13, height: 1.4))),
+      ]),
+    ));
+  }
+}

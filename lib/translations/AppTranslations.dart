@@ -298,6 +298,11 @@ class AppTranslations extends Translations {
           'authLegacySignIn': 'Sign in with student / lecturer ID',
           'authProfileUnavailable': 'This account has no unambiguous existing school profile. Contact your administrator, or use the existing ID sign-in.',
           'authEmailLoginFailed': 'Could not complete the request. Check your details and connection, then try again.',
+          'authConnectionFailed': 'Could not connect to the sign-in service. Check your internet connection and try again.',
+          'authLocalConnectionFailed': 'The local sign-in service is unavailable. Check that the Firebase Auth and Firestore emulators are running, then retry.',
+          'authInvalidCredentials': 'The email/account code or password is incorrect. Please check and try again.',
+          'authAccountDisabled': 'This account is disabled. Contact support.',
+          'authTooManyAttempts': 'Too many attempts. Wait a moment and try again.',
           'authResetIfExists': 'If an account exists for this email, a reset link will be sent.',
           'welcome': 'Welcome!',
           'welcomeDescription':
@@ -1158,6 +1163,11 @@ class AppTranslations extends Translations {
           'authLegacySignIn': 'Đăng nhập bằng mã SV / GV',
           'authProfileUnavailable': 'Tài khoản chưa có hồ sơ trường hiện tại hợp lệ và duy nhất. Hãy liên hệ quản trị hoặc dùng cách đăng nhập bằng mã SV/GV.',
           'authEmailLoginFailed': 'Không thể hoàn tất yêu cầu. Hãy kiểm tra thông tin và kết nối rồi thử lại.',
+          'authConnectionFailed': 'Không kết nối được dịch vụ đăng nhập. Kiểm tra kết nối mạng rồi thử lại.',
+          'authLocalConnectionFailed': 'Không kết nối được dịch vụ đăng nhập thử nghiệm. Kiểm tra Firebase Auth và Firestore Emulator đang chạy, rồi thử lại.',
+          'authInvalidCredentials': 'Email/mã tài khoản hoặc mật khẩu không đúng. Vui lòng kiểm tra và thử lại.',
+          'authAccountDisabled': 'Tài khoản đã bị vô hiệu hóa. Vui lòng liên hệ hỗ trợ.',
+          'authTooManyAttempts': 'Bạn đã thử quá nhiều lần. Vui lòng đợi một lúc rồi thử lại.',
           'authResetIfExists': 'Nếu email có tài khoản, đường dẫn đặt lại mật khẩu sẽ được gửi.',
           'welcome': 'Chào mừng!',
           'welcomeDescription':

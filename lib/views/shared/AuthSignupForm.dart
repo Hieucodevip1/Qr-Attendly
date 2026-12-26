@@ -129,15 +129,17 @@ class AuthTextField extends StatelessWidget {
   final TextInputType? keyboard;
   final List<String>? autofill;
   final String? Function(String)? validate;
+  final ValueChanged<String>? onChanged;
+  final bool enabled;
   const AuthTextField({
     super.key, required this.controller, required this.label, required this.icon,
-    this.obscure = false, this.toggle, this.keyboard, this.autofill, this.validate,
+    this.obscure = false, this.toggle, this.keyboard, this.autofill, this.validate, this.onChanged, this.enabled = true,
   });
   @override
   Widget build(BuildContext context) {
     final p = AuthPalette.of(context);
     return TextFormField(
-      controller: controller, style: TextStyle(color: p.ink),
+      controller: controller, enabled: enabled, onChanged: onChanged, style: TextStyle(color: p.ink),
       cursorColor: p.accent, keyboardType: keyboard,
       obscureText: obscure, autocorrect: toggle == null,
       enableSuggestions: toggle == null, autofillHints: autofill,
@@ -148,7 +150,7 @@ class AuthTextField extends StatelessWidget {
       },
       decoration: authFieldDecoration(p, label, icon,
         suffix: toggle == null ? null : IconButton(
-          onPressed: toggle, tooltip: (obscure ? 'authShowPassword' : 'authHidePassword').tr,
+          onPressed: enabled ? toggle : null, tooltip: (obscure ? 'authShowPassword' : 'authHidePassword').tr,
           icon: Icon(obscure ? Icons.visibility_outlined : Icons.visibility_off_outlined,
             color: p.muted, size: 20),
         )),
