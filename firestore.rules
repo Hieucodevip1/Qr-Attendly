@@ -9,21 +9,69 @@ service cloud.firestore {
       return request.auth != null;
     }
 
-    // Staff (giáo vụ khoa) or school admin. The role can be granted either
-    // through `admins/{uid}` (managed from the console) or on the lecturer
-    // profile (`lectures/{uid}.role`).
-    function isStaffOrAdmin() {
+    // Legacy records without a school belong only to qnu.
+    function schoolOf(data) {
+      return data.get('schoolId', 'qnu') == '' ? 'qnu' : data.get('schoolId', 'qnu');
+    }
+
+    function adminPath() {
+      return /databases/$(database)/documents/admins/$(request.auth.uid);
+    }
+
+    function lecturerPath() {
+      return /databases/$(database)/documents/lectures/$(request.auth.uid);
+    }
+
+    // Platform privilege may only come from a console-managed override.
+    function isPlatformAdmin() {
+      return isSignedIn() && exists(adminPath()) &&
+        get(adminPath()).data.get('role', '') == 'platform_admin';
+    }
+
+    function hasStaffOverride() {
+      return exists(adminPath()) && get(adminPath()).data.get('role', '')
+        in ['platform_admin', 'admin', 'staff'];
+    }
+
+    function canManageSchool(school) {
       return isSignedIn() && (
-        (exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
-         get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role in ['admin', 'staff']) ||
-        (exists(/databases/$(database)/documents/lectures/$(request.auth.uid)) &&
-         get(/databases/$(database)/documents/lectures/$(request.auth.uid)).data.role in ['admin', 'staff'])
+        isPlatformAdmin() ||
+        (exists(adminPath()) &&
+         get(adminPath()).data.get('role', '') in ['admin', 'staff'] &&
+         schoolOf(get(adminPath()).data) == school) ||
+        (!hasStaffOverride() && exists(lecturerPath()) &&
+         get(lecturerPath()).data.get('role', '') in ['admin', 'staff'] &&
+         schoolOf(get(lecturerPath()).data) == school)
       );
     }
 
-    // Role stored on a lecturer profile, defaulting to plain 'lecturer'.
-    function storedRole(data) {
-      return ('role' in data) ? data.role : 'lecturer';
+    function canManageConfig(doc) {
+      return isSignedIn() && (
+        isPlatformAdmin() ||
+        (doc == 'timetable' && canManageSchool('qnu')) ||
+        (exists(adminPath()) &&
+         doc == schoolOf(get(adminPath()).data) + '_timetable' &&
+         canManageSchool(schoolOf(get(adminPath()).data))) ||
+        (exists(lecturerPath()) &&
+         doc == schoolOf(get(lecturerPath()).data) + '_timetable' &&
+         canManageSchool(schoolOf(get(lecturerPath()).data)))
+      );
+    }
+
+    function sameSchool() {
+      return schoolOf(request.resource.data) == schoolOf(resource.data);
+    }
+
+    function selfProfileEdit(doc) {
+      return isSignedIn() && request.auth.uid == doc &&
+        request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['name', 'profileImagePath', 'fcmToken']);
+    }
+
+    function accountEmailMatchesAuth() {
+      return request.resource.data.get('email', '') ==
+        request.auth.token.get('email', '') &&
+        request.resource.data.get('email', '') != '';
     }
 
     // ---------------------------------------------------------------------
@@ -44,19 +92,23 @@ service cloud.firestore {
 
     match /schools/{doc} {
       allow read: if true;
-      allow write: if isStaffOrAdmin();
+      allow write: if isPlatformAdmin();
     }
 
     match /faculties/{doc} {
       allow read: if true;
-      allow write: if isStaffOrAdmin();
+      allow create: if canManageSchool(schoolOf(request.resource.data));
+      allow update: if sameSchool() && canManageSchool(schoolOf(resource.data));
+      allow delete: if canManageSchool(schoolOf(resource.data));
     }
 
     // Class catalogue (class code -> faculty). Students and lecturers read it
     // for signup/schedule; staff assign faculties.
     match /classes/{doc} {
       allow read: if true;
-      allow write: if isStaffOrAdmin();
+      allow create: if canManageSchool(schoolOf(request.resource.data));
+      allow update: if sameSchool() && canManageSchool(schoolOf(resource.data));
+      allow delete: if canManageSchool(schoolOf(resource.data));
     }
 
     // Role overrides. Managed from the Firebase console; a user may only read
@@ -69,27 +121,40 @@ service cloud.firestore {
     // ---------------------------------------------------------------------
     // Accounts
     // ---------------------------------------------------------------------
+    // Public profile reads still support the legacy pre-login ID lookup.
+    // Do not make these rules production-ready until that lookup is moved
+    // to an authenticated/backend service and read queries are migrated.
     match /lectures/{doc} {
       allow read: if true;
-      // Self signup creates a plain lecturer account.
-      allow create: if isSignedIn()
-        && request.auth.uid == doc
-        && storedRole(request.resource.data) == 'lecturer';
-      // Staff/admin can edit any lecturer; a lecturer can edit their own
-      // profile but cannot change their role or scope.
-      allow update: if isStaffOrAdmin()
-        || (isSignedIn()
-            && request.auth.uid == doc
-            && storedRole(request.resource.data) == storedRole(resource.data)
-            && request.resource.data.get('schoolId', 'qnu') == resource.data.get('schoolId', 'qnu')
-            && request.resource.data.get('facultyId', '') == resource.data.get('facultyId', ''));
+      allow create: if isSignedIn() && request.auth.uid == doc
+        && accountEmailMatchesAuth()
+        && request.resource.data.get('role', 'lecturer') == 'lecturer'
+        && request.resource.data.keys().hasOnly([
+          'name', 'email', 'lectureId', 'department', 'schoolId', 'facultyId',
+          'facultyName', 'role', 'details', 'profileImagePath', 'fcmToken'
+        ]);
+      allow update: if selfProfileEdit(doc) ||
+        (sameSchool() && canManageSchool(schoolOf(resource.data)) &&
+         request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+           'name', 'department', 'facultyId', 'facultyName', 'details'
+         ]));
       allow delete: if isSignedIn() && request.auth.uid == doc;
     }
 
     match /students/{doc} {
       allow read: if true;
-      allow create: if isSignedIn() && request.auth.uid == doc;
-      allow update: if isStaffOrAdmin() || (isSignedIn() && request.auth.uid == doc);
+      allow create: if isSignedIn() && request.auth.uid == doc
+        && accountEmailMatchesAuth()
+        && request.resource.data.get('role', 'student') == 'student'
+        && request.resource.data.keys().hasOnly([
+          'name', 'email', 'registrationNumber', 'course', 'year', 'maLop',
+          'schoolId', 'facultyId', 'role', 'profileImagePath', 'fcmToken'
+        ]);
+      allow update: if selfProfileEdit(doc) ||
+        (sameSchool() && canManageSchool(schoolOf(resource.data)) &&
+         request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+           'name', 'course', 'year', 'maLop', 'maLHP', 'maLHPs', 'facultyId'
+         ]));
       allow delete: if isSignedIn() && request.auth.uid == doc;
     }
 
@@ -98,14 +163,16 @@ service cloud.firestore {
     // ---------------------------------------------------------------------
     match /schedule_sessions/{doc} {
       allow read: if true;
-      allow write: if isStaffOrAdmin();
+      allow create: if canManageSchool(schoolOf(request.resource.data));
+      allow update: if sameSchool() && canManageSchool(schoolOf(resource.data));
+      allow delete: if canManageSchool(schoolOf(resource.data));
     }
 
     // Active semester per school: `app_config/timetable` (default school) and
     // `app_config/{schoolId}_timetable` for other schools.
     match /app_config/{doc} {
       allow read: if true;
-      allow write: if isStaffOrAdmin();
+      allow write: if canManageConfig(doc);
     }
 
     // ---------------------------------------------------------------------
@@ -117,13 +184,21 @@ service cloud.firestore {
       // A lecturer opens attendance for their own session.
       allow create: if isSignedIn()
         && request.resource.data.lecturerUid == request.auth.uid
-        && exists(/databases/$(database)/documents/lectures/$(request.auth.uid));
+        && exists(lecturerPath())
+        && schoolOf(get(lecturerPath()).data) == schoolOf(request.resource.data);
       // The lecturer who opened it can update/close it. A student may only add
       // their own entry to the `students` map while the sheet is open, not
       // expired and for their own class.
       allow update: if isSignedIn() && (
-        resource.data.lecturerUid == request.auth.uid ||
-        (resource.data.get('closed', false) != true
+        (resource.data.lecturerUid == request.auth.uid &&
+         sameSchool() &&
+         request.resource.data.sessionId == resource.data.sessionId &&
+         request.resource.data.lecturerUid == resource.data.lecturerUid) ||
+        (exists(/databases/$(database)/documents/students/$(request.auth.uid))
+         && schoolOf(get(/databases/$(database)/documents/students/$(request.auth.uid)).data) == schoolOf(resource.data)
+         && !resource.data.students.keys().hasAny([request.auth.uid])
+         && request.resource.data.students.keys().hasAny([request.auth.uid])
+         && resource.data.get('closed', false) != true
          && resource.data.expiresAt > request.time
          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['students'])
          && request.resource.data.students.diff(resource.data.students).affectedKeys().hasOnly([request.auth.uid])

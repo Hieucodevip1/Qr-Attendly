@@ -10,6 +10,7 @@ import 'package:qr_attendly/controllers/Shared/SemesterController.dart';
 import 'package:qr_attendly/models/ScheduleSession.dart';
 import 'package:qr_attendly/models/SemesterConfig.dart';
 import 'package:qr_attendly/services/ScheduleService.dart';
+import 'package:qr_attendly/models/UserScope.dart';
 
 /// Student timetable with three views: my class, by class, by room.
 /// Only sessions of the active semester (học kỳ đang áp dụng) are shown.
@@ -35,6 +36,7 @@ class ScheduleController extends GetxController {
   var selectedDay = Timetable.todayWeekday().obs;
 
   var hasPersonalSchedule = false.obs;
+  String? _schoolId;
   var studentMaLop = ''.obs;
   var studentMaLHPs = <String>[].obs;
 
@@ -77,6 +79,7 @@ class ScheduleController extends GetxController {
       final snap = await _firestore.collection('students').doc(user.uid).get();
       if (!snap.exists) return;
       final data = snap.data() ?? const {};
+      _schoolId = UserScope.schoolIdOf(data);
 
       final maLop = (data['maLop'] ?? data['className'] ?? data['lop'] ?? '')
           .toString()
@@ -133,16 +136,19 @@ class ScheduleController extends GetxController {
 
   void _applyFilters() {
     final sem = _semesterController.config.value;
-    final all =
-        allSessions
-            .where((s) => s.hocKy == sem.hocKy && s.namHoc == sem.namHoc)
-            .toList();
+    // Do not display any timetable before the authenticated school is known.
+    final school = _schoolId;
+    final schoolSessions = school == null
+        ? <ScheduleSession>[]
+        : ScheduleService.scopeSessions(allSessions, schoolId: school);
+    final all = ScheduleService.inSemester(schoolSessions, sem);
     availableClasses.assignAll(ScheduleService.classesOf(all));
     availableRooms.assignAll(ScheduleService.roomsOf(all));
+    _applyDefaults();
     semesterHasAnySessions.value = all.isNotEmpty;
     final cls = studentMaLop.value;
     hasAnyScheduleForClass.value =
-        cls.isNotEmpty && allSessions.any((s) => s.maLop == cls);
+        cls.isNotEmpty && schoolSessions.any((s) => s.maLop == cls);
 
     switch (viewMode.value) {
       case 'my':

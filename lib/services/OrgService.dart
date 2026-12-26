@@ -105,8 +105,7 @@ class OrgService {
   }
 
   static String schoolIdOf(Map<String, dynamic> data) {
-    final raw = (data['schoolId'] ?? '').toString().trim();
-    return raw.isEmpty ? defaultSchoolId : raw;
+    return UserScope.schoolIdOf(data);
   }
 
   static String _schoolOf(Map<String, dynamic> data) => schoolIdOf(data);
@@ -173,7 +172,9 @@ class OrgService {
     return UserScope(
       schoolId: schoolIdOf(data),
       facultyId: facultyId,
-      role: UserScope.normalizeRole(data['role'], fallback: fallbackRole),
+      role: fallbackRole == UserScope.roleStudent
+          ? UserScope.roleStudent
+          : UserScope.normalizeRole(data['role'], fallback: fallbackRole),
       facultyName: facultyName,
     );
   }
@@ -322,17 +323,18 @@ class OrgService {
       final adminSnap = await _firestore.collection(adminsCol).doc(uid).get();
       if (adminSnap.exists) {
         final data = adminSnap.data() ?? const {};
-        return UserScope(
-          schoolId: _schoolOf(data),
-          facultyId: (data['facultyId'] ?? '').toString().trim(),
-          role: UserScope.normalizeRole(
-            data['role'] ?? UserScope.roleAdmin,
-            fallback: UserScope.roleAdmin,
-          ),
-          facultyName: (data['facultyName'] ?? data['department'] ?? '')
-              .toString()
-              .trim(),
-        );
+        final role = UserScope.normalizeRole(data['role']);
+        // An incomplete override must never grant admin privileges.
+        if ([UserScope.roleAdmin, UserScope.roleStaff,
+          UserScope.rolePlatformAdmin].contains(role)) {
+          return UserScope(
+            schoolId: _schoolOf(data),
+            facultyId: (data['facultyId'] ?? '').toString().trim(),
+            role: role,
+            facultyName: (data['facultyName'] ?? data['department'] ?? '')
+                .toString().trim(),
+          );
+        }
       }
 
       final lecSnap = await _firestore.collection('lectures').doc(uid).get();
@@ -345,7 +347,8 @@ class OrgService {
         return UserScope(
           schoolId: _schoolOf(data),
           facultyId: (data['facultyId'] ?? '').toString().trim(),
-          role: role == UserScope.roleStudent ? UserScope.roleLecturer : role,
+          role: [UserScope.roleAdmin, UserScope.roleStaff].contains(role)
+              ? role : UserScope.roleLecturer,
           facultyName: (data['facultyName'] ?? data['department'] ?? '')
               .toString()
               .trim(),

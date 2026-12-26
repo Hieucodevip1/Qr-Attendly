@@ -109,21 +109,24 @@ class ProfileLectureController extends GetxController {
     if (user == null) return;
 
     final updatedName = nameController.text.trim();
-    final updatedEmail = emailController.text.trim();
     final current = lecturer.value;
 
     if (current == null) return;
 
     final updatedLecturer = current.copyWith(
       name: updatedName,
-      email: updatedEmail,
+      email: current.email,
     );
 
     try {
       await _firestore
           .collection('lectures')
           .doc(user.uid)
-          .update(updatedLecturer.toMap());
+          .update({
+              'name': updatedLecturer.name,
+              if (updatedLecturer.profileImagePath != null)
+                'profileImagePath': updatedLecturer.profileImagePath,
+            });
 
       lecturer.value = updatedLecturer;
       isEditing.value = false;

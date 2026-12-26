@@ -162,15 +162,39 @@ class SigninStudentController extends GetxController {
         return;
       }
 
-      final doc = match.first;
-      final studentData = doc.data();
-      final email = studentData['email'];
-      final scope = await OrgService.scopeFromAccountDoc(
-        studentData,
-        fallbackRole: UserScope.roleStudent,
+      if (match.length != 1) {
+        throw FirebaseAuthException(code: 'invalid-credential');
+      }
+      final doc = match.single;
+      final email = doc.data()['email'] as String;
+      final credential = await _auth.signInWithEmailAndPassword(
+        email: email, password: password,
       );
-
-      await _auth.signInWithEmailAndPassword(email: email, password: password);
+      UserScope scope;
+      try {
+        final uid = credential.user?.uid ?? '';
+        final profile = await _firestore.collection('students').doc(uid)
+            .get(const GetOptions(source: Source.server));
+        final data = profile.data();
+        if (data == null || !UserScope.matchesLogin(
+          authenticatedUid: uid,
+          profileUid: doc.id,
+          schoolId: schoolId,
+          accountCode: regNo,
+          lecturer: false,
+          profile: data,
+        )) {
+          throw FirebaseAuthException(code: 'invalid-credential');
+        }
+        scope = await OrgService.scopeFromAccountDoc(
+          data, fallbackRole: UserScope.roleStudent,
+        );
+      } catch (_) {
+        await _auth.signOut();
+        await _box.remove('role');
+        await _box.remove('schoolId');
+        rethrow;
+      }
 
       _box.write('role', 'student');
       _box.write('schoolId', scope.schoolId);

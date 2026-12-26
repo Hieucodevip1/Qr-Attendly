@@ -69,9 +69,6 @@ class ProfileLecture extends StatelessWidget {
                               controller.updateName(
                                 controller.nameController.text.trim(),
                               );
-                              controller.updateEmail(
-                                controller.emailController.text.trim(),
-                              );
                             }
                             controller.toggleEdit();
                           },
@@ -192,16 +189,7 @@ class ProfileLecture extends StatelessWidget {
                                         lecturer.name,
                                       ),
 
-                                  isEditing
-                                      ? _buildEditableField(
-                                        label: 'email'.tr,
-                                        fieldcontrollerr:
-                                            controller.emailController,
-                                      )
-                                      : _buildReadOnlyItem(
-                                        'email'.tr,
-                                        lecturer.email,
-                                      ),
+                                  _buildReadOnlyItem('email'.tr, lecturer.email),
 
                                   _buildReadOnlyItem(
                                     'lectureId'.tr,

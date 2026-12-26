@@ -75,9 +75,6 @@ class ProfileStudent extends StatelessWidget {
                               controller.updateName(
                                 controller.nameController.text.trim(),
                               );
-                              controller.updateEmail(
-                                controller.emailController.text.trim(),
-                              );
                               controller
                                   .saveProfileChanges(); // Save changes on Save button
                             }
@@ -203,15 +200,7 @@ class ProfileStudent extends StatelessWidget {
                                       student.name,
                                     ),
 
-                                isEditing
-                                    ? _buildEditableField(
-                                      label: 'email'.tr,
-                                      controller: controller.emailController,
-                                    )
-                                    : _buildReadOnlyItem(
-                                      'email'.tr,
-                                      student.email,
-                                    ),
+                                _buildReadOnlyItem('email'.tr, student.email),
 
                                 _buildReadOnlyItem(
                                   'studentId'.tr,

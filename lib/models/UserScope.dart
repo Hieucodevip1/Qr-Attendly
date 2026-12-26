@@ -6,6 +6,7 @@
 /// (`schoolId`) and optionally to a faculty (`facultyId`).
 class UserScope {
   static const String defaultSchoolId = 'qnu';
+  static const String rolePlatformAdmin = 'platform_admin';
   static const String roleAdmin = 'admin';
   static const String roleStaff = 'staff';
   static const String roleLecturer = 'lecturer';
@@ -27,10 +28,12 @@ class UserScope {
     this.facultyName = '',
   });
 
-  bool get isAdmin => role == roleAdmin;
+  bool get isPlatformAdmin => role == rolePlatformAdmin;
+
+  bool get isAdmin => role == roleAdmin || isPlatformAdmin;
 
   /// Staff (giáo vụ) or admin can manage timetables and see reports.
-  bool get isStaff => role == roleStaff || role == roleAdmin;
+  bool get isStaff => role == roleStaff || isAdmin;
 
   bool get isStudent => role == roleStudent;
 
@@ -41,6 +44,8 @@ class UserScope {
 
   String get roleLabelKey {
     switch (role) {
+      case rolePlatformAdmin:
+        return 'rolePlatformAdmin';
       case roleAdmin:
         return 'roleAdmin';
       case roleStaff:
@@ -56,6 +61,8 @@ class UserScope {
   static String normalizeRole(dynamic raw, {String fallback = roleStudent}) {
     final value = (raw ?? '').toString().trim().toLowerCase();
     switch (value) {
+      case rolePlatformAdmin:
+        return rolePlatformAdmin;
       case roleAdmin:
       case 'quan_tri':
       case 'quantri':
@@ -76,13 +83,44 @@ class UserScope {
     }
   }
 
+  /// Normalize legacy documents without a school only to the legacy school.
+  static String schoolIdOf(Map<String, dynamic> data) {
+    final school = (data['schoolId'] ?? '').toString().trim();
+    return school.isEmpty ? defaultSchoolId : school;
+  }
+
+  /// Bind the Firebase-authenticated account to the exact selected school and
+  /// profile. A matching student/lecturer code alone is not authentication.
+  static bool matchesLogin({
+    required String authenticatedUid,
+    required String profileUid,
+    required String schoolId,
+    required String accountCode,
+    required bool lecturer,
+    required Map<String, dynamic> profile,
+  }) {
+    if (authenticatedUid.isEmpty || authenticatedUid != profileUid ||
+        schoolId.isEmpty || schoolIdOf(profile) != schoolId) {
+      return false;
+    }
+    final key = lecturer ? 'lectureId' : 'registrationNumber';
+    final code = (profile[key] ?? '').toString().trim();
+    final rawRole = profile['role'];
+    final role = rawRole == null
+        ? (lecturer ? roleLecturer : roleStudent)
+        : normalizeRole(rawRole, fallback: '');
+    return code.isNotEmpty && code == accountCode &&
+        (lecturer
+            ? [roleLecturer, roleStaff, roleAdmin].contains(role)
+            : role == roleStudent);
+  }
+
   factory UserScope.fromMap(
     Map<String, dynamic> map, {
     String fallbackRole = roleStudent,
   }) {
-    final school = (map['schoolId'] ?? '').toString().trim();
     return UserScope(
-      schoolId: school.isEmpty ? defaultSchoolId : school,
+      schoolId: schoolIdOf(map),
       facultyId: (map['facultyId'] ?? '').toString().trim(),
       role: normalizeRole(map['role'], fallback: fallbackRole),
       facultyName:

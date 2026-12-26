@@ -19,6 +19,7 @@ class StudentDashboardController extends GetxController {
   var timetableReady = false.obs;
   var scope = Rxn<UserScope>();
 
+  String? _schoolId;
   List<ScheduleSession> _allSessions = [];
   StreamSubscription<List<ScheduleSession>>? _scheduleSub;
   Worker? _semesterWorker;
@@ -49,6 +50,7 @@ class StudentDashboardController extends GetxController {
           .get();
       if (doc.exists) {
         final data = doc.data() ?? {};
+        _schoolId = UserScope.schoolIdOf(data);
         studentName.value = (data['name'] ?? '').toString().isNotEmpty
             ? data['name'].toString()
             : 'msgUnknown'.tr;
@@ -81,9 +83,15 @@ class StudentDashboardController extends GetxController {
 
   void _updateTimetableCount() {
     final sem = _semesterController.config.value;
-    final inSemester = _allSessions
-        .where((s) => s.hocKy == sem.hocKy && s.namHoc == sem.namHoc)
-        .toList();
+    final school = _schoolId;
+    if (school == null) {
+      timetableCount.value = 0;
+      timetableReady.value = false;
+      return;
+    }
+    final inSemester = ScheduleService.inSemester(
+      ScheduleService.scopeSessions(_allSessions, schoolId: school), sem,
+    );
     List<ScheduleSession> mine;
     if (studentMaLHPs.isNotEmpty) {
       mine = inSemester

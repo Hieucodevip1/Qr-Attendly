@@ -94,7 +94,7 @@ class ProfileStudentController extends GetxController {
 
     final updatedStudent = student.value?.copyWith(
       name: nameController.text,
-      email: emailController.text,
+      email: student.value?.email,
     );
 
     if (updatedStudent != null) {
@@ -102,7 +102,11 @@ class ProfileStudentController extends GetxController {
         await _firestore
             .collection('students')
             .doc(user.uid)
-            .update(updatedStudent.toMap());
+            .update({
+              'name': updatedStudent.name,
+              if (updatedStudent.profileImagePath != null)
+                'profileImagePath': updatedStudent.profileImagePath,
+            });
         student.value = updatedStudent;
         isEditing.value = false;
 
