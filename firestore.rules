@@ -1,0 +1,161 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---------------------------------------------------------------------
+    // Helpers
+    // ---------------------------------------------------------------------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    // Staff (giáo vụ khoa) or school admin. The role can be granted either
+    // through `admins/{uid}` (managed from the console) or on the lecturer
+    // profile (`lectures/{uid}.role`).
+    function isStaffOrAdmin() {
+      return isSignedIn() && (
+        (exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
+         get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role in ['admin', 'staff']) ||
+        (exists(/databases/$(database)/documents/lectures/$(request.auth.uid)) &&
+         get(/databases/$(database)/documents/lectures/$(request.auth.uid)).data.role in ['admin', 'staff'])
+      );
+    }
+
+    // Role stored on a lecturer profile, defaulting to plain 'lecturer'.
+    function storedRole(data) {
+      return ('role' in data) ? data.role : 'lecturer';
+    }
+
+    // ---------------------------------------------------------------------
+    // Public catalogues (needed before sign-in / for signup screens)
+    // ---------------------------------------------------------------------
+    match /departments/{doc} {
+      allow read: if true;
+      allow create: if isValidNewDepartment(request.resource.data);
+      allow update, delete: if false;
+    }
+
+    function isValidNewDepartment(data) {
+      return data.keys().hasOnly(['name', 'createdAt', 'createdBy'])
+        && data.name is string
+        && data.name.size() >= 2
+        && data.name.size() <= 100;
+    }
+
+    match /schools/{doc} {
+      allow read: if true;
+      allow write: if isStaffOrAdmin();
+    }
+
+    match /faculties/{doc} {
+      allow read: if true;
+      allow write: if isStaffOrAdmin();
+    }
+
+    // Class catalogue (class code -> faculty). Students and lecturers read it
+    // for signup/schedule; staff assign faculties.
+    match /classes/{doc} {
+      allow read: if true;
+      allow write: if isStaffOrAdmin();
+    }
+
+    // Role overrides. Managed from the Firebase console; a user may only read
+    // their own override so the app can resolve its scope.
+    match /admins/{uid} {
+      allow read: if isSignedIn() && request.auth.uid == uid;
+      allow write: if false;
+    }
+
+    // ---------------------------------------------------------------------
+    // Accounts
+    // ---------------------------------------------------------------------
+    match /lectures/{doc} {
+      allow read: if true;
+      // Self signup creates a plain lecturer account.
+      allow create: if isSignedIn()
+        && request.auth.uid == doc
+        && storedRole(request.resource.data) == 'lecturer';
+      // Staff/admin can edit any lecturer; a lecturer can edit their own
+      // profile but cannot change their role or scope.
+      allow update: if isStaffOrAdmin()
+        || (isSignedIn()
+            && request.auth.uid == doc
+            && storedRole(request.resource.data) == storedRole(resource.data)
+            && request.resource.data.get('schoolId', 'qnu') == resource.data.get('schoolId', 'qnu')
+            && request.resource.data.get('facultyId', '') == resource.data.get('facultyId', ''));
+      allow delete: if isSignedIn() && request.auth.uid == doc;
+    }
+
+    match /students/{doc} {
+      allow read: if true;
+      allow create: if isSignedIn() && request.auth.uid == doc;
+      allow update: if isStaffOrAdmin() || (isSignedIn() && request.auth.uid == doc);
+      allow delete: if isSignedIn() && request.auth.uid == doc;
+    }
+
+    // ---------------------------------------------------------------------
+    // Timetable (managed by staff/admin only)
+    // ---------------------------------------------------------------------
+    match /schedule_sessions/{doc} {
+      allow read: if true;
+      allow write: if isStaffOrAdmin();
+    }
+
+    // Active semester per school: `app_config/timetable` (default school) and
+    // `app_config/{schoolId}_timetable` for other schools.
+    match /app_config/{doc} {
+      allow read: if true;
+      allow write: if isStaffOrAdmin();
+    }
+
+    // ---------------------------------------------------------------------
+    // Session-linked attendance
+    // `session_attendance/{sessionId}_{yyyyMMdd}`
+    // ---------------------------------------------------------------------
+    match /session_attendance/{docId} {
+      allow read: if isSignedIn();
+      // A lecturer opens attendance for their own session.
+      allow create: if isSignedIn()
+        && request.resource.data.lecturerUid == request.auth.uid
+        && exists(/databases/$(database)/documents/lectures/$(request.auth.uid));
+      // The lecturer who opened it can update/close it. A student may only add
+      // their own entry to the `students` map while the sheet is open, not
+      // expired and for their own class.
+      allow update: if isSignedIn() && (
+        resource.data.lecturerUid == request.auth.uid ||
+        (resource.data.get('closed', false) != true
+         && resource.data.expiresAt > request.time
+         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['students'])
+         && request.resource.data.students.diff(resource.data.students).affectedKeys().hasOnly([request.auth.uid])
+         && get(/databases/$(database)/documents/students/$(request.auth.uid)).data.maLop == resource.data.maLop)
+      );
+      allow delete: if isSignedIn() && resource.data.lecturerUid == request.auth.uid;
+    }
+
+    // ---------------------------------------------------------------------
+    // Legacy module-based QR attendance (kept unchanged)
+    // ---------------------------------------------------------------------
+    match /courses/{doc} {
+      allow read: if true;
+      allow write: if isSignedIn();
+    }
+
+    // Modules, attendance and attendance_summary live in subcollections.
+    match /courses/{courseId}/{document=**} {
+      allow read, write: if isSignedIn();
+    }
+
+    // Announcements.
+    match /lectureMessages/{doc} {
+      allow read, write: if isSignedIn();
+    }
+    match /sentMessages/{doc} {
+      allow read, write: if isSignedIn();
+    }
+
+    // Everything else is denied unless a rule above allows it.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

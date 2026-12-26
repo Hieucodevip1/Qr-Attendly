@@ -1,0 +1,223 @@
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:get/get.dart';
+import 'package:get_storage/get_storage.dart';
+
+import 'package:qr_attendly/bindings/LectureBindings.dart';
+import 'package:qr_attendly/bindings/SharedBindings.dart';
+import 'package:qr_attendly/bindings/StudentBindings.dart';
+import 'package:qr_attendly/config/theme.dart';
+
+import 'package:qr_attendly/controllers/Shared/UserSessionController.dart';
+import 'package:qr_attendly/controllers/Shared/ThemeController.dart'; //
+import 'package:qr_attendly/controllers/Shared/LocaleController.dart';
+import 'package:qr_attendly/controllers/Shared/SemesterController.dart';
+import 'package:qr_attendly/translations/AppTranslations.dart';
+import 'package:qr_attendly/firebase_options.dart';
+import 'package:qr_attendly/views/lecturers/announcementHistory.dart';
+import 'package:qr_attendly/views/shared/PrivacyPolicy.dart';
+import 'package:qr_attendly/views/shared/TermsConidtion.dart';
+
+// Shared Views
+import 'package:qr_attendly/views/shared/Welcome.dart';
+import 'package:qr_attendly/views/shared/Role.dart';
+import 'package:qr_attendly/views/shared/Settings.dart';
+import 'package:qr_attendly/views/shared/ImportSchedule.dart';
+import 'package:qr_attendly/views/shared/TimetableAdmin.dart';
+import 'package:qr_attendly/views/shared/attendance.dart';
+import 'package:qr_attendly/views/shared/Notifications.dart';
+import 'package:qr_attendly/views/shared/About.dart';
+
+// Student Views
+import 'package:qr_attendly/views/students/Dashboard.dart';
+import 'package:qr_attendly/views/students/Module.dart';
+import 'package:qr_attendly/views/students/Navigation.dart';
+import 'package:qr_attendly/views/students/Profile.dart';
+import 'package:qr_attendly/views/students/Scanqr.dart';
+import 'package:qr_attendly/views/students/Schedule.dart';
+import 'package:qr_attendly/views/students/SignHistory.dart';
+import 'package:qr_attendly/views/students/SigninStudent.dart';
+import 'package:qr_attendly/views/students/SignupStudent.dart';
+
+// Lecture Views
+import 'package:qr_attendly/views/lecturers/Dashboard.dart';
+import 'package:qr_attendly/views/lecturers/Announcement.dart';
+import 'package:qr_attendly/views/lecturers/GenerateQr.dart';
+import 'package:qr_attendly/views/lecturers/Profile.dart';
+import 'package:qr_attendly/views/lecturers/SigninLecture.dart';
+import 'package:qr_attendly/views/lecturers/SignupLecture.dart';
+import 'package:qr_attendly/views/lecturers/StudentList.dart';
+import 'package:qr_attendly/views/lecturers/SessionQr.dart';
+import 'package:qr_attendly/views/lecturers/attendance.dart';
+import 'package:qr_attendly/views/lecturers/navigation.dart';
+import 'package:qr_attendly/views/lecturers/schedule.dart';
+
+//Background initialization in push notification
+Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
+  await Firebase.initializeApp();
+  debugPrint('📥 Background message received: ${message.messageId}');
+}
+
+//implement global navigation for ontap pushNotification behaviour
+
+final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
+
+void main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  // Init Firebase. Placeholder credentials mean this can fail before the real
+  // flutterfire config is supplied; keep the UI usable in that case.
+  bool firebaseReady = false;
+  try {
+    await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+    firebaseReady = true;
+    // Register background message handler
+    FirebaseMessaging.onBackgroundMessage(_firebaseMessagingBackgroundHandler);
+  } catch (error) {
+    debugPrint('Firebase initialization skipped: $error');
+  }
+  await GetStorage.init();
+
+  Get.put(UserSessionController());
+  Get.put(ThemeController()); // ✅ Inject ThemeController
+  Get.put(LocaleController()); // Language setting (English / Vietnamese)
+  Get.put(SemesterController(), permanent: true); // Active semester (TKB)
+  // Auth and role check
+  final box = GetStorage();
+  final user = firebaseReady ? FirebaseAuth.instance.currentUser : null;
+  final role = box.read('role');
+  String initialRoute = '/';
+  if (user != null && role != null) {
+    if (role == 'student') {
+      initialRoute = '/StudentNavigation';
+    } else if (role == 'lecture') {
+      initialRoute = '/LectureNavigation';
+    }
+  }
+
+  runApp(MyApp(initialRoute: initialRoute)); //
+}
+
+class MyApp extends StatelessWidget {
+  final String initialRoute;
+  const MyApp({super.key, required this.initialRoute});
+
+  @override
+  Widget build(BuildContext context) {
+    final themeController = Get.find<ThemeController>(); // Get theme controller
+    final localeController = Get.find<LocaleController>();
+
+    return Obx(
+      () => GetMaterialApp(
+        navigatorKey: navigatorKey,
+        debugShowCheckedModeBanner: false,
+        initialRoute: initialRoute, // ← Dynamic
+        locale: localeController.currentLocale.value,
+        fallbackLocale: LocaleController.englishLocale,
+        localizationsDelegates: const [
+          GlobalMaterialLocalizations.delegate,
+          GlobalWidgetsLocalizations.delegate,
+          GlobalCupertinoLocalizations.delegate,
+        ],
+        supportedLocales: const [
+          LocaleController.vietnameseLocale,
+          LocaleController.englishLocale,
+        ],
+        translations: AppTranslations(),
+        theme: lightmode,
+        darkTheme: darkmode, // Optional: customize your dark theme here
+        themeMode:
+            themeController.isDarkMode.value ? ThemeMode.dark : ThemeMode.light,
+        getPages: [
+          // Shared
+          GetPage(name: '/', page: () => WelcomePage()),
+          GetPage(name: '/Settings', page: () => Settings()),
+          GetPage(name: '/ImportSchedule', page: () => const ImportSchedule()),
+          GetPage(
+            name: '/TimetableAdmin',
+            page: () => TimetableAdmin(),
+            binding: TimetableAdminBinding(),
+          ),
+          GetPage(name: '/Notification', page: () => Notifications()),
+          GetPage(name: '/About', page: () => AboutAppPage()),
+          GetPage(name: '/PrivacyPolicy', page: () => PrivacyPolicy()),
+          GetPage(name: '/TermsConditions', page: () => TermsCondition()),
+          GetPage(
+            name: '/Role',
+            page: () => Role(),
+            binding: RoleBinding(),
+            transition: Transition.cupertino,
+          ),
+
+          // Students
+          GetPage(name: '/StudentDashboard', page: () => StudentDashboard()),
+          GetPage(name: '/StudentNavigation', page: () => StudentNavigation()),
+          GetPage(name: '/Signin_student', page: () => SigninStudent()),
+          GetPage(name: '/Signup_student', page: () => SignupStudent()),
+          GetPage(name: '/Student_Profile', page: () => ProfileStudent()),
+          GetPage(
+            name: '/Modules',
+            page: () => Modules(),
+            binding: ModuleBinding(),
+          ),
+          GetPage(
+            name: '/StudentSchedule',
+            page: () => StudentSchedule(),
+            binding: StudentScheduleBinding(),
+          ),
+          GetPage(
+            name: '/SignHistory',
+            page: () => SignHistory(),
+            transition: Transition.cupertino,
+            binding: SignHistoryBinding(),
+          ),
+          GetPage(
+            name: '/StudentAttendance',
+            page: () => StudentAttendance(),
+            binding: StudentAttendanceBinding(),
+          ),
+          GetPage(
+            name: '/Scanqr',
+            page: () => Scanqr(),
+            binding: ScanqrBinding(),
+          ),
+
+          // Lectures
+          GetPage(name: '/LectureDashboard', page: () => LectureDashboard()),
+          GetPage(name: '/LectureNavigation', page: () => LectureNavigation()),
+          GetPage(name: '/Signin_lecture', page: () => SigninLecture()),
+          GetPage(name: '/Signup_lecture', page: () => SignupLecture()),
+          GetPage(name: '/Lecture_Profile', page: () => ProfileLecture()),
+          GetPage(name: '/GenerateQr', page: () => GenerateQr()),
+          GetPage(name: '/Announcement', page: () => Announcement()),
+          GetPage(
+            name: '/AnnouncementHistory',
+            page: () => Announcementhistory(),
+          ),
+          GetPage(
+            name: '/StudentList',
+            page: () => StudentList(),
+            binding: LectureStudentListBinding(),
+          ),
+          GetPage(
+            name: '/LectureAttendance',
+            page: () => LectureAttendance(),
+            binding: LectureAttendanceBinding(),
+          ),
+          GetPage(
+            name: '/LectureSchedule',
+            page: () => LectureSchedule(),
+            binding: LectureSheduleBinding(),
+          ),
+          GetPage(
+            name: '/SessionQr',
+            page: () => SessionQr(),
+            binding: SessionQrBinding(),
+          ),
+        ],
+      ),
+    );
+  }
+}

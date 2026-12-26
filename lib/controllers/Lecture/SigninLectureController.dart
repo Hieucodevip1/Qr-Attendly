@@ -1,0 +1,264 @@
+import 'dart:async';
+
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/material.dart';
+import 'package:get/get.dart';
+import 'package:get_storage/get_storage.dart';
+import 'package:qr_attendly/models/UserScope.dart';
+import 'package:qr_attendly/services/NotificationServices.dart';
+import 'package:qr_attendly/services/OrgService.dart';
+import '../../utils/showAlert.dart'; // Make sure this points to your showAlert file
+
+class SigninLectureController extends GetxController {
+  final TextEditingController lectureIdController = TextEditingController();
+  final TextEditingController passwordController = TextEditingController();
+  final RxBool obscureText = true.obs;
+
+  var schools = <SchoolInfo>[].obs;
+  var selectedSchoolId = UserScope.defaultSchoolId.obs;
+  var selectedSchoolName = ''.obs;
+  var previewScope = Rxn<UserScope>();
+  var previewMismatch = false.obs;
+  var idInput = ''.obs;
+
+  final FirebaseAuth _auth = FirebaseAuth.instance;
+  final FirebaseFirestore _firestore = FirebaseFirestore.instance;
+  final box = GetStorage();
+
+  StreamSubscription<List<SchoolInfo>>? _schoolsSub;
+  Worker? _idWorker;
+  Worker? _schoolWorker;
+
+  String get contextSchoolName => selectedSchoolName.value.isNotEmpty
+      ? selectedSchoolName.value
+      : selectedSchoolId.value;
+
+  @override
+  void onInit() {
+    super.onInit();
+    _schoolsSub = OrgService.watchSchools().listen((list) {
+      schools.assignAll(list);
+      if (selectedSchoolName.value.isEmpty) {
+        final match = list.where((s) => s.id == selectedSchoolId.value);
+        if (match.isNotEmpty) {
+          selectedSchoolName.value = match.first.name;
+        } else if (list.isNotEmpty) {
+          selectedSchoolName.value = list.first.name;
+          selectedSchoolId.value = list.first.id;
+        }
+      }
+    }, onError: (_) {});
+
+    _idWorker = debounce(idInput, (_) => _preview(), time: const Duration(milliseconds: 350));
+    _schoolWorker = ever(selectedSchoolId, (_) => _preview());
+  }
+
+  void onIdChanged(String value) => idInput.value = value.trim();
+
+  void selectSchoolByName(String? value) {
+    if (value == null || value.isEmpty) return;
+    for (final s in schools) {
+      if (s.name == value) {
+        selectedSchoolName.value = s.name;
+        selectedSchoolId.value = s.id;
+        return;
+      }
+    }
+  }
+
+  void togglePasswordVisibility() {
+    obscureText.value = !obscureText.value;
+  }
+
+  /// Live lookup so the user sees which school/faculty the account belongs to
+  /// before pressing "Sign in".
+  Future<void> _preview() async {
+    final id = idInput.value.trim();
+    if (id.isEmpty) {
+      previewScope.value = null;
+      previewMismatch.value = false;
+      return;
+    }
+    try {
+      final query = await _firestore
+          .collection('lectures')
+          .where('lectureId', isEqualTo: id)
+          .get();
+      if (query.docs.isEmpty) {
+        previewScope.value = null;
+        previewMismatch.value = false;
+        return;
+      }
+      final schoolId = selectedSchoolId.value;
+      final match = query.docs.where(
+        (d) => OrgService.schoolIdOf(d.data()) == schoolId,
+      );
+      if (match.isEmpty) {
+        previewScope.value = null;
+        previewMismatch.value = true;
+        return;
+      }
+      previewMismatch.value = false;
+      previewScope.value = await OrgService.scopeFromAccountDoc(
+        match.first.data(),
+        fallbackRole: UserScope.roleLecturer,
+      );
+    } catch (_) {
+      previewScope.value = null;
+      previewMismatch.value = false;
+    }
+  }
+
+  void _showLoading() {
+    Get.dialog(
+      const Center(child: CircularProgressIndicator()),
+      barrierDismissible: false,
+    );
+  }
+
+  void _hideLoading() {
+    if (Get.isDialogOpen ?? false) Get.back();
+  }
+
+  Future<void> login() async {
+    final lectureId = lectureIdController.text.trim();
+    final password = passwordController.text;
+
+    if (lectureId.isEmpty || password.isEmpty) {
+      showAlert('errorTitle'.tr, 'errFillAllFields'.tr, Colors.red);
+      return;
+    }
+
+    _showLoading();
+
+    try {
+      final query =
+          await _firestore
+              .collection('lectures')
+              .where('lectureId', isEqualTo: lectureId)
+              .get();
+
+      if (query.docs.isEmpty) {
+        _hideLoading();
+        showAlert(
+          'errLoginFailed'.tr,
+          'errLectureIdNotFound'.tr,
+          Colors.red,
+        );
+        return;
+      }
+
+      final schoolId = selectedSchoolId.value;
+      final match = query.docs.where(
+        (d) => OrgService.schoolIdOf(d.data()) == schoolId,
+      );
+      if (match.isEmpty) {
+        _hideLoading();
+        showAlert(
+          'errLoginFailed'.tr,
+          'errAccountDifferentSchool'.trArgs([contextSchoolName]),
+          Colors.red,
+        );
+        return;
+      }
+
+      final doc = match.first;
+      final email = doc.data()['email'];
+      final scope = await OrgService.scopeFromAccountDoc(
+        doc.data(),
+        fallbackRole: UserScope.roleLecturer,
+      );
+
+      await _auth.signInWithEmailAndPassword(email: email, password: password);
+
+      box.write('role', 'lecture');
+      box.write('schoolId', scope.schoolId);
+      //notification listener
+      if (!kIsWeb) {
+        NotificationService.initialize().catchError((error) {
+          debugPrint('Notification setup skipped: $error');
+        });
+      }
+
+      _hideLoading();
+      showAlert('successTitle'.tr, 'msgLoginSuccess'.tr, Colors.green);
+
+      Get.offAllNamed('/LectureNavigation');
+    } on FirebaseAuthException catch (e) {
+      _hideLoading();
+      showAlert(
+        'errLoginFailed'.tr,
+        e.message ?? 'errAuthFailed'.tr,
+        Colors.red,
+      );
+    } catch (e) {
+      _hideLoading();
+      showAlert(
+        'errorTitle'.tr,
+        'errUnexpected'.trArgs(['$e']),
+        Colors.red,
+      );
+    }
+  }
+
+  Future<void> resetPassword() async {
+    final lectureId = lectureIdController.text.trim();
+
+    if (lectureId.isEmpty) {
+      showAlert(
+        'inputRequired'.tr,
+        'msgEnterLectureId'.tr,
+        Colors.orange,
+      );
+      return;
+    }
+
+    try {
+      final query =
+          await _firestore
+              .collection('lectures')
+              .where('lectureId', isEqualTo: lectureId)
+              .get();
+
+      final schoolId = selectedSchoolId.value;
+      final match = query.docs.where(
+        (d) => OrgService.schoolIdOf(d.data()) == schoolId,
+      );
+      if (match.isEmpty) {
+        showAlert(
+          'errorTitle'.tr,
+          'errLectureIdNotFound'.tr,
+          Colors.red,
+        );
+        return;
+      }
+
+      final email = match.first.data()['email'];
+
+      await _auth.sendPasswordResetEmail(email: email);
+      showAlert(
+        'msgPasswordReset'.tr,
+        'msgCheckEmailReset'.tr,
+        Colors.green,
+      );
+    } catch (e) {
+      showAlert(
+        'errorTitle'.tr,
+        'errResetFailed'.trArgs(['$e']),
+        Colors.red,
+      );
+    }
+  }
+
+  @override
+  void onClose() {
+    _schoolsSub?.cancel();
+    _idWorker?.dispose();
+    _schoolWorker?.dispose();
+    lectureIdController.dispose();
+    passwordController.dispose();
+    super.onClose();
+  }
+}
