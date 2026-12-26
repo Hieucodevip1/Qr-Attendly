@@ -40,7 +40,7 @@ An outsider cannot import or see another school's schedule.
 ## Import specification
 
 Excel: Save As CSV UTF-8 (comma delimited) or copy TSV from a sheet. Native XLSX
-is not supported. First line must be exactly:
+is not supported. The original nine-column format remains accepted:
 
 ```csv
 sessionId,semester,courseCode,title,room,startAt,endAt,lecturerUid,studentUids
@@ -61,3 +61,31 @@ schedule is manual, not synced with a school API. Roster capped at 200, week at 
 sessions. Editing/deleting sessions, importing actual XLSX, external API integration
 and attendance are later work. The index file is for local testing; review existing
 cloud indexes before any future deployment.
+
+## Extended timetable (session details)
+
+The new template includes nine optional columns after the existing columns.
+Blank optional cells are allowed; include all separators in the extended format.
+The legacy format keeps working and missing details display as a dash.
+
+```csv
+sessionId,semester,courseCode,title,room,startAt,endAt,lecturerUid,studentUids,academicYear,sectionCode,classCode,groupCode,lecturerName,credits,periodStart,periodEnd,academicWeek
+example-02,HK1,IT101,Flutter,B202,2026-12-28T13:00:00+07:00,2026-12-28T14:40:00+07:00,demo-api-lecturer,demo-api-student,2026-2027,DEMO-IT101-01,IT01,01,Demo Lecturer,3,6,7,19
+```
+
+- `sectionCode`: course section identifier, distinct from course code and class code.
+- `academicYear` and `semester`: school-defined labels. `academicWeek`: 1–60.
+- `credits`: number greater than 0 up to 60, optionally with two decimal places.
+- `periodStart` and `periodEnd`: optional pair, 1–48, with end >= start.
+- `lecturerName`: school-provided display name; authorization still uses the validated UID.
+- Times are explicit timestamps regardless of period numbering. There is no global period-to-time
+  assumption. Recurring academic-week patterns, period configuration UI, actual XLSX and
+  external-school adapters are future work; use one row per actual occurrence for now.
+- Student and lecturer can tap a session on the home or schedule screen. On schedule,
+  select a day; use the weekly grid on wider screens. All times use the school zone.
+  Attendance remains unavailable until the next branch. No student or lecturer UIDs are
+  added to the schedule DTO.
+
+For a previously started local emulator, rerun the seed command to refresh the two synthetic
+sessions with the new metadata, then restart Flutter. Imported test records are not edited by
+this change. Neither cloud data nor Firestore rules need migration.

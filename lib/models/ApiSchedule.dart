@@ -1,9 +1,14 @@
 class ApiScheduleSession {
   final String id, title, room, courseCode, semester;
+  final String academicYear, sectionCode, classCode, groupCode, lecturerName;
+  final num? credits;
+  final int? periodStart, periodEnd, academicWeek;
   final DateTime startAt, endAt;
   const ApiScheduleSession({
     required this.id, required this.title, required this.room,
     required this.startAt, required this.endAt, this.courseCode = '', this.semester = '',
+    this.academicYear = '', this.sectionCode = '', this.classCode = '', this.groupCode = '',
+    this.lecturerName = '', this.credits, this.periodStart, this.periodEnd, this.academicWeek,
   });
 
   factory ApiScheduleSession.fromJson(Map<String, dynamic> json) {
@@ -15,9 +20,27 @@ class ApiScheduleSession {
         !end.isAfter(start)) {
       throw const FormatException('Invalid schedule session.');
     }
+    String optionalText(String key, int max) {
+      final value = json[key];
+      return value is String && value.length <= max ? value.trim() : '';
+    }
+    int? optionalInt(String key, int max) {
+      final value = json[key];
+      return value is int && value >= 1 && value <= max ? value : null;
+    }
+    final pStart = optionalInt('periodStart', 48);
+    final pEnd = optionalInt('periodEnd', 48);
+    final validPeriods = pStart != null && pEnd != null && pEnd >= pStart;
+    final value = json['credits'];
     return ApiScheduleSession(id: id, title: title, room: room, startAt: start, endAt: end,
       courseCode: json['courseCode'] is String ? json['courseCode'] as String : '',
-      semester: json['semester'] is String ? json['semester'] as String : '');
+      semester: optionalText('semester', 80),
+      academicYear: optionalText('academicYear', 30), sectionCode: optionalText('sectionCode', 80),
+      classCode: optionalText('classCode', 80), groupCode: optionalText('groupCode', 40),
+      lecturerName: optionalText('lecturerName', 160),
+      credits: value is num && value.isFinite && value > 0 && value <= 60 ? value : null,
+      periodStart: validPeriods ? pStart : null, periodEnd: validPeriods ? pEnd : null,
+      academicWeek: optionalInt('academicWeek', 60));
   }
 }
 

@@ -1,0 +1,90 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:get/get.dart';
+import 'package:qr_attendly/models/ApiSchedule.dart';
+import 'package:qr_attendly/translations/AppTranslations.dart';
+import 'package:qr_attendly/views/shared/SchoolWeekSchedule.dart';
+
+ApiSchedule sampleSchedule(String role) => ApiSchedule(
+  schoolId: 'demo-a', role: role, source: 'demo',
+  timeZone: 'Asia/Ho_Chi_Minh', weekStart: '2026-12-21', weekEnd: '2026-12-28',
+  sessions: [
+    ApiScheduleSession(id:'monday',title:'Testing course',room:'B101',courseCode:'IT101',
+      startAt:DateTime.utc(2026,12,21,2),endAt:DateTime.utc(2026,12,21,4),
+      lecturerName:'Demo Lecturer',sectionCode:'DEMO-IT101-01',academicYear:'2026-2027',
+      semester:'HK1',academicWeek:18,periodStart:1,periodEnd:2,credits:3),
+    ApiScheduleSession(id:'tuesday',title:'Database course',room:'B102',
+      startAt:DateTime.utc(2026,12,22,2),endAt:DateTime.utc(2026,12,22,4)),
+  ],
+);
+
+Widget screen(String role,{required ValueChanged<int> change, Locale locale=const Locale('vi','VN')}) =>
+    GetMaterialApp(translations:AppTranslations(),locale:locale,
+      fallbackLocale:const Locale('en','US'),
+      supportedLocales:const [Locale('vi','VN'),Locale('en','US')],
+      localizationsDelegates:GlobalMaterialLocalizations.delegates,
+      theme:ThemeData(brightness:role=='lecturer'?Brightness.dark:Brightness.light),
+      builder:(context,child)=>MediaQuery(data:MediaQuery.of(context).copyWith(
+        textScaler:const TextScaler.linear(1.15)),child:child!),
+      home:Scaffold(body:ListView(padding:const EdgeInsets.all(16),children:[
+        SchoolWeekSchedule(schedule:sampleSchedule(role),schoolName:'Demo School',
+          weekOffset:0,onWeekChanged:change,onRefresh:(){},now:DateTime.utc(2026,12,21,3)),
+      ])));
+
+void main(){
+  for(final role in ['student','lecturer']){
+    testWidgets('week agenda and session details fit a narrow phone: $role',(tester) async {
+      tester.view.physicalSize=const Size(320,720);
+      tester.view.devicePixelRatio=1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      int? target;
+      await tester.pumpWidget(screen(role,change:(n)=>target=n));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(),isNull);
+      expect(find.text('Testing course'),findsOneWidget);
+      expect(find.text('Database course'),findsNothing);
+      await tester.tap(find.byKey(const Key('tt-day-2')));
+      await tester.pumpAndSettle();
+      expect(find.text('Database course'),findsOneWidget);
+      expect(find.text('Testing course'),findsNothing);
+      await tester.tap(find.byKey(const Key('tt-day-1')));
+      await tester.pumpAndSettle();
+      final tile=find.byKey(const Key('tt-session-monday'));
+      await tester.ensureVisible(tile);
+      await tester.pumpAndSettle();
+      await tester.tap(tile.hitTestable());
+      await tester.pumpAndSettle();
+      expect(find.byType(SchoolSessionDetail),findsOneWidget);
+      expect(find.text('Testing course'),findsOneWidget);
+      expect(find.text('Demo School'),findsOneWidget);
+      final section=find.text('DEMO-IT101-01');
+      await tester.ensureVisible(section);
+      await tester.pumpAndSettle();
+      expect(section,findsOneWidget);
+      expect(tester.takeException(),isNull);
+      await tester.tap(find.byKey(const Key('tt-detail-back')));
+      await tester.pumpAndSettle();
+      final next=find.byKey(const Key('tt-next-week'));
+      await tester.ensureVisible(next);
+      await tester.pumpAndSettle();
+      await tester.tap(next.hitTestable());
+      expect(target,1);
+      expect(tester.takeException(),isNull);
+    });
+  }
+  testWidgets('desktop weekly grid switches to all seven days',(tester) async {
+    tester.view.physicalSize=const Size(960,800);
+    tester.view.devicePixelRatio=1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(screen('student',change:(_){},locale:const Locale('en','US')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('tt-toggle-grid')));
+    await tester.pumpAndSettle();
+    expect(find.text('Testing course'),findsOneWidget);
+    expect(find.text('Database course'),findsOneWidget);
+    expect(tester.takeException(),isNull);
+  });
+}

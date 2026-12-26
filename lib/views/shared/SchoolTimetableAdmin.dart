@@ -17,7 +17,8 @@ class SchoolTimetableAdmin extends StatefulWidget {
 }
 
 class _SchoolTimetableAdminState extends State<SchoolTimetableAdmin> {
-  static const header = 'sessionId,semester,courseCode,title,room,startAt,endAt,lecturerUid,studentUids';
+  static const header = 'sessionId,semester,courseCode,title,room,startAt,endAt,lecturerUid,studentUids,'
+      'academicYear,sectionCode,classCode,groupCode,lecturerName,credits,periodStart,periodEnd,academicWeek';
   final zone = TextEditingController(text: RestApiConfig.localDemo ? 'Asia/Ho_Chi_Minh' : '');
   final csv = TextEditingController(text: header);
   QrApiClient? client;
@@ -92,9 +93,12 @@ class _SchoolTimetableAdminState extends State<SchoolTimetableAdmin> {
   }
 
   void sample() {
-    final start = DateTime.now().toUtc().add(const Duration(days: 2));
-    final end = start.add(const Duration(hours: 1));
-    csv.text = '$header\ntrial-${start.millisecondsSinceEpoch},2026-2027,IT101,Flutter Demo,B202,${start.toIso8601String()},${end.toIso8601String()},demo-api-lecturer,demo-api-student';
+    // The demo school is in Asia/Ho_Chi_Minh; use a fixed local afternoon slot.
+    // Date arithmetic here is only for the synthetic example, never real imports.
+    final localDay = DateTime.now().toUtc().add(const Duration(days: 2, hours: 7));
+    final start = DateTime.utc(localDay.year, localDay.month, localDay.day, 6);
+    final end = start.add(const Duration(hours: 1, minutes: 40));
+    csv.text = '$header\ntrial-${start.millisecondsSinceEpoch},HK1,IT101,Flutter Demo,B202,${start.toIso8601String()},${end.toIso8601String()},demo-api-lecturer,demo-api-student,2026-2027,DEMO-IT101-01,DEMO-IT01,01,Demo Lecturer,3,6,7,';
     invalidate();
   }
 
@@ -131,6 +135,8 @@ class _SchoolTimetableAdminState extends State<SchoolTimetableAdmin> {
             decoration: const InputDecoration(labelText: 'Time zone (IANA)', hintText: 'Asia/Ho_Chi_Minh', border: OutlineInputBorder())),
           const SizedBox(height: 12),
           Text('ttColumns'.tr, style: TextStyle(color: p.muted)),
+          const SizedBox(height: 6),
+          Text('ttExtendedColumns'.tr, style: TextStyle(color: p.muted, fontSize: 12)),
           const SizedBox(height: 8),
           Wrap(spacing: 8, runSpacing: 8, children: [
             OutlinedButton.icon(onPressed: busy ? null : pick, icon: const Icon(Icons.upload_file), label: Text('ttChoose'.tr)),
@@ -151,7 +157,14 @@ class _SchoolTimetableAdminState extends State<SchoolTimetableAdmin> {
             for (final row in rows) Padding(padding: const EdgeInsets.symmetric(vertical: 6),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text("${row['courseCode']} · ${row['title']}", style: TextStyle(color: p.ink, fontWeight: FontWeight.w600)),
-                Text("${row['room']} · ${row['semester']}\n${row['startAt']} – ${row['endAt']}\n${'student'.tr}: ${row['studentCount']}",
+                Text([
+                  row['room'], row['semester'], row['academicYear'], row['sectionCode'],
+                  row['groupCode'], row['lecturerName'],
+                  if (row['periodStart'] != null && row['periodEnd'] != null)
+                    "${'ttPeriod'.tr} ${row['periodStart']}–${row['periodEnd']}",
+                ].where((v) => v != null && v.toString().isNotEmpty).join(' · '),
+                  style: TextStyle(color: p.muted)),
+                Text("${row['startAt']} – ${row['endAt']}\n${'student'.tr}: ${row['studentCount']}",
                   style: TextStyle(color: p.muted)),
               ])),
             FilledButton(onPressed: busy ? null : () => run('import'),

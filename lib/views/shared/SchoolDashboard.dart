@@ -142,7 +142,7 @@ class _SchoolDashboardState extends State<SchoolDashboard> {
           ..._heading(p, _scheduleTitle),
           if (RestApiConfig.configured)
             SchoolSchedulePanel(uid: widget.accountUid, schoolId: widget.membership.schoolId,
-              role: widget.membership.role)
+              role: widget.membership.role, schoolName: widget.schoolName)
           else _connectionCard(p, Icons.calendar_month_outlined, 'dashboardScheduleUnavailable'.tr),
         ];
       case 2:
@@ -228,7 +228,7 @@ class _SchoolDashboardState extends State<SchoolDashboard> {
     const SizedBox(height: 8),
     if (RestApiConfig.configured)
       SchoolSchedulePanel(uid: widget.accountUid, schoolId: widget.membership.schoolId,
-        role: widget.membership.role, todayOnly: true)
+        role: widget.membership.role, todayOnly: true, schoolName: widget.schoolName)
     else _connectionCard(p, Icons.calendar_today_outlined, 'dashboardScheduleUnavailable'.tr),
     const SizedBox(height: 20),
     _actionTile(p, Icons.event_busy_outlined, 'dashboardLeave'.tr,

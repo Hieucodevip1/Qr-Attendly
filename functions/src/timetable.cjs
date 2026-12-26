@@ -10,6 +10,54 @@ class TimetableError extends Error {
 const invalid = message => new TimetableError(400, 'INVALID_TIMETABLE', message);
 const conflict = message => new TimetableError(409, 'TIMETABLE_CONFLICT', message);
 const header = ['sessionId','semester','courseCode','title','room','startAt','endAt','lecturerUid','studentUids'];
+// The original nine-column format remains valid. The extended template
+// appends optional display metadata; explicit timestamps remain authoritative.
+const extendedHeader = [...header,'academicYear','sectionCode','classCode','groupCode',
+  'lecturerName','credits','periodStart','periodEnd','academicWeek'];
+const metadataTextLimits={academicYear:30,sectionCode:80,classCode:80,groupCode:40,lecturerName:160};
+const cleanText=(v,max)=>typeof v==='string'&&v.trim().length>0&&v.length<=max&&!/[\x00-\x1f\x7f]/.test(v);
+const boundedInt=(v,max)=>Number.isInteger(v)&&v>=1&&v<=max;
+
+function metadataDto(data) {
+  const result={};
+  for(const [key,max] of Object.entries(metadataTextLimits)){
+    if(cleanText(data[key],max)) result[key]=data[key].trim();
+  }
+  if(typeof data.credits==='number'&&Number.isFinite(data.credits)&&data.credits>0&&data.credits<=60)
+    result.credits=data.credits;
+  if(boundedInt(data.periodStart,48)&&boundedInt(data.periodEnd,48)&&data.periodEnd>=data.periodStart){
+    result.periodStart=data.periodStart; result.periodEnd=data.periodEnd;
+  }
+  if(boundedInt(data.academicWeek,60))result.academicWeek=data.academicWeek;
+  return result;
+}
+function parseMetadata(row,n) {
+  const keys=extendedHeader.slice(header.length);
+  const fields=Object.fromEntries(keys.map((key,i)=>[key,row[header.length+i]||'']));
+  const data={};
+  for(const [key,max] of Object.entries(metadataTextLimits)){
+    if(fields[key]){
+      if(!cleanText(fields[key],max))throw invalid('Row '+n+': invalid '+key+'.');
+      data[key]=fields[key];
+    }
+  }
+  if(fields.credits){
+    if(!/^\d{1,2}(?:\.\d{1,2})?$/.test(fields.credits)||+fields.credits<=0||+fields.credits>60)
+      throw invalid('Row '+n+': invalid credits.');
+    data.credits=+fields.credits;
+  }
+  for(const [key,max] of [['periodStart',48],['periodEnd',48],['academicWeek',60]]){
+    if(fields[key]){
+      if(!/^\d{1,2}$/.test(fields[key])||!boundedInt(+fields[key],max))throw invalid('Row '+n+': invalid '+key+'.');
+      data[key]=+fields[key];
+    }
+  }
+  if((data.periodStart==null)!==(data.periodEnd==null)||
+      (data.periodStart!=null&&data.periodEnd<data.periodStart)){
+    throw invalid('Row '+n+': specify a valid start and end period together.');
+  }
+  return data;
+}
 const idPattern = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$/;
 const uidPattern = /^[a-zA-Z0-9_-]{1,128}$/;
 
@@ -54,14 +102,15 @@ function parseTable(raw) {
   }
   if(quoted) throw invalid('Unclosed CSV quotation.');
   endRow();
-  if(!rows.length || rows[0].length!==header.length || rows[0].some((v,i)=>v!==header[i])) {
+  const selectedHeader=[header,extendedHeader].find(h=>rows.length&&rows[0].length===h.length&&rows[0].every((v,i)=>v===h[i]));
+  if(!selectedHeader) {
     throw invalid('Incorrect CSV header. Use the supplied template.');
   }
   if(rows.length<2 || rows.length>21) throw invalid('Import 1–20 sessions at a time.');
   const ids=new Set(); let writes=1;
   const sessions=rows.slice(1).map((r,i)=>{
     const n=i+2;
-    if(r.length!==header.length) throw invalid('Row '+n+': incorrect number of columns.');
+    if(r.length!==selectedHeader.length) throw invalid('Row '+n+': incorrect number of columns.');
     const [sessionId,semester,courseCode,title,room,startRaw,endRaw,lecturerUid,students]=r;
     const studentUids=students.split('|').map(v=>v.trim());
     const startAt=parseIso(startRaw), endAt=parseIso(endRaw);
@@ -74,7 +123,8 @@ function parseTable(raw) {
       throw invalid('Row '+n+': invalid ID, date, assignment or duplicate value.');
     }
     ids.add(sessionId); writes+=2+studentUids.length;
-    return {sessionId,semester,courseCode,title,room,startAt,endAt,lecturerUid,studentUids};
+    return {sessionId,semester,courseCode,title,room,startAt,endAt,lecturerUid,studentUids,
+      ...(selectedHeader===extendedHeader?parseMetadata(r,n):{})};
   });
   if(writes>400) throw invalid('Too many assignments. Split the import into smaller batches.');
   assertNoConflicts(sessions, []);
@@ -128,4 +178,4 @@ function parseImport(body) {
   }
   return {timeZone:body.timeZone,sessions:parseTable(body.csv)};
 }
-module.exports={TimetableError,parseImport,parseTable,parseIso,assertNoConflicts,validTimeZone,weekWindow,header};
+module.exports={TimetableError,parseImport,parseTable,parseIso,assertNoConflicts,validTimeZone,weekWindow,header,extendedHeader,metadataDto};

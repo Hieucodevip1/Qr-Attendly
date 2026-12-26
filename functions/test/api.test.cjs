@@ -145,3 +145,25 @@ test('Firestore repository reads only the scoped server-owned projection', async
   assert.deepEqual(await repo.schedule('alice','demo-b','lecturer'),{source:'unconfigured',items:[]});
   assert.deepEqual(reads,['schools/demo-b/api_config/schedule']);
 });
+
+
+test('schedule DTO includes validated academic details without leaking member identities',()=>{
+  const stamp=iso=>({toDate:()=>new Date(iso)});
+  const base={title:'Demo',room:'A1',startAt:stamp('2026-01-01T08:00:00Z'),
+    endAt:stamp('2026-01-01T09:00:00Z'),lecturerUid:'private-lecturer',
+    studentUids:['private-student'],classCode:'IT01',sectionCode:'C101-05',
+    lecturerName:'Demo Lecturer',groupCode:'05',academicYear:'2026-2027',credits:3,
+    academicWeek:18,periodStart:1,periodEnd:2};
+  const dto=sessionDto('s',base);
+  assert.equal(dto.lecturerName,'Demo Lecturer');
+  assert.equal(dto.sectionCode,'C101-05');
+  assert.equal(dto.periodEnd,2);
+  assert.equal(dto.academicWeek,18);
+  assert.equal(dto.credits,3);
+  assert.equal(dto.lecturerUid,undefined);
+  assert.equal(dto.studentUids,undefined);
+  const bad=sessionDto('s',{...base,credits:'3',periodEnd:0,academicWeek:61});
+  assert.equal(bad.credits,undefined);
+  assert.equal(bad.academicWeek,undefined);
+  assert.equal(bad.periodStart,undefined);
+});

@@ -1,5 +1,5 @@
 'use strict';
-const {TimetableError,assertNoConflicts,validTimeZone,weekWindow} = require('./timetable.cjs');
+const {TimetableError,assertNoConflicts,validTimeZone,weekWindow,metadataDto} = require('./timetable.cjs');
 
 function isoDate(value) {
   const date = value && typeof value.toDate === 'function' ? value.toDate() : null;
@@ -15,7 +15,8 @@ function sessionDto(id, data) {
       typeof data.room !== 'string' || data.room.length > 120) return null;
   return {id, title:data.title, room:data.room, startAt, endAt,
     ...(typeof data.courseCode==='string' ? {courseCode:data.courseCode.slice(0,80)} : {}),
-    ...(typeof data.semester==='string' ? {semester:data.semester.slice(0,80)} : {})};
+    ...(typeof data.semester==='string' ? {semester:data.semester.slice(0,80)} : {}),
+    ...metadataDto(data)};
 }
 
 function createFirestoreRepository(db, now = () => new Date()) {
@@ -113,7 +114,7 @@ function createFirestoreRepository(db, now = () => new Date()) {
         return {schoolId,source,timeZone,published:publish,count:sessions.length,
           sessions:sessions.map(s=>({id:s.sessionId,title:s.title,room:s.room,courseCode:s.courseCode,
             semester:s.semester,startAt:s.startAt.toISOString(),endAt:s.endAt.toISOString(),
-            studentCount:s.studentUids.length}))};
+            studentCount:s.studentUids.length,...metadataDto(s)}))};
       });
     },
     async membership(uid, schoolId, role) {

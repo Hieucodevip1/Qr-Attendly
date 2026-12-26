@@ -44,8 +44,8 @@ async function main() {
   assert.equal((await get('/v1/schools/demo-api-other/timetable/roster',admin)).status,403);
   const start=new Date(Date.now()+2*86400000), end=new Date(start.getTime()+3600000);
   const id='smoke-'+Date.now();
-  const csv='sessionId,semester,courseCode,title,room,startAt,endAt,lecturerUid,studentUids\n'+
-    [id,'DEMO','IT101','Smoke import','B2',start.toISOString(),end.toISOString(),'demo-api-lecturer','demo-api-student'].join(',');
+  const csv='sessionId,semester,courseCode,title,room,startAt,endAt,lecturerUid,studentUids,academicYear,sectionCode,classCode,groupCode,lecturerName,credits,periodStart,periodEnd,academicWeek\n'+
+    [id,'DEMO','IT101','Smoke import','B2',start.toISOString(),end.toISOString(),'demo-api-lecturer','demo-api-student','2026-2027','SMOKE-01','DEMO-IT01','01','Demo Lecturer','3','1','2','18'].join(',');
   async function post(action,idToken,text=csv){
     return fetch(base+prefix+'/timetable/'+action,{method:'POST',
       headers:{Authorization:'Bearer '+idToken,'Content-Type':'application/json'},
@@ -54,7 +54,9 @@ async function main() {
   assert.equal((await post('import',student)).status,403);
   const preview=await post('preview',admin);
   assert.equal(preview.status,200);
-  assert.equal((await preview.json()).published,false);
+  const previewData=await preview.json();
+  assert.equal(previewData.published,false);
+  assert.equal(previewData.sessions[0].sectionCode,'SMOKE-01');
   const read=async (role,t)=> (await (await get(prefix+'/schedule?role='+role,t)).json()).items;
   assert.equal((await read('student',student)).some(s=>s.id===id),false);
   const fake=csv.replace(id,'bad-'+id).replace('demo-api-student','unknown-student');
@@ -63,7 +65,11 @@ async function main() {
   assert.equal(publication.status,200);
   assert.equal((await publication.json()).published,true);
   assert.equal((await post('import',admin)).status,409);
-  assert.equal((await read('student',student)).some(s=>s.id===id),true);
+  const imported=(await read('student',student)).find(s=>s.id===id);
+  assert.equal(imported.sectionCode,'SMOKE-01');
+  assert.equal(imported.lecturerName,'Demo Lecturer');
+  assert.equal(imported.credits,3);
+  assert.equal(imported.studentUids,undefined);
   assert.equal((await read('lecturer',lecturer)).some(s=>s.id===id),true);
   console.log('Emulator REST smoke test passed (Auth + Functions + Firestore + timetable).');
 }

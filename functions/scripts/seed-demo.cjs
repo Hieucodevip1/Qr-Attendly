@@ -56,7 +56,10 @@ async function seed() {
     ]) {
       const start = new Date(midnight.getTime()+hour*3600000);
       const end = new Date(start.getTime()+2*3600000);
-      const record={title, room:'DEMO-A101',semester:'DEMO',courseCode:id.toUpperCase(),
+      const record={title,room:'DEMO-A101',semester:'HK1',courseCode:id.toUpperCase(),
+        academicYear:'2026-2027',sectionCode:'DEMO-'+id.slice(-2),classCode:'DEMO-IT01',groupCode:'01',
+        lecturerName:'Demo Lecturer',credits:id==='demo-01'?3:4,
+        periodStart:hour===9?3:7,periodEnd:hour===9?4:8,
         startAt:Timestamp.fromDate(start), endAt:Timestamp.fromDate(end)};
       await schedule.doc(id).set(record);
       await school.collection('timetable_sessions').doc(id).set({...record,schoolId:'demo-api-school',

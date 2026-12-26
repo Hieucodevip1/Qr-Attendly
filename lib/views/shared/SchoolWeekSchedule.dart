@@ -1,0 +1,315 @@
+import 'package:flutter/material.dart';
+import 'package:get/get.dart';
+import 'package:intl/intl.dart';
+import 'package:timezone/data/latest.dart' as tzdata;
+import 'package:timezone/timezone.dart' as tz;
+import 'package:qr_attendly/models/ApiSchedule.dart';
+import 'package:qr_attendly/views/shared/AuthShell.dart';
+
+/// Renders only the timetable returned by the authorized REST endpoint.
+/// This widget has no Firestore or Auth dependency, so navigation and layout
+/// can be tested without a Firebase instance.
+class SchoolWeekSchedule extends StatefulWidget {
+  final ApiSchedule schedule;
+  final String schoolName;
+  final bool todayOnly;
+  final int weekOffset;
+  final ValueChanged<int> onWeekChanged;
+  final VoidCallback onRefresh;
+  final DateTime? now;
+
+  const SchoolWeekSchedule({super.key, required this.schedule,
+    this.schoolName = '', this.todayOnly = false, required this.weekOffset,
+    required this.onWeekChanged, required this.onRefresh, this.now});
+
+  @override
+  State<SchoolWeekSchedule> createState() => _SchoolWeekScheduleState();
+}
+
+class _SchoolWeekScheduleState extends State<SchoolWeekSchedule> {
+  static bool zonesReady = false;
+  static const dayKeys = ['ttMon', 'ttTue', 'ttWed', 'ttThu', 'ttFri', 'ttSat', 'ttSun'];
+  DateTime? selectedDay;
+  bool grid = false;
+
+  DateTime _day(DateTime value) => DateTime.utc(value.year, value.month, value.day);
+  DateTime _schoolTime(DateTime instant, tz.Location? zone) =>
+      zone == null ? instant.toLocal() : tz.TZDateTime.from(instant, zone);
+  tz.Location? _zone() {
+    if (!zonesReady) {
+      tzdata.initializeTimeZones();
+      zonesReady = true;
+    }
+    final name = widget.schedule.timeZone;
+    if (name == null) return null;
+    try { return tz.getLocation(name); } catch (_) { return null; }
+  }
+
+  Widget _panel(AuthPalette p, Widget child, {EdgeInsets padding = const EdgeInsets.all(14)}) =>
+      Container(padding: padding, decoration: BoxDecoration(color: p.panel,
+        border: Border.all(color: p.border), borderRadius: BorderRadius.circular(18)), child: child);
+
+  Widget _banner(AuthPalette p, String text) => Container(
+    margin: const EdgeInsets.only(bottom: 10), padding: const EdgeInsets.all(12),
+    decoration: BoxDecoration(color: p.accentSoft, borderRadius: BorderRadius.circular(12)),
+    child: Text(text, style: TextStyle(color: p.accent, fontWeight: FontWeight.w600)));
+
+  @override
+  Widget build(BuildContext context) {
+    final p = AuthPalette.of(context);
+    final schedule = widget.schedule;
+    final zone = _zone();
+    DateTime local(DateTime value) => _schoolTime(value, zone);
+    final today = _day(local(widget.now ?? DateTime.now()));
+    final parsed = DateTime.tryParse(schedule.weekStart ?? '');
+    final monday = parsed == null
+      ? today.subtract(Duration(days: today.weekday - DateTime.monday)).add(Duration(days: 7 * widget.weekOffset))
+      : _day(parsed);
+    final days = List.generate(7, (i) => monday.add(Duration(days: i)));
+    final rows = [...schedule.sessions]..sort((a,b) => a.startAt.compareTo(b.startAt));
+    final byDay = <DateTime, List<ApiScheduleSession>>{
+      for (final date in days) date: rows.where((row) => _day(local(row.startAt)) == date).toList(),
+    };
+    final activeDay = widget.todayOnly ? today :
+      (days.contains(selectedDay) ? selectedDay! :
+        days.contains(today) ? today :
+        days.firstWhere((date) => byDay[date]!.isNotEmpty, orElse: () => monday));
+    final visibleRows = rows.where((row) => _day(local(row.startAt)) == activeDay).toList();
+    final years = rows.map((row) => row.academicYear).where((s) => s.isNotEmpty).toSet();
+    final terms = rows.map((row) => row.semester).where((s) => s.isNotEmpty).toSet();
+    final weeks = rows.map((row) => row.academicWeek).whereType<int>().toSet();
+    final term = [
+      if (years.length == 1) years.single,
+      if (terms.length == 1) terms.single,
+      if (weeks.length == 1) '${'ttAcademicWeek'.tr} ${weeks.single}',
+      if (years.length > 1 || terms.length > 1) 'ttMultipleTerms'.tr,
+    ].join(' · ');
+    final timeLabel = zone == null ? 'apiScheduleDeviceTime'.tr :
+      '${'ttSchoolTime'.tr}: ${schedule.timeZone}';
+
+    return LayoutBuilder(builder: (context, constraints) {
+      final wide = constraints.maxWidth >= 650;
+      final showGrid = wide && grid && !widget.todayOnly;
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        if (schedule.demo || schedule.source == 'manual')
+          _banner(p, (schedule.demo ? 'apiScheduleDemo' : 'ttManual').tr),
+        if (!widget.todayOnly) _panel(p, Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          if (term.isNotEmpty) Text(term, style: TextStyle(color: p.muted, fontWeight: FontWeight.w600)),
+          Row(children: [
+            IconButton(key: const Key('tt-prev-week'), tooltip: 'ttPrevious'.tr,
+              onPressed: widget.weekOffset <= -12 ? null : () => widget.onWeekChanged(widget.weekOffset - 1),
+              icon: Icon(Icons.chevron_left, color: p.accent)),
+            Expanded(child: Text(
+              '${DateFormat('dd/MM').format(monday)} – ${DateFormat('dd/MM/yyyy').format(days.last)}',
+              textAlign: TextAlign.center, style: TextStyle(color: p.ink, fontWeight: FontWeight.w800))),
+            IconButton(key: const Key('tt-next-week'), tooltip: 'ttNext'.tr,
+              onPressed: widget.weekOffset >= 12 ? null : () => widget.onWeekChanged(widget.weekOffset + 1),
+              icon: Icon(Icons.chevron_right, color: p.accent)),
+          ]),
+          Wrap(alignment: WrapAlignment.center, crossAxisAlignment: WrapCrossAlignment.center, spacing: 8, children: [
+            TextButton(key: const Key('tt-this-week'), onPressed: () {
+              setState(() => selectedDay = null);
+              widget.onWeekChanged(0);
+            }, child: Text('ttThisWeek'.tr)),
+            if (wide) TextButton.icon(key: const Key('tt-toggle-grid'),
+              onPressed: () => setState(() => grid = !grid),
+              icon: Icon(showGrid ? Icons.view_agenda_outlined : Icons.view_week_outlined, size: 19),
+              label: Text((showGrid ? 'ttAgenda' : 'ttGrid').tr)),
+          ]),
+          if (!showGrid) Row(children: [
+            for (var i=0; i<days.length; i++) Expanded(child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 1),
+              child: _dayTile(p, days[i], dayKeys[i].tr, byDay[days[i]]!.length,
+                activeDay == days[i], today == days[i]),
+            )),
+          ]),
+        ]), padding: const EdgeInsets.all(9)),
+        if (!widget.todayOnly) const SizedBox(height: 12),
+        Text(timeLabel, style: TextStyle(color: p.muted, fontSize: 12)),
+        if (schedule.truncated) Padding(padding: const EdgeInsets.only(top: 4),
+          child: Text('ttTruncated'.tr, style: TextStyle(color: p.muted))),
+        const SizedBox(height: 12),
+        if (showGrid)
+          _weekGrid(p, days, byDay, today, local, timeLabel)
+        else ...[
+          if (!widget.todayOnly) Row(children: [
+            Expanded(child: Text('${dayKeys[activeDay.weekday - 1].tr}, ${DateFormat('dd/MM/yyyy').format(activeDay)}',
+              style: TextStyle(color: p.ink, fontSize: 17, fontWeight: FontWeight.w800))),
+            Text('${visibleRows.length} ${'ttSessions'.tr}', style: TextStyle(color: p.muted, fontSize: 12)),
+          ]),
+          if (!widget.todayOnly) const SizedBox(height: 10),
+          if (visibleRows.isEmpty) _panel(p, Text('ttNoDaySessions'.tr, style: TextStyle(color: p.muted))),
+          for (final row in visibleRows) Padding(padding: const EdgeInsets.only(bottom: 10),
+            child: _sessionTile(p, row, local, timeLabel)),
+        ],
+        TextButton.icon(onPressed: widget.onRefresh, icon: const Icon(Icons.refresh),
+          label: Text('workspaceRefresh'.tr)),
+      ]);
+    });
+  }
+
+  Widget _dayTile(AuthPalette p, DateTime day, String label, int count, bool selected, bool today) {
+    final color = selected ? Colors.white : p.ink;
+    return Semantics(button: true, selected: selected,
+      label: '$label ${DateFormat('dd/MM/yyyy').format(day)}, $count ${'ttSessions'.tr}',
+      child: Material(color: selected ? p.button : today ? p.accentSoft : p.field,
+        borderRadius: BorderRadius.circular(12), clipBehavior: Clip.antiAlias,
+        child: InkWell(key: ValueKey('tt-day-${day.weekday}'),
+          onTap: () => setState(() => selectedDay = day),
+          child: Padding(padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 1),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Text(label, maxLines: 1, overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: selected ? Colors.white : p.muted, fontSize: 10)),
+              const SizedBox(height: 4),
+              Text('${day.day}', style: TextStyle(color: color, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 5),
+              Container(width: 5, height: 5, decoration: BoxDecoration(
+                color: count == 0 ? Colors.transparent : selected ? Colors.white : p.accent,
+                shape: BoxShape.circle)),
+            ]),
+          )),
+      ));
+  }
+
+  Widget _sessionTile(AuthPalette p, ApiScheduleSession row, DateTime Function(DateTime) local,
+      String timeLabel, {bool compact = false}) {
+    final start = local(row.startAt), end = local(row.endAt);
+    final fmt = DateFormat('HH:mm');
+    final period = _period(row);
+    final metadata = [row.room, if (period.isNotEmpty) period].where((s) => s.isNotEmpty).join(' · ');
+    final title = Text(row.title, style: TextStyle(color: p.ink, fontWeight: FontWeight.w800,
+      fontSize: compact ? 13 : 15));
+    final info = Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+      title,
+      if (metadata.isNotEmpty) ...[const SizedBox(height: 5), Text(metadata, style: TextStyle(color: p.muted, fontSize: 12))],
+      if (row.lecturerName.isNotEmpty) ...[const SizedBox(height: 5),
+        Text(row.lecturerName, style: TextStyle(color: p.muted, fontSize: 12))],
+      if (!compact && row.sectionCode.isNotEmpty) ...[const SizedBox(height: 5),
+        Text(row.sectionCode, style: TextStyle(color: p.accent, fontSize: 11, fontWeight: FontWeight.w600))],
+    ]);
+    final clock = Container(padding: const EdgeInsets.all(9),
+      decoration: BoxDecoration(color: p.accentSoft, borderRadius: BorderRadius.circular(11)),
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        Text(fmt.format(start), style: TextStyle(color: p.ink, fontWeight: FontWeight.w800)),
+        const SizedBox(height: 3), Text(fmt.format(end), style: TextStyle(color: p.muted, fontSize: 11)),
+        if (_day(start) != _day(end)) Text(DateFormat('dd/MM').format(end),
+          style: TextStyle(color: p.muted, fontSize: 10)),
+      ]));
+    return Material(color: p.panel, shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(14), side: BorderSide(color: p.border)),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(key: ValueKey('tt-session-${row.id}'),
+        onTap: () => Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) =>
+          SchoolSessionDetail(session: row, schoolName: widget.schoolName, role: widget.schedule.role,
+            start: start, end: end, timeLabel: timeLabel))),
+        child: Padding(padding: EdgeInsets.all(compact ? 9 : 12),
+          child: compact ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            clock, const SizedBox(height: 8), info,
+            Align(alignment: Alignment.centerRight, child: Icon(Icons.chevron_right, color: p.accent, size: 18)),
+          ]) : Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            clock, const SizedBox(width: 11), Expanded(child: info),
+            Icon(Icons.chevron_right_rounded, color: p.accent, size: 20),
+          ]))));
+  }
+
+  Widget _weekGrid(AuthPalette p, List<DateTime> days,
+      Map<DateTime, List<ApiScheduleSession>> byDay, DateTime today,
+      DateTime Function(DateTime) local, String timeLabel) =>
+    SingleChildScrollView(scrollDirection: Axis.horizontal,
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        for (var i=0; i<days.length; i++) SizedBox(width: 150, child: Padding(
+          padding: const EdgeInsets.only(right: 6),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(
+              color: days[i] == today ? p.accentSoft : p.panel, borderRadius: BorderRadius.circular(10)),
+              child: Column(children: [
+                Text(dayKeys[i].tr, style: TextStyle(color: p.ink, fontWeight: FontWeight.w700)),
+                Text(DateFormat('dd/MM').format(days[i]), style: TextStyle(color: p.muted)),
+              ])),
+            const SizedBox(height: 8),
+            if (byDay[days[i]]!.isEmpty) Text('ttNoDaySessions'.tr,
+              textAlign: TextAlign.center, style: TextStyle(color: p.muted, fontSize: 12)),
+            for (final row in byDay[days[i]]!) Padding(padding: const EdgeInsets.only(bottom: 8),
+              child: _sessionTile(p, row, local, timeLabel, compact: true)),
+          ]),
+        )),
+      ]));
+}
+
+String _period(ApiScheduleSession session) {
+  final first = session.periodStart, last = session.periodEnd;
+  if (first == null || last == null) return '';
+  return '${'ttPeriod'.tr} ${first == last ? first : '$first–$last'}';
+}
+
+class SchoolSessionDetail extends StatelessWidget {
+  final ApiScheduleSession session;
+  final String schoolName, role, timeLabel;
+  final DateTime start, end;
+  const SchoolSessionDetail({super.key, required this.session, required this.schoolName,
+    required this.role, required this.timeLabel, required this.start, required this.end});
+
+  Widget _field(AuthPalette p, String label, String value) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 7),
+    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text(label, style: TextStyle(color: p.muted, fontSize: 12)),
+      const SizedBox(height: 4), SelectableText(value.isEmpty ? '—' : value,
+        style: TextStyle(color: p.ink, fontSize: 15, fontWeight: FontWeight.w600)),
+    ]));
+
+  @override
+  Widget build(BuildContext context) {
+    final p = AuthPalette.of(context);
+    final full = DateFormat('dd/MM/yyyy HH:mm');
+    final credits = session.credits;
+    return Scaffold(backgroundColor: p.background,
+      appBar: AppBar(backgroundColor: p.background, foregroundColor: p.ink,
+        leading: const BackButton(key: Key('tt-detail-back')),
+        title: Text('ttDetail'.tr)),
+      body: SafeArea(child: Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 620),
+        child: ListView(padding: const EdgeInsets.all(20), children: [
+          Container(padding: const EdgeInsets.all(20), decoration: BoxDecoration(
+            color: p.button, borderRadius: BorderRadius.circular(23)),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              if (schoolName.isNotEmpty) Text(schoolName, style: const TextStyle(color: Colors.white70)),
+              const SizedBox(height: 6),
+              Text(session.title, style: const TextStyle(color: Colors.white, fontSize: 23, fontWeight: FontWeight.w800)),
+              if (session.courseCode.isNotEmpty) ...[const SizedBox(height: 8),
+                Text(session.courseCode, style: const TextStyle(color: Colors.white))],
+            ])),
+          const SizedBox(height: 12),
+          Container(padding: const EdgeInsets.all(17), decoration: BoxDecoration(color: p.panel,
+            border: Border.all(color: p.border), borderRadius: BorderRadius.circular(18)),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              _field(p, 'ttTime'.tr, '${full.format(start)} – ${full.format(end)}'),
+              Text(timeLabel, style: TextStyle(color: p.muted, fontSize: 12)),
+              _field(p, 'ttRoom'.tr, session.room),
+              _field(p, 'ttPeriod'.tr, _period(session)),
+              Divider(color: p.border),
+              _field(p, 'ttLecturer'.tr, session.lecturerName),
+              _field(p, 'ttCourseCode'.tr, session.courseCode),
+              _field(p, 'ttSectionCode'.tr, session.sectionCode),
+              _field(p, 'ttClassCode'.tr, session.classCode),
+              _field(p, 'ttGroup'.tr, session.groupCode),
+              _field(p, 'ttCredits'.tr, credits == null ? '' : credits.toString()),
+              _field(p, 'ttAcademicYear'.tr, session.academicYear),
+              _field(p, 'ttSemester'.tr, session.semester),
+              _field(p, 'ttAcademicWeek'.tr, session.academicWeek?.toString() ?? ''),
+            ])),
+          const SizedBox(height: 12),
+          Container(padding: const EdgeInsets.all(16), decoration: BoxDecoration(
+            color: p.panel, border: Border.all(color: p.border), borderRadius: BorderRadius.circular(18)),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Icon(Icons.qr_code_scanner, color: p.accent),
+              const SizedBox(width: 12),
+              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('dashboardAttendance'.tr, style: TextStyle(color: p.ink, fontWeight: FontWeight.w800)),
+                const SizedBox(height: 5),
+                Text((role == 'lecturer' ? 'ttLecturerAttendancePending' : 'ttStudentAttendancePending').tr,
+                  style: TextStyle(color: p.muted)),
+              ])),
+            ])),
+        ]),
+      ))));
+  }
+}
