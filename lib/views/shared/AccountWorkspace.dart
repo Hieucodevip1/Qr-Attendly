@@ -1,4 +1,7 @@
 import 'package:qr_attendly/views/shared/ReviewSchools.dart';
+import 'package:qr_attendly/views/shared/SchoolDashboard.dart';
+import 'package:qr_attendly/models/SchoolMembership.dart';
+import 'package:qr_attendly/services/SchoolMembershipService.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
@@ -17,8 +20,8 @@ import 'package:qr_attendly/views/shared/AuthSchoolPicker.dart';
 import 'package:qr_attendly/views/shared/AuthShell.dart';
 import 'package:qr_attendly/views/shared/AuthSignupForm.dart';
 
-/// Identity is independent from permission. Each school request is pending;
-/// only the existing verified-by-server legacy profile can open an old dashboard.
+/// Identity, requests and trusted memberships are separate. Account V2
+/// memberships enter only the new workspace; legacy access is independently verified.
 class AccountWorkspace extends StatefulWidget {
   const AccountWorkspace({super.key});
   @override
@@ -28,6 +31,8 @@ class AccountWorkspace extends StatefulWidget {
 class _AccountWorkspaceState extends State<AccountWorkspace> {
   final _form = GlobalKey<FormState>();
   bool _loading = true, _busy = false, _profileError = false, _requestError = false;
+  bool _membershipError = false;
+  List<SchoolMembership> _memberships = [];
   User? _user;
   LegacyAccountLookup? _legacy;
   List<SchoolInfo> _schools = [];
@@ -46,6 +51,8 @@ class _AccountWorkspaceState extends State<AccountWorkspace> {
     setState(() {
       _loading = true;
       _profileError = false;
+      _membershipError = false;
+      _memberships = [];
       _requestError = false;
       _legacy = null;
       _requests = [];
@@ -59,6 +66,8 @@ class _AccountWorkspaceState extends State<AccountWorkspace> {
     var schools = <SchoolInfo>[];
     var requests = <SchoolMembershipRequest>[];
     User? user;
+    var membershipError = false;
+    var memberships = <SchoolMembership>[];
     try {
       if (uid != null) {
         user = auth.currentUser;
@@ -76,6 +85,13 @@ class _AccountWorkspaceState extends State<AccountWorkspace> {
         } catch (_) {
           requestError = true;
         }
+        if (user?.emailVerified == true) {
+          try {
+            memberships = await SchoolMembershipService.listMine(uid);
+          } catch (_) {
+            membershipError = true;
+          }
+        }
       }
     } finally {
       if (mounted) {
@@ -87,6 +103,8 @@ class _AccountWorkspaceState extends State<AccountWorkspace> {
             _legacy = legacy;
             _schools = schools;
             _requests = requests;
+            _memberships = memberships;
+            _membershipError = membershipError;
             _profileError = profileError;
             _requestError = requestError;
             _loading = false;
@@ -101,6 +119,24 @@ class _AccountWorkspaceState extends State<AccountWorkspace> {
       if (s.id == id) return s.name;
     }
     return id;
+  }
+
+  Future<void> _openMembership(SchoolMembership selected) async {
+    if (_busy || _loading || _membershipError || _user?.emailVerified != true) return;
+    final uid = _user!.uid;
+    setState(() => _busy = true);
+    try {
+      final grant = await SchoolMembershipService.verify(uid, selected);
+      if (!mounted || FirebaseAuth.instance.currentUser?.uid != uid) return;
+      await Navigator.of(context).push<void>(MaterialPageRoute(builder: (routeContext) =>
+        SchoolDashboard(membership: grant, schoolName: _schoolName(grant.schoolId),
+          onSwitchSchool: () { Navigator.of(routeContext).pop(); })));
+      if (mounted) await _load();
+    } catch (_) {
+      if (mounted) showAlert('errorTitle'.tr, 'dashboardMembershipUnavailable'.tr, Colors.red);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   Future<void> _activateLegacy(LegacyAccountAccess expected) async {
@@ -165,6 +201,7 @@ class _AccountWorkspaceState extends State<AccountWorkspace> {
         _form.currentState?.validate() != true) return;
     final request = SchoolMembershipRequest(schoolId: _school, requestedRole: _role);
     if (_requests.any((r) => r.id == request.id) ||
+        _memberships.any((m) => m.id == request.id) ||
         (_legacy?.access?.schoolId == _school &&
          _role == (_legacy!.access!.lecturer ? SchoolMembershipRequest.lecturer
              : SchoolMembershipRequest.student))) {
@@ -232,6 +269,28 @@ class _AccountWorkspaceState extends State<AccountWorkspace> {
           Text(_user!.email ?? '', style: TextStyle(color: p.muted)),
           const SizedBox(height: 20),
           if (verified) ReviewEntry(uid: _user!.uid),
+          if (_membershipError)
+            _notice(p, 'dashboardMembershipUnavailable'.tr, Icons.cloud_off_outlined),
+          if (verified && _memberships.isNotEmpty) ...[
+            Text('dashboardMySchools'.tr, style: TextStyle(color: p.ink,
+              fontSize: 17, fontWeight: FontWeight.w700)),
+            const SizedBox(height: 10),
+            for (final member in _memberships) Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Material(color: p.field, borderRadius: BorderRadius.circular(14),
+                child: ListTile(
+                  key: ValueKey('membership-${member.id}'),
+                  onTap: _busy ? null : () => _openMembership(member),
+                  leading: Icon(Icons.school_outlined, color: p.accent),
+                  title: Text(_schoolName(member.schoolId), style: TextStyle(color: p.ink,
+                    fontWeight: FontWeight.w700)),
+                  subtitle: Text('${member.role.tr} · ${'dashboardActive'.tr}',
+                    style: TextStyle(color: p.muted)),
+                  trailing: Icon(Icons.chevron_right, color: p.accent),
+                )),
+            ),
+            const SizedBox(height: 16),
+          ],
           if (_profileError) _notice(p, 'workspaceProfileLoadFailed'.tr, Icons.warning_amber_rounded),
           if (access != null) ...[
             Text('workspaceExistingSchool'.tr, style: TextStyle(color: p.ink,
@@ -248,7 +307,7 @@ class _AccountWorkspaceState extends State<AccountWorkspace> {
                 trailing: Icon(Icons.chevron_right, color: p.accent),
               )),
             const SizedBox(height: 20),
-          ] else if (!_profileError && _requests.isEmpty) _notice(p,
+          ] else if (!_profileError && _requests.isEmpty && _memberships.isEmpty && !_membershipError) _notice(p,
             _legacy?.hasLegacyDocuments == true ? 'authProfileUnavailable'.tr : 'workspaceNoSchool'.tr,
             Icons.school_outlined),
           if (!verified) ...[
@@ -268,7 +327,7 @@ class _AccountWorkspaceState extends State<AccountWorkspace> {
             for (final request in _requests) ListTile(
               contentPadding: EdgeInsets.zero,
               title: Text(_schoolName(request.schoolId), style: TextStyle(color: p.ink)),
-              subtitle: Text('${request.requestedRole.tr} · ${_status(request.status)}',
+              subtitle: Text('${request.requestedRole.tr} · ${_status(request)}',
                 style: TextStyle(color: p.muted)),
               leading: Icon(request.status == 'approved' ? Icons.check_circle_outline : Icons.pending_actions_outlined, color: p.accent),
             ),
@@ -300,6 +359,8 @@ class _AccountWorkspaceState extends State<AccountWorkspace> {
           ],
           const SizedBox(height: 12),
           OutlinedButton.icon(onPressed: _busy ? null : _load,
+            style: OutlinedButton.styleFrom(foregroundColor: p.accent,
+              side: BorderSide(color: p.border), minimumSize: const Size.fromHeight(46)),
             icon: const Icon(Icons.refresh), label: Text('workspaceRefresh'.tr)),
           const SizedBox(height: 12),
           Text('developerContact'.trArgs([AppContact.email]), textAlign: TextAlign.center,
@@ -309,10 +370,12 @@ class _AccountWorkspaceState extends State<AccountWorkspace> {
     ));
   }
 
-  String _status(String value) {
-    switch (value) {
+  String _status(SchoolMembershipRequest request) {
+    switch (request.status) {
       case SchoolMembershipRequest.pending: return 'workspacePending'.tr;
-      case SchoolMembershipRequest.approved: return 'workspaceApprovedPendingActivation'.tr;
+      case SchoolMembershipRequest.approved:
+        return _memberships.any((m) => m.id == request.id)
+            ? 'workspaceApprovedPendingActivation'.tr : 'dashboardApprovalUnverified'.tr;
       case SchoolMembershipRequest.rejected: return 'workspaceRejected'.tr;
       default: return 'workspaceUnknownStatus'.tr;
     }
