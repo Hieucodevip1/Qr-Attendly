@@ -28,4 +28,26 @@ void main(){
     await expectLater(client.attendance(schoolId:'demo-a',action:'status',data:{'lessonId':'s'}),
       throwsFormatException);
   });
+  test('leave API validates scope and sends authenticated school-scoped requests',() async {
+    var calls=0;
+    final client=QrApiClient(baseUrl:'https://example.test/qrApi',tokenProvider:(_)async=>'token',
+      client:MockClient((request) async {
+        calls++;
+        expect(request.method,'POST');
+        expect(request.url.path,'/qrApi/v1/schools/demo-a/leave/submit');
+        expect(request.headers['Authorization'],'Bearer token');
+        expect(jsonDecode(request.body),{'lessonId':'s','reason':'Family commitment'});
+        return http.Response('{"schoolId":"demo-a","lessonId":"s","request":{"status":"pending"}}',200);
+      }));
+    addTearDown(client.close);
+    await expectLater(client.leave(schoolId:'demo-a/other',action:'submit',data:{}),
+      throwsA(isA<QrApiException>().having((e)=>e.code,'code','INVALID_SCOPE')));
+    await expectLater(client.leave(schoolId:'demo-a',action:'unknown',data:{}),
+      throwsA(isA<QrApiException>().having((e)=>e.code,'code','INVALID_SCOPE')));
+    expect(calls,0);
+    final response=await client.leave(schoolId:'demo-a',action:'submit',
+      data:{'lessonId':'s','reason':'Family commitment'});
+    expect(response['schoolId'],'demo-a');
+    expect(calls,1);
+  });
 }
