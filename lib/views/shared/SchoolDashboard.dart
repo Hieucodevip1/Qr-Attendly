@@ -4,6 +4,7 @@ import 'package:qr_attendly/config/app_contact.dart';
 import 'package:qr_attendly/config/rest_api.dart';
 import 'package:qr_attendly/views/shared/SchoolSchedulePanel.dart';
 import 'package:qr_attendly/views/shared/AttendancePages.dart';
+import 'package:qr_attendly/views/shared/AttendanceRecordsPage.dart';
 import 'package:qr_attendly/models/SchoolMembership.dart';
 import 'package:qr_attendly/views/shared/AuthShell.dart';
 
@@ -167,7 +168,7 @@ class _SchoolDashboardState extends State<SchoolDashboard> {
               const SizedBox(height: 12),
               _pendingTile(p, Icons.event_busy_outlined, 'attLeaveRequests'.tr),
               const SizedBox(height: 12),
-              _pendingTile(p, Icons.history, 'attHistory'.tr),
+              _actionTile(p, Icons.history, 'attHistory'.tr, () => setState(() => _selected = 3)),
             ] else _actionTile(p, Icons.qr_code_scanner_rounded, 'attStartCamera'.tr,
               () => Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) =>
                 AttendanceStudentPage(uid: widget.accountUid, schoolId: widget.membership.schoolId)))),
@@ -177,9 +178,13 @@ class _SchoolDashboardState extends State<SchoolDashboard> {
       case 3:
         return [
           ..._heading(p, 'dashboardAttendance'.tr),
-          _summaryCard(p),
-          const SizedBox(height: 16),
-          _connectionCard(p, Icons.fact_check_outlined, 'dashboardRecordsUnavailable'.tr),
+          if (RestApiConfig.configured && widget.accountUid.isNotEmpty)
+            AttendanceRecordsPanel(uid:widget.accountUid,schoolId:widget.membership.schoolId,role:widget.membership.role)
+          else ...[
+            _summaryCard(p),
+            const SizedBox(height:16),
+            _connectionCard(p, Icons.fact_check_outlined, 'dashboardRecordsUnavailable'.tr),
+          ],
         ];
       case 4:
         return _account(p);
@@ -240,7 +245,9 @@ class _SchoolDashboardState extends State<SchoolDashboard> {
       ),
     ]),
     const SizedBox(height: 20),
-    _summaryCard(p),
+    if (RestApiConfig.configured && widget.accountUid.isNotEmpty)
+      AttendanceRecordsPanel(uid:widget.accountUid,schoolId:widget.membership.schoolId,role:widget.membership.role,summaryOnly:true)
+    else _summaryCard(p),
     const SizedBox(height: 22),
     Row(children: [
       Expanded(child: Text((_lecturer ? 'dashboardTeachingToday' : 'dashboardToday').tr,

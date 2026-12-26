@@ -9,6 +9,7 @@ import 'package:qr_attendly/models/ApiSchedule.dart';
 import 'package:qr_attendly/views/shared/AuthShell.dart';
 import 'package:qr_attendly/config/rest_api.dart';
 import 'package:qr_attendly/views/shared/AttendancePages.dart';
+import 'package:qr_attendly/views/shared/AttendanceRecordsPage.dart';
 import 'package:qr_attendly/services/AttendanceContext.dart';
 
 /// Renders only the timetable returned by the authorized REST endpoint.
@@ -485,6 +486,15 @@ class _SchoolSessionDetailState extends State<SchoolSessionDetail> {
               _field(p, 'ttSemester'.tr, widget.session.semester),
               _field(p, 'ttAcademicWeek'.tr, widget.session.academicWeek?.toString() ?? ''),
             ])),
+          if (_lecturer && _connected) ...[
+            const SizedBox(height:12),
+            FilledButton.icon(key:const Key('rec-from-lesson'),
+              onPressed:()=>Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>
+                AttendanceLessonRecordsPage(uid:widget.accountUid,schoolId:widget.schoolId,
+                  lessonId:widget.session.id,lessonTitle:widget.session.title))),
+              style:FilledButton.styleFrom(backgroundColor:p.button,foregroundColor:Colors.white),
+              icon:const Icon(Icons.fact_check_outlined),label:Text('recRoster'.tr)),
+          ],
           if (!_lecturer) ...[
           const SizedBox(height: 12),
           Container(padding: const EdgeInsets.all(16), decoration: BoxDecoration(

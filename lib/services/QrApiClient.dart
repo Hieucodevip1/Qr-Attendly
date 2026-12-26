@@ -99,7 +99,7 @@ class QrApiClient {
     required String schoolId, required String action, required Map<String, dynamic> data,
   }) async {
     if (!RegExp(r'^[a-z0-9][a-z0-9-]{0,39}$').hasMatch(schoolId) ||
-        !['open','status','close','check-in'].contains(action)) {
+        !['open','status','close','check-in','records-week','records-lesson','records-correct','records-history'].contains(action)) {
       throw const QrApiException('INVALID_SCOPE');
     }
     final uri = _uri('/v1/schools/$schoolId/attendance/$action', {});

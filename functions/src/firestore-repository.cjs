@@ -3,6 +3,7 @@ const {TimetableError,assertNoConflicts,validTimeZone,weekWindow,metadataDto} = 
 
 const {active,graceMinutes,attendanceBounds,millis}=require('./attendance.cjs');
 const {createAttendanceRepository}=require('./attendance-repository.cjs');
+const {createAttendanceRecordsRepository}=require('./attendance-records.cjs');
 
 function isoDate(value) {
   const date = value && typeof value.toDate === 'function' ? value.toDate() : null;
@@ -22,7 +23,7 @@ function sessionDto(id, data) {
     ...metadataDto(data)};
 }
 
-function createFirestoreRepository(db, now = () => new Date()) {
+function createFirestoreRepository(db, now = () => new Date(), lookupNames) {
   const schoolRef = id => db.collection('schools').doc(id);
   const userRef = uid => db.collection('users').doc(uid);
   const memberRef = (uid,schoolId,role) => userRef(uid).collection('memberships').doc(role+'__'+schoolId);
@@ -35,6 +36,7 @@ function createFirestoreRepository(db, now = () => new Date()) {
   const forbidden = () => new TimetableError(403,'SCHOOL_ADMIN_REQUIRED','School administrator required.');
   return {
     attendance:createAttendanceRepository(db,now),
+    attendanceRecords:createAttendanceRecordsRepository(db,now,lookupNames),
     async schoolAdmin(uid,schoolId) {
       const [grant,legacy]=await Promise.all([adminRef(uid,schoolId).get(),overrideRef(uid).get()]);
       return isAdmin(grant.data(),legacy.data(),schoolId);

@@ -10,6 +10,7 @@ import 'package:qr_attendly/models/AttendanceSession.dart';
 import 'package:qr_attendly/services/AttendanceContext.dart';
 import 'package:qr_attendly/services/QrApiClient.dart';
 import 'package:qr_attendly/views/shared/AuthShell.dart';
+import 'package:qr_attendly/views/shared/AttendanceRecordsPage.dart';
 
 Widget _panel(AuthPalette p, Widget child) => Container(
   padding:const EdgeInsets.all(17),
@@ -201,6 +202,10 @@ class _AttendanceLecturerPageState extends State<AttendanceLecturerPage> {
       if(working)const Padding(padding:EdgeInsets.symmetric(vertical:12),child:LinearProgressIndicator()),
       if(message!=null) Padding(padding:const EdgeInsets.symmetric(vertical:12),
         child:Text(message!,style:TextStyle(color:error?Colors.red:p.accent))),
+      OutlinedButton.icon(onPressed:busy?null:()=>Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>
+        AttendanceLessonRecordsPage(uid:widget.uid,schoolId:widget.schoolId,lessonId:widget.lessonId,
+          lessonTitle:widget.lessonTitle))),
+        icon:const Icon(Icons.fact_check_outlined),label:Text('recRoster'.tr)),
       TextButton.icon(onPressed:busy?null:refresh,icon:const Icon(Icons.refresh),label:Text('workspaceRefresh'.tr)),
     ]);
   }

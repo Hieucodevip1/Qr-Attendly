@@ -1,6 +1,7 @@
 'use strict';
 const {TimetableError, parseImport} = require('./timetable.cjs');
 const {AttendanceError,parseAttendance}=require('./attendance.cjs');
+const {parseRecords}=require('./attendance-records.cjs');
 
 // Pure HTTP contract; Firebase and the source adapter are injected.
 class ApiError extends Error {
@@ -53,7 +54,7 @@ function createApiHandler({verifyToken, repository, onError = () => {}}) {
     res.set('X-Content-Type-Options', 'nosniff');
     try {
       const path = req.path;
-      const attendanceMatch=/^\/v1\/schools\/([a-z0-9][a-z0-9-]{0,39})\/attendance\/(open|status|close|check-in)$/.exec(path);
+      const attendanceMatch=/^\/v1\/schools\/([a-z0-9][a-z0-9-]{0,39})\/attendance\/(open|status|close|check-in|records-week|records-lesson|records-correct|records-history)$/.exec(path);
       if(attendanceMatch){
         if(req.method!=='POST'){
           res.set('Allow','POST');
@@ -61,6 +62,11 @@ function createApiHandler({verifyToken, repository, onError = () => {}}) {
         }
         const [,schoolId,action]=attendanceMatch;
         const uid=await authenticate(req);
+        if(action.startsWith('records-')){
+          const data=parseRecords(action,req.body);
+          await authorizeSchool(uid,schoolId,action==='records-week'?data.role:'lecturer');
+          return res.status(200).json(await repository.attendanceRecords(uid,schoolId,action,data));
+        }
         await authorizeSchool(uid,schoolId,action==='check-in'?'student':'lecturer');
         const data=parseAttendance(action,req.body);
         return res.status(200).json(await repository.attendance(uid,schoolId,action,data));

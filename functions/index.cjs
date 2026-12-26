@@ -17,6 +17,15 @@ exports.qrApi = onRequest({
   memory: '256MiB',
 }, createApiHandler({
   verifyToken: token => getAuth().verifyIdToken(token, true),
-  repository: createFirestoreRepository(getFirestore()),
+  repository: createFirestoreRepository(getFirestore(), () => new Date(), async uids => {
+    const names=new Map();
+    for(let i=0;i<uids.length;i+=100){
+      try{
+        const result=await getAuth().getUsers(uids.slice(i,i+100).map(uid=>({uid})));
+        for(const user of result.users)if(user.displayName)names.set(user.uid,user.displayName);
+      }catch(_){ /* Fall back to the roster identifier, not private email. */ }
+    }
+    return names;
+  }),
   onError: () => console.error('QR API request failed.'),
 }));
