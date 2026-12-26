@@ -1,4 +1,6 @@
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
@@ -11,6 +13,7 @@ import 'package:qr_attendly/bindings/SharedBindings.dart';
 import 'package:qr_attendly/bindings/StudentBindings.dart';
 import 'package:qr_attendly/config/theme.dart';
 import 'package:qr_attendly/config/account_v2.dart';
+import 'package:qr_attendly/config/rest_api.dart';
 import 'package:qr_attendly/utils/showAlert.dart';
 import 'package:qr_attendly/views/shared/SchoolCatalog.dart';
 
@@ -77,11 +80,36 @@ void main() async {
   // flutterfire config is supplied; keep the UI usable in that case.
   bool firebaseReady = false;
   try {
-    await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+    if (RestApiConfig.localDemo) {
+      // Local demo must never fall back to the real school Firebase project.
+      if (!kIsWeb || !AccountV2.enabled) {
+        throw StateError('Local demo requires Flutter Web and Account V2.');
+      }
+      await Firebase.initializeApp(options: const FirebaseOptions(
+        apiKey: 'demo-api-key',
+        appId: '1:123456789012:web:0000000000000000000000',
+        messagingSenderId: '123456789012',
+        projectId: RestApiConfig.demoProject,
+        authDomain: 'demo-qr-attendly.firebaseapp.com',
+      ));
+      if (Firebase.app().options.projectId != RestApiConfig.demoProject) {
+        throw StateError('Unexpected demo project.');
+      }
+      await FirebaseAuth.instance.useAuthEmulator('127.0.0.1', 9099);
+      FirebaseFirestore.instance.useFirestoreEmulator('127.0.0.1', 8188);
+    } else {
+      await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+      FirebaseMessaging.onBackgroundMessage(_firebaseMessagingBackgroundHandler);
+    }
     firebaseReady = true;
-    // Register background message handler
-    FirebaseMessaging.onBackgroundMessage(_firebaseMessagingBackgroundHandler);
   } catch (error) {
+    if (RestApiConfig.localDemo) {
+      runApp(const MaterialApp(home: Scaffold(body: Center(child: Padding(
+        padding: EdgeInsets.all(24),
+        child: Text('Local demo unavailable. Start the Auth, Firestore and Functions emulators; use Chrome with QR_ACCOUNT_V2=true.'),
+      )))));
+      return;
+    }
     debugPrint('Firebase initialization skipped: $error');
   }
   await GetStorage.init();

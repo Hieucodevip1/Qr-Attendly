@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:qr_attendly/config/app_contact.dart';
+import 'package:qr_attendly/config/rest_api.dart';
+import 'package:qr_attendly/views/shared/SchoolSchedulePanel.dart';
 import 'package:qr_attendly/models/SchoolMembership.dart';
 import 'package:qr_attendly/views/shared/AuthShell.dart';
 
@@ -9,6 +11,7 @@ import 'package:qr_attendly/views/shared/AuthShell.dart';
 class SchoolDashboard extends StatefulWidget {
   final SchoolMembership membership;
   final String schoolName;
+  final String accountUid;
   final String displayName;
   final String email;
   final VoidCallback onSwitchSchool;
@@ -18,6 +21,7 @@ class SchoolDashboard extends StatefulWidget {
     super.key,
     required this.membership,
     required this.schoolName,
+    this.accountUid = '',
     this.displayName = '',
     this.email = '',
     required this.onSwitchSchool,
@@ -136,7 +140,10 @@ class _SchoolDashboardState extends State<SchoolDashboard> {
       case 1:
         return [
           ..._heading(p, _scheduleTitle),
-          _connectionCard(p, Icons.calendar_month_outlined, 'dashboardScheduleUnavailable'.tr),
+          if (RestApiConfig.configured)
+            SchoolSchedulePanel(uid: widget.accountUid, schoolId: widget.membership.schoolId,
+              role: widget.membership.role)
+          else _connectionCard(p, Icons.calendar_month_outlined, 'dashboardScheduleUnavailable'.tr),
         ];
       case 2:
         return [
@@ -219,7 +226,10 @@ class _SchoolDashboardState extends State<SchoolDashboard> {
         child: Text('dashboardViewAll'.tr, style: TextStyle(color: p.accent, fontSize: 12))),
     ]),
     const SizedBox(height: 8),
-    _connectionCard(p, Icons.calendar_today_outlined, 'dashboardScheduleUnavailable'.tr),
+    if (RestApiConfig.configured)
+      SchoolSchedulePanel(uid: widget.accountUid, schoolId: widget.membership.schoolId,
+        role: widget.membership.role, todayOnly: true)
+    else _connectionCard(p, Icons.calendar_today_outlined, 'dashboardScheduleUnavailable'.tr),
     const SizedBox(height: 20),
     _actionTile(p, Icons.event_busy_outlined, 'dashboardLeave'.tr,
       () => _openDetail('dashboardLeave'.tr, Icons.event_busy_outlined, 'dashboardLeaveUnavailable'.tr)),

@@ -73,3 +73,9 @@ Không deploy rules hoặc dữ liệu lên Firebase production trong bản UI n
 - Tiếp theo: backend-security, mô hình active memberships, quy trình duyệt
   và trial class, migration dữ liệu, bảo vệ API/rules trước khi cho phép
   chuyển đổi nhiều workspace với quyền độc lập.
+
+## Mốc REST API foundation
+- Nhánh `feature/rest-api-foundation`: HTTP Functions v2, kiểm tra Firebase ID token và membership theo trường/vai trò trên server.
+- Flutter dùng package `http` đã có trong lockfile thay vì thêm Dio ở mốc này. Chỉ là lựa chọn thư viện vận chuyển, không đổi hợp đồng REST.
+- Kiểm thử local bằng project giả lập `demo-qr-attendly`; lịch demo được gắn nhãn. Không deploy DEV hoặc tạo hóa đơn khi chưa có quyết định.
+- Xem [rest-api-foundation.md](rest-api-foundation.md). Bước kế tiếp là timetable và adapter dữ liệu trường, sau đó attendance.

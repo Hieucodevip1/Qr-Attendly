@@ -131,7 +131,7 @@ class _AccountWorkspaceState extends State<AccountWorkspace> {
       if (!mounted || FirebaseAuth.instance.currentUser?.uid != uid) return;
       final user = FirebaseAuth.instance.currentUser;
       final signOut = await Navigator.of(context).push<bool>(MaterialPageRoute(builder: (routeContext) =>
-        SchoolDashboard(membership: grant, schoolName: _schoolName(grant.schoolId),
+        SchoolDashboard(membership: grant, schoolName: _schoolName(grant.schoolId), accountUid: uid,
           displayName: user?.displayName ?? '', email: user?.email ?? '',
           onSwitchSchool: () { Navigator.of(routeContext).pop(false); },
           onSignOut: () { Navigator.of(routeContext).pop(true); })));

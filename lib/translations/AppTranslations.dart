@@ -6,6 +6,11 @@ class AppTranslations extends Translations {
   @override
   Map<String, Map<String, String>> get keys => {
         'en_US': {
+          'apiScheduleDenied': 'Your membership or session is no longer authorized. Return to your schools and sign in again if needed.',
+          'apiScheduleError': 'Could not load the timetable API. Check the connection and retry.',
+          'apiScheduleDemo': 'Demo timetable · not an official school schedule',
+          'apiScheduleDeviceTime': 'Times shown in your device time zone.',
+          'apiScheduleEmpty': 'No scheduled classes in this view.',
           'reviewListUnavailable': 'Could not reload the request list. Check the connection, permissions and schoolId index, then refresh.',
           'reviewDecisionApproved': 'Request approved successfully.',
           'reviewDecisionRejected': 'Request rejected successfully.',
@@ -690,6 +695,11 @@ class AppTranslations extends Translations {
               'This ID does not belong to %s. Select the correct school.',
         },
         'vi_VN': {
+          'apiScheduleDenied': 'Phiên đăng nhập hoặc quyền thành viên không còn hợp lệ. Quay lại danh sách trường và đăng nhập lại nếu cần.',
+          'apiScheduleError': 'Không tải được API lịch học. Kiểm tra kết nối và thử lại.',
+          'apiScheduleDemo': 'Lịch học thử nghiệm · không phải lịch chính thức của trường',
+          'apiScheduleDeviceTime': 'Thời gian hiển thị theo múi giờ thiết bị.',
+          'apiScheduleEmpty': 'Không có buổi học trong danh sách này.',
           'reviewListUnavailable': 'Không tải được danh sách yêu cầu. Kiểm tra kết nối, quyền và chỉ mục schoolId, sau đó tải lại.',
           'reviewDecisionApproved': 'Yêu cầu đã được duyệt thành công.',
           'reviewDecisionRejected': 'Yêu cầu đã được từ chối thành công.',
