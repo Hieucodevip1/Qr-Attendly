@@ -111,4 +111,41 @@ void main(){
     expect(find.byKey(const Key('tt-session-direct')),findsOneWidget);
     expect(tester.takeException(),isNull);
   });
+  for (final width in [320.0, 1024.0]) {
+    testWidgets('lecturer detail has one visible header action at width $width',(tester) async {
+      tester.view.physicalSize=Size(width,720);
+      tester.view.devicePixelRatio=1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final start=DateTime.utc(2026,12,21,2);
+      final end=start.add(const Duration(hours:2));
+      final row=ApiScheduleSession(id:'direct',title:'Database systems and software engineering',
+        room:'A101',startAt:start,endAt:end,
+        attendance:AttendanceAvailability(opensAt:start.subtract(const Duration(minutes:15)),
+          scheduledEndAt:end,extensionUntil:end.add(const Duration(minutes:30))));
+      Future<void> show(DateTime now) async {
+        await tester.pumpWidget(GetMaterialApp(translations:AppTranslations(),locale:const Locale('en','US'),
+          home:SchoolSessionDetail(key:ValueKey(now),session:row,schoolName:'Demo School',
+            role:'lecturer',timeLabel:'UTC',start:start,end:end,schoolId:'demo-a',
+            accountUid:'test-teacher',serverNow:now,now:now)));
+        await tester.pumpAndSettle();
+      }
+      final action=find.byKey(const Key('att-from-lesson'));
+      await show(start.subtract(const Duration(minutes:16)));
+      expect(action,findsOneWidget);
+      expect(tester.widget<FilledButton>(action).onPressed,isNull);
+      await show(start);
+      expect(action,findsOneWidget);
+      expect(tester.widget<FilledButton>(action).onPressed,isNotNull);
+      expect(find.text('Open attendance'),findsOneWidget);
+      expect(action.hitTestable(),findsOneWidget);
+      expect(tester.getBottomLeft(action).dy,lessThan(tester.getTopLeft(find.text('UTC')).dy));
+      await show(end.add(const Duration(minutes:1)));
+      expect(find.text('Supplemental attendance'),findsOneWidget);
+      expect(tester.widget<FilledButton>(action).onPressed,isNotNull);
+      await show(end.add(const Duration(minutes:30)));
+      expect(tester.widget<FilledButton>(action).onPressed,isNull);
+      expect(tester.takeException(),isNull);
+    });
+  }
 }
