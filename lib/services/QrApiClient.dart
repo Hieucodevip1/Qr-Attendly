@@ -141,7 +141,7 @@ class QrApiClient {
   }) async {
     if (!RegExp(r'^[a-z0-9][a-z0-9-]{0,39}$').hasMatch(schoolId) ||
         !['student','lecturer'].contains(role) ||
-        !['list','read','preferences'].contains(action) || data.containsKey('role')) {
+        !['list','read','preferences','hide','restore','read-all','hide-read'].contains(action) || data.containsKey('role')) {
       throw const QrApiException('INVALID_SCOPE');
     }
     final result=await _notificationPost('/v1/schools/$schoolId/notifications/$action',{'role':role,...data});

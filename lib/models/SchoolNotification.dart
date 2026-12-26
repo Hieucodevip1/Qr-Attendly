@@ -52,3 +52,31 @@ class SchoolInbox {
       unread:items.where((n)=>!n.read).length);
   }
 }
+
+/// Bounded bulk operation returned by the authenticated inbox API.
+class InboxMutation {
+  final int count;
+  final bool hasMore;
+  const InboxMutation({required this.count,required this.hasMore});
+  factory InboxMutation.fromJson(Map<String,dynamic> json){
+    final count=json['count'],more=json['hasMore'];
+    if(count is! int||count<0||count>200||more is! bool)throw const FormatException('Invalid inbox mutation.');
+    return InboxMutation(count:count,hasMore:more);
+  }
+}
+
+/// Exact receipt for the last soft deletion. An older receipt cannot undo a
+/// later deletion of the same message on another device.
+class InboxDeletion extends InboxMutation {
+  final String operationId;
+  final List<String> ids;
+  const InboxDeletion({required super.count,required super.hasMore,required this.operationId,required this.ids});
+  factory InboxDeletion.fromJson(Map<String,dynamic> json){
+    final result=InboxMutation.fromJson(json),op=json['operationId'],raw=json['ids'];
+    if(op is! String||!RegExp(r'^[a-f0-9]{32}$').hasMatch(op)||raw is! List||
+      raw.length!=result.count||raw.any((id)=>id is! String||!RegExp(r'^[a-f0-9]{64}$').hasMatch(id))||
+      raw.toSet().length!=raw.length)throw const FormatException('Invalid deletion receipt.');
+    return InboxDeletion(count:result.count,hasMore:result.hasMore,
+      operationId:op,ids:List<String>.unmodifiable(raw.cast<String>()));
+  }
+}

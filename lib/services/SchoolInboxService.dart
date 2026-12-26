@@ -16,5 +16,10 @@ class SchoolInboxService {
   }
   Future<SchoolInbox> list()async=>SchoolInbox.fromJson(await _call('list'),schoolId:schoolId,role:role);
   Future<void> read(String id)async{await _call('read',{'id':id});}
+  Future<InboxMutation> readAll()async=>InboxMutation.fromJson(await _call('read-all'));
+  Future<InboxDeletion> hide(String id)async=>InboxDeletion.fromJson(await _call('hide',{'id':id}));
+  Future<InboxDeletion> hideRead()async=>InboxDeletion.fromJson(await _call('hide-read'));
+  Future<InboxMutation> restore(InboxDeletion receipt)async=>InboxMutation.fromJson(
+    await _call('restore',{'ids':receipt.ids,'operationId':receipt.operationId}));
   Future<void> reminders(bool enabled)async{await _call('preferences',{'remindersEnabled':enabled});}
 }

@@ -1,10 +1,12 @@
 'use strict';
-const {createHash}=require('node:crypto');
+const {createHash,randomBytes}=require('node:crypto');
 const {AttendanceError,millis,active}=require('./attendance.cjs');
 const roles=['student','lecturer'];
 const kinds=['attendance_open','leave_submitted','leave_approved','leave_rejected','lesson_reminder'];
 const uidPattern=/^[A-Za-z0-9_-]{1,128}$/;
 const idPattern=/^[a-f0-9]{64}$/;
+const operationPattern=/^[a-f0-9]{32}$/;
+const bulkLimit=200;
 const lessonPattern=/^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/;
 const invalid=()=>{throw new AttendanceError(400,'INVALID_NOTIFICATION','Invalid notification request.');};
 const denied=()=>{throw new AttendanceError(403,'MEMBERSHIP_REQUIRED','Active school membership required.');};
@@ -25,9 +27,16 @@ const iso=value=>new Date(millis(value)).toISOString();
 
 function parseNotifications(action,body){
   if(!body||typeof body!=='object'||Array.isArray(body)||!roles.includes(body.role))invalid();
-  const allowed={list:['role'],read:['role','id'],preferences:['role','remindersEnabled']}[action];
+  const allowed={list:['role'],read:['role','id'],hide:['role','id'],
+    'read-all':['role'],'hide-read':['role'],restore:['role','ids','operationId'],
+    preferences:['role','remindersEnabled']}[action];
   if(!allowed||Object.keys(body).some(k=>!allowed.includes(k)))invalid();
-  if(action==='read'&&(typeof body.id!=='string'||!idPattern.test(body.id)))invalid();
+  if(['read','hide'].includes(action)&&(typeof body.id!=='string'||!idPattern.test(body.id)))invalid();
+  if(action==='restore'&&(
+    typeof body.operationId!=='string'||!operationPattern.test(body.operationId)||
+    !Array.isArray(body.ids)||body.ids.length<1||body.ids.length>bulkLimit||
+    body.ids.some(id=>typeof id!=='string'||!idPattern.test(id))||
+    new Set(body.ids).size!==body.ids.length))invalid();
   if(action==='preferences'&&(body.role!=='lecturer'||typeof body.remindersEnabled!=='boolean'))invalid();
   return body;
 }
@@ -59,8 +68,20 @@ async function activeRecipients(tx,db,schoolId,uids,role){
   return candidates.filter((_,i)=>isMember(docs[i],schoolId,role));
 }
 function matches(d,uid,schoolId,role){
-  return d?.uid===uid&&d.schoolId===schoolId&&d.role===role&&kinds.includes(d.type)&&
+  return d?.uid===uid&&d.schoolId===schoolId&&d.role===role&&!d.hidden&&kinds.includes(d.type)&&
     typeof d.lessonId==='string'&&lessonPattern.test(d.lessonId)&&Number.isFinite(millis(d.createdAt));
+}
+// Preserve the deterministic event document and all business data. Moving
+// only the inbox sort/read timestamps into hidden removes it from the
+// existing indexed queries (also works for records created before this feature).
+function hideNotice(tx,ref,data,operationId,stamp){
+  const {createdAt,readAt,...original}=data;
+  tx.set(ref,{...original,hidden:{createdAt,readAt:readAt??null,deletedAt:stamp,operationId}});
+}
+function restorable(data,uid,schoolId,role,operationId){
+  if(!data?.hidden||data.hidden.operationId!==operationId)return false;
+  const {hidden,...original}=data;
+  return matches({...original,createdAt:hidden.createdAt},uid,schoolId,role);
 }
 function reminderDue(lesson,now){
   const start=millis(lesson?.startAt),end=millis(lesson?.endAt);
@@ -145,6 +166,40 @@ function createNotificationRepository(db,now=()=>new Date(),{local=false}={}){
         if(!d.readAt)tx.update(ref,{readAt:now()});
         return {schoolId,role,id:data.id,read:true};
       }
+      if(action==='hide'){
+        const ref=items.doc(data.id),d=(await tx.get(ref)).data();
+        if(!matches(d,uid,schoolId,role))throw new AttendanceError(404,'NOTIFICATION_NOT_FOUND','Notification not found.');
+        const operationId=randomBytes(16).toString('hex');
+        hideNotice(tx,ref,d,operationId,now());
+        return {schoolId,role,count:1,hasMore:false,operationId,ids:[data.id]};
+      }
+      if(action==='read-all'||action==='hide-read'){
+        // Indexed, bounded bulk changes across the entire personal inbox,
+        // not just the 50 rows returned by list. Hidden docs omit readAt.
+        const query=action==='read-all'?items.where('readAt','==',null):
+          items.where('readAt','>=',new Date(1)).orderBy('readAt','desc');
+        const docs=(await tx.get(query.limit(bulkLimit+1))).docs;
+        const selected=docs.slice(0,bulkLimit).filter(doc=>matches(doc.data(),uid,schoolId,role)&&
+          (action==='read-all'?doc.data().readAt==null:Number.isFinite(millis(doc.data().readAt))));
+        const stamp=now(),hasMore=docs.length>bulkLimit;
+        if(action==='read-all'){
+          for(const doc of selected)tx.update(doc.ref,{readAt:stamp});
+          return {schoolId,role,count:selected.length,hasMore};
+        }
+        const operationId=randomBytes(16).toString('hex');
+        for(const doc of selected)hideNotice(tx,doc.ref,doc.data(),operationId,stamp);
+        return {schoolId,role,count:selected.length,hasMore,operationId,ids:selected.map(doc=>doc.id)};
+      }
+      if(action==='restore'){
+        // An old undo cannot restore a newer deletion on another device.
+        const docs=await Promise.all(data.ids.map(id=>tx.get(items.doc(id))));
+        const selected=docs.filter(doc=>restorable(doc.data(),uid,schoolId,role,data.operationId));
+        for(const doc of selected){
+          const {hidden,...original}=doc.data();
+          tx.set(doc.ref,{...original,createdAt:hidden.createdAt,readAt:hidden.readAt??null});
+        }
+        return {schoolId,role,count:selected.length,hasMore:false};
+      }
       const rows=(await tx.get(items.orderBy('createdAt','desc').limit(51))).docs;
       const instant=now().getTime();
       const result=await Promise.all(rows.slice(0,50).filter(doc=>matches(doc.data(),uid,schoolId,role)).map(async doc=>{
@@ -228,8 +283,9 @@ async function deliverNotification(db,send,ref,{now=()=>new Date()}={}){
     const row=doc.data();
     try{
       // Recheck the token owner just before delivery (account switch).
-      const latest=(await doc.ref.get()).data();
-      if(latest?.uid!==claim.uid||latest.token!==row.token)return;
+      const [deviceSnap,eventSnap]=await Promise.all([doc.ref.get(),ref.get()]);
+      const latest=deviceSnap.data();
+      if(latest?.uid!==claim.uid||latest.token!==row.token||eventSnap.data()?.hidden)return;
       await send(pushMessage(row.language,row.token,ref.id));
     }catch(e){
       if(['messaging/registration-token-not-registered','messaging/invalid-registration-token'].includes(e?.code)){

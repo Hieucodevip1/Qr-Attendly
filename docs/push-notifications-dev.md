@@ -52,3 +52,24 @@ Local emulator does not send FCM messages. Do not use real accounts or productio
 ## Student timetable status
 
 The schedule endpoint includes the requesting student's aggregate attendance result, round availability (expiry only), and optional own leave request status from canonical server-owned records. Roster and active membership are rechecked. No other student's identity, QR, location, or leave reason is returned. The student sees the status on today's cards, weekly agenda/grid and lesson detail. Open, closed, awaiting, and not started are UI labels for unresolved attendance; expiry never automatically marks absence. The current-week schedule refreshes every 20 seconds in the local demo, every 60 seconds in a configured deployment while visible, and after returning from detail. The scan action is in the header; scanning still requires the existing QR/GPS validations. The same evidence-reader as the weekly records page is used, so a later deployment at scale should measure the read cost and consider materialized summaries.
+
+## Personal inbox cleanup
+
+Student and lecturer workspaces share the same inbox actions. Delete a single
+notification with the trash icon; the most recent deletion can be undone from
+the bar at the bottom while the inbox remains open. The menu offers marking
+all notifications read and deleting read notifications (confirmation required).
+Both bulk actions cover the entire scoped inbox, not just the latest 50
+displayed rows, in bounded batches of 200; repeat when more remain. Undo
+restores the exact last batch and original read states, without overriding a
+newer deletion made on another device. A hidden document retains the event
+identity for deduplication and is excluded from the normal inbox queries.
+Attendance, leave requests, and their audit records are not modified. A push
+already delivered to the operating system cannot be recalled. Future admin
+inboxes can reuse this pattern; it does not let admins erase other users'
+messages. Legacy announcements are unchanged.
+
+Test with both demo roles: delete one unread notification, undo it, mark all
+read, cancel the bulk delete dialog, then confirm bulk delete and undo.
+Refresh and check the other role/account is unaffected. Verify selected
+filter text remains white on blue in both light and dark mode.

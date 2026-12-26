@@ -13,15 +13,17 @@ import 'package:qr_attendly/views/shared/LeaveRequestsPage.dart';
 
 class SchoolInboxPage extends StatefulWidget {
   final String uid,schoolId,role,schoolName;
-  const SchoolInboxPage({super.key,required this.uid,required this.schoolId,required this.role,required this.schoolName});
+  final SchoolInboxService? service;
+  const SchoolInboxPage({super.key,required this.uid,required this.schoolId,required this.role,required this.schoolName,this.service});
   @override
   State<SchoolInboxPage> createState()=>_SchoolInboxPageState();
 }
 class _SchoolInboxPageState extends State<SchoolInboxPage> with WidgetsBindingObserver{
-  late final SchoolInboxService _service=SchoolInboxService(uid:widget.uid,schoolId:widget.schoolId,role:widget.role);
+  late final SchoolInboxService _service=widget.service??SchoolInboxService(uid:widget.uid,schoolId:widget.schoolId,role:widget.role);
   SchoolInbox? _inbox;
   bool _loading=false,_busy=false,_unreadOnly=false;
-  String? _error;
+  String? _error,_notice;
+  InboxDeletion? _lastDeletion;
   Timer? _timer;
   StreamSubscription<RemoteMessage>? _messages;
 
@@ -57,17 +59,92 @@ class _SchoolInboxPageState extends State<SchoolInboxPage> with WidgetsBindingOb
       if(mounted)setState((){_inbox=null;_error='inboxError'.tr;});
     }finally{if(mounted)setState(()=>_loading=false);}
   }
-  Future<bool> _change(Future<void> Function() action)async{
-    if(_busy||_loading)return false;
-    setState((){_busy=true;_error=null;});
+  Future<T?> _mutate<T>(Future<T> Function() action)async{
+    if(_busy||_loading||!mounted)return null;
+    setState((){_busy=true;_error=null;_notice=null;});
     try{
-      await action();
-      return mounted;
+      final result=await action();
+      return mounted?result:null;
     }catch(_){
       if(mounted)setState(()=>_error='inboxError'.tr);
-      return false;
+      return null;
     }finally{if(mounted)setState(()=>_busy=false);}
   }
+  Future<bool> _change(Future<void> Function() action)async=>
+    await _mutate(()async{await action();return true;})==true;
+
+  Future<void> _readAll()async{
+    final result=await _mutate(_service.readAll);
+    if(result==null||!mounted)return;
+    setState(()=>_notice='inboxMarkedCount'.trArgs([result.count.toString()])+
+      (result.hasMore?' ${'inboxMoreBatch'.tr}':''));
+    await _load();
+  }
+  Future<void> _hide(SchoolNotification item)async{
+    final result=await _mutate(()=>_service.hide(item.id));
+    if(result==null||!mounted)return;
+    setState(()=>_lastDeletion=result);
+    await _load();
+  }
+  Future<void> _hideRead()async{
+    if(_busy||_loading)return;
+    final p=AuthPalette.of(context);
+    final confirm=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
+      backgroundColor:p.panel,
+      title:Text('inboxHideRead'.tr,style:TextStyle(color:p.ink)),
+      content:Text('inboxHideReadConfirm'.tr,style:TextStyle(color:p.ink)),
+      actions:[
+        TextButton(onPressed:()=>Navigator.pop(ctx,false),style:TextButton.styleFrom(foregroundColor:p.accent),
+          child:Text('cancel'.tr)),
+        FilledButton(onPressed:()=>Navigator.pop(ctx,true),
+          style:FilledButton.styleFrom(backgroundColor:const Color(0xFFB91C1C),foregroundColor:Colors.white),
+          child:Text('inboxDelete'.tr)),
+      ],
+    ));
+    if(confirm!=true||!mounted)return;
+    final result=await _mutate(_service.hideRead);
+    if(result==null||!mounted)return;
+    setState((){
+      if(result.count>0)_lastDeletion=result;
+      else _notice='inboxNoRead'.tr;
+    });
+    await _load();
+  }
+  Future<void> _undo()async{
+    final receipt=_lastDeletion;
+    if(receipt==null)return;
+    final result=await _mutate(()=>_service.restore(receipt));
+    if(result==null||!mounted)return;
+    setState((){
+      _lastDeletion=null;
+      _notice='inboxRestoredCount'.trArgs([result.count.toString()]);
+    });
+    await _load();
+  }
+
+  Widget _undoBar(AuthPalette p,InboxDeletion receipt,bool disabled)=>SafeArea(top:false,
+    child:Material(color:p.panel,elevation:2,child:Padding(
+      padding:const EdgeInsets.fromLTRB(16,10,8,10),
+      child:Row(children:[
+        Icon(Icons.check_circle_outline,color:p.accent,size:20),
+        const SizedBox(width:9),
+        Expanded(child:Text('inboxDeletedCount'.trArgs([receipt.count.toString()])+
+          (receipt.hasMore?' ${'inboxMoreBatch'.tr}':''),style:TextStyle(color:p.ink))),
+        TextButton(key:const Key('inbox-undo'),onPressed:disabled?null:_undo,
+          style:TextButton.styleFrom(foregroundColor:p.accent,textStyle:const TextStyle(fontWeight:FontWeight.w700)),
+          child:Text('inboxUndo'.tr)),
+        IconButton(tooltip:'inboxDismiss'.tr,onPressed:disabled?null:()=>setState(()=>_lastDeletion=null),
+          icon:Icon(Icons.close,color:p.muted,size:19)),
+      ]),
+    )));
+  Widget _filter(AuthPalette p,String label,bool selected,VoidCallback onTap,Key key)=>ChoiceChip(
+    key:key,label:Text(label),selected:selected,onSelected:(_)=>onTap(),
+    color:WidgetStatePropertyAll(selected?p.button:p.panel),
+    labelStyle:TextStyle(color:selected?Colors.white:p.ink,fontWeight:FontWeight.w700),
+    checkmarkColor:Colors.white,
+    side:BorderSide(color:selected?p.button:p.border),
+    shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(11)));
+
   Future<void> _setReminder(bool value)async{
     if(await _change(()=>_service.reminders(value)))await _load();
   }
@@ -114,7 +191,23 @@ class _SchoolInboxPageState extends State<SchoolInboxPage> with WidgetsBindingOb
     return Scaffold(backgroundColor:p.background,
       appBar:AppBar(backgroundColor:p.background,foregroundColor:p.ink,
         leading:const BackButton(key:Key('dashboard-detail-back')),title:Text('dashboardNotifications'.tr),
-        actions:[IconButton(onPressed:disabled?null:_load,tooltip:'workspaceRefresh'.tr,icon:const Icon(Icons.refresh))]),
+        actions:[
+          IconButton(onPressed:disabled?null:_load,tooltip:'workspaceRefresh'.tr,icon:Icon(Icons.refresh,color:p.ink)),
+          PopupMenuButton<String>(key:const Key('inbox-actions'),enabled:!disabled&&data!=null&&data.items.isNotEmpty,
+            color:p.panel,tooltip:'inboxActions'.tr,icon:Icon(Icons.more_vert,color:p.ink),
+            onSelected:(action){if(action=='read')_readAll();else if(action=='hide')_hideRead();},
+            itemBuilder:(_)=>[
+              PopupMenuItem(value:'read',child:Row(children:[
+                Icon(Icons.done_all,color:p.accent),const SizedBox(width:10),
+                Expanded(child:Text('inboxReadAll'.tr,style:TextStyle(color:p.ink))),
+              ])),
+              PopupMenuItem(value:'hide',child:Row(children:[
+                Icon(Icons.delete_outline,color:Theme.of(context).brightness==Brightness.dark?const Color(0xFFFCA5A5):const Color(0xFF991B1B)),
+                const SizedBox(width:10),Expanded(child:Text('inboxHideRead'.tr,style:TextStyle(color:p.ink))),
+              ])),
+            ]),
+        ]),
+      bottomNavigationBar:_lastDeletion==null?null:_undoBar(p,_lastDeletion!,disabled),
       body:SafeArea(child:Center(child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:760),
         child:RefreshIndicator(onRefresh:_load,child:ListView(
           physics:const AlwaysScrollableScrollPhysics(),padding:const EdgeInsets.all(18),children:[
@@ -126,6 +219,7 @@ class _SchoolInboxPageState extends State<SchoolInboxPage> with WidgetsBindingOb
           ])),
           if(_loading||_busy)const Padding(padding:EdgeInsets.symmetric(vertical:8),child:LinearProgressIndicator()),
           if(_error!=null)Padding(padding:const EdgeInsets.symmetric(vertical:8),child:AuthInlineFeedback(message:_error!)),
+          if(_notice!=null)Padding(padding:const EdgeInsets.only(top:8),child:AuthInlineFeedback(message:_notice!,success:true)),
           if(widget.role=='lecturer'&&data!=null)...[
             const SizedBox(height:10),
             _panel(p,SwitchListTile(contentPadding:EdgeInsets.zero,
@@ -145,9 +239,9 @@ class _SchoolInboxPageState extends State<SchoolInboxPage> with WidgetsBindingOb
           const SizedBox(height:18),
           if(data!=null)...[
             Wrap(spacing:8,runSpacing:8,children:[
-              ChoiceChip(label:Text('recAll'.tr),selected:!_unreadOnly,onSelected:(_)=>setState(()=>_unreadOnly=false)),
-              ChoiceChip(label:Text('inboxUnread'.trArgs([data.unread.toString()])),selected:_unreadOnly,
-                onSelected:(_)=>setState(()=>_unreadOnly=true)),
+              _filter(p,'inboxAll'.tr,!_unreadOnly,()=>setState(()=>_unreadOnly=false),const Key('inbox-filter-all')),
+              _filter(p,'inboxUnread'.trArgs([data.unread.toString()]),_unreadOnly,
+                ()=>setState(()=>_unreadOnly=true),const Key('inbox-filter-unread')),
             ]),
             const SizedBox(height:12),
             if(rows.isEmpty)_panel(p,Column(children:[
@@ -182,8 +276,12 @@ class _SchoolInboxPageState extends State<SchoolInboxPage> with WidgetsBindingOb
           const SizedBox(height:4),
           Text(DateFormat('dd/MM/yyyy HH:mm').format(item.createdAt.toLocal()),style:TextStyle(color:p.muted,fontSize:12)),
         ])),
-        if(!item.read)Container(width:9,height:9,margin:const EdgeInsets.only(top:7),
+        if(!item.read)Container(width:8,height:8,margin:const EdgeInsets.only(top:7),
           decoration:BoxDecoration(color:p.accent,shape:BoxShape.circle)),
+        IconButton(key:ValueKey('inbox-delete-${item.id}'),tooltip:'inboxDelete'.tr,
+          onPressed:disabled?null:()=>_hide(item),
+          icon:Icon(Icons.delete_outline_rounded,color:disabled?p.muted:
+            Theme.of(context).brightness==Brightness.dark?const Color(0xFFFCA5A5):const Color(0xFF991B1B),size:21)),
       ]),
       if(item.type=='attendance_open')Padding(padding:const EdgeInsets.only(top:10),
         child:Text((scan?'inboxScanHint':'inboxRoundClosed').tr,style:TextStyle(color:p.muted,fontSize:13))),
@@ -194,7 +292,8 @@ class _SchoolInboxPageState extends State<SchoolInboxPage> with WidgetsBindingOb
             style:FilledButton.styleFrom(backgroundColor:p.button,foregroundColor:Colors.white),
             child:Text((scan?'dashboardScan':item.type=='lesson_reminder'?'attOpen':'inboxView').tr)),
           if(!item.read)OutlinedButton(onPressed:disabled?null:()=>_open(item,markOnly:true),
-            style:OutlinedButton.styleFrom(foregroundColor:p.accent,side:BorderSide(color:p.border)),
+            style:OutlinedButton.styleFrom(foregroundColor:p.accent,side:BorderSide(color:p.accent),
+              textStyle:const TextStyle(fontWeight:FontWeight.w700)),
             child:Text('inboxRead'.tr)),
         ]),
       ],

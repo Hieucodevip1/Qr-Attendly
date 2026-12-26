@@ -23,8 +23,8 @@ function fixture(){
   function get(r){
     if(r.kind!=='query')return snap(r.path);
     let rows=[...docs.keys()].filter(p=>p.startsWith(r.path+'/')&&p.split('/').length===r.path.split('/').length+1)
-      .map(snap).filter(d=>r.filters.every(([k,op,v])=>op==='=='?d.data()[k]===v:op==='>='?d.data()[k]>=v:d.data()[k]<=v));
-    if(r.sort){const [k,dir]=r.sort;rows.sort((a,b)=>(a.data()[k]-b.data()[k])*(dir==='desc'?-1:1));}
+      .map(snap).filter(d=>r.filters.every(([k,op,v])=>op==='=='?d.data()[k]===v:d.data()[k]!=null&&(op==='>='?d.data()[k]>=v:d.data()[k]<=v)));
+    if(r.sort){const [k,dir]=r.sort;rows=rows.filter(d=>d.data()[k]!==undefined);rows.sort((a,b)=>(a.data()[k]-b.data()[k])*(dir==='desc'?-1:1));}
     return {docs:rows.slice(0,r.size)};
   }
   const db={collection:query,runTransaction:async fn=>{
@@ -138,4 +138,101 @@ test('notification REST uses verified identity, role and tenant; token endpoint 
   assert.equal((await send(student,path,{role:'student'})).status,200);
   assert.equal((await send(student,'/v1/me/push-device',{action:'register',token,language:'vi'})).status,200);
   assert.equal(calls.length,2);assert.equal(calls[1][0],student);
+  const hide=path.replace('/list','/hide'),bulk=path.replace('/list','/hide-read');
+  const id='a'.repeat(64);
+  assert.equal((await send(student,hide,{role:'student',id,uid:teacher})).status,400);
+  assert.equal((await send(student,bulk,{role:'lecturer'})).status,403);
+  assert.equal((await send(student,hide,{role:'student',id})).status,200);
+  assert.equal(calls.at(-1)[0],student);
+  assert.equal(calls.at(-1)[2],'hide');
+  assert.equal((await send(student,bulk,{role:'student'})).status,200);
+  assert.equal(calls.at(-1)[2],'hide-read');
+});
+
+test('personal soft delete, no hidden push, safe undo and no cross-role or cross-user changes',async()=>{
+  const {db,device,add,docs,events,ref,run}=fixture();
+  docs.set(...member(student,'lecturer'));
+  await device(student,{action:'register',token,language:'vi'});
+  await add('leave_approved',student,'student');
+  await add('leave_submitted',student,'lecturer');
+  await add('leave_approved','outsider','student');
+  const scope={role:'student'};
+  const original=(await run(student,schoolId,'list',scope)).items[0];
+  const path=events().find(([p])=>p.includes('student__'+student+'/'))[0];
+  const snapshot={...docs.get(path)};
+  const out=await run(student,schoolId,'hide',{...scope,id:original.id});
+  assert.equal(out.count,1);
+  assert.equal((await run(student,schoolId,'list',scope)).unread,0);
+  assert.equal((await run(student,schoolId,'list',scope)).items.length,0);
+  assert.equal(docs.get(path).createdAt,undefined);
+  assert.equal(docs.get(path).hidden.createdAt,snapshot.createdAt);
+  assert.equal(docs.get(path).hidden.readAt,null);
+  assert.equal(docs.get(path).lessonTitle,snapshot.lessonTitle);
+  assert.equal(events().length,3);
+  let sent=0;
+  await deliverNotification(db,async()=>sent++,ref(path),{now:clock});
+  assert.equal(sent,0);
+  const receipt={...scope,ids:out.ids,operationId:out.operationId};
+  assert.equal((await run('outsider',schoolId,'restore',receipt)).count,0);
+  assert.equal((await run(student,schoolId,'restore',{...receipt,role:'lecturer'})).count,0);
+  await assert.rejects(run(student,'school-b','restore',receipt),e=>e.code==='MEMBERSHIP_REQUIRED');
+  await assert.rejects(run('outsider',schoolId,'hide',{...scope,id:original.id}),e=>e.code==='NOTIFICATION_NOT_FOUND');
+  await assert.rejects(run(student,schoolId,'read',{...scope,id:original.id}),e=>e.code==='NOTIFICATION_NOT_FOUND');
+  assert.equal((await run(student,schoolId,'restore',receipt)).count,1);
+  assert.deepEqual(docs.get(path),snapshot);
+  assert.equal((await run(student,schoolId,'list',scope)).unread,1);
+  await run(student,schoolId,'read',{...scope,id:original.id});
+  const second=await run(student,schoolId,'hide',{...scope,id:original.id});
+  assert.equal((await run(student,schoolId,'restore',receipt)).count,0);
+  assert.equal((await run(student,schoolId,'restore',{...scope,ids:second.ids,operationId:second.operationId})).count,1);
+  assert.equal((await run(student,schoolId,'list',scope)).items[0].read,true);
+  assert.equal((await run(student,schoolId,'list',{role:'lecturer'})).unread,1);
+  assert.equal((await run('outsider',schoolId,'list',scope)).unread,1);
+});
+test('bulk actions affect whole own inbox, limit 200, hide read only and undo a batch',async()=>{
+  const {add,run,events}=fixture(),scope={role:'student'};
+  await add('leave_submitted',teacher,'lecturer');
+  for(let i=0;i<205;i++)await add('leave_approved',student,'student',{
+    eventKey:'bulk:'+i,createdAt:new Date(when+i)});
+  const first=(await run(student,schoolId,'list',scope)).items[0];
+  await run(student,schoolId,'read',{...scope,id:first.id});
+  const single=await run(student,schoolId,'hide-read',scope);
+  assert.equal(single.count,1);
+  assert.equal(single.hasMore,false);
+  assert.equal((await run(student,schoolId,'list',scope)).unread,50);
+  assert.equal((await run(student,schoolId,'restore',{...scope,ids:single.ids,operationId:single.operationId})).count,1);
+  const batch=await run(student,schoolId,'read-all',scope);
+  assert.equal(batch.count,200);assert.equal(batch.hasMore,true);
+  const rest=await run(student,schoolId,'read-all',scope);
+  assert.equal(rest.count,4);assert.equal(rest.hasMore,false);
+  const deleted=await run(student,schoolId,'hide-read',scope);
+  assert.equal(deleted.count,200);assert.equal(deleted.hasMore,true);
+  assert.equal((await run(student,schoolId,'list',scope)).items.length,5);
+  const last=await run(student,schoolId,'hide-read',scope);
+  assert.equal(last.count,5);assert.equal(last.hasMore,false);
+  assert.equal((await run(student,schoolId,'list',scope)).items.length,0);
+  assert.equal(events().length,206);
+  assert.equal((await run(student,schoolId,'read-all',scope)).count,0);
+  assert.equal((await run(student,schoolId,'hide-read',scope)).count,0);
+  assert.equal((await run(student,schoolId,'restore',{...scope,ids:deleted.ids,operationId:deleted.operationId})).count,200);
+  const restored=await run(student,schoolId,'list',scope);
+  assert.equal(restored.unread,0);assert.equal(restored.items.length,50);assert.equal(restored.truncated,true);
+  assert.equal((await run(teacher,schoolId,'list',{role:'lecturer'})).unread,1);
+});
+test('hidden teaching reminder stays deduplicated and malformed mutation inputs are rejected',async()=>{
+  const {db,run,events}=fixture(),scope={role:'lecturer'};
+  await run(teacher,schoolId,'preferences',{...scope,remindersEnabled:true});
+  assert.equal(await createReminder(db,schoolId,lessonId,clock),true);
+  const id=(await run(teacher,schoolId,'list',scope)).items[0].id;
+  const removed=await run(teacher,schoolId,'hide',{...scope,id});
+  assert.equal(await createReminder(db,schoolId,lessonId,clock),false);
+  assert.equal(events().length,1);
+  assert.equal((await run(teacher,schoolId,'list',scope)).items.length,0);
+  assert.throws(()=>parseNotifications('restore',{...scope,ids:[id,id],operationId:removed.operationId}));
+  assert.throws(()=>parseNotifications('restore',{...scope,ids:[id],operationId:'wrong'}));
+  assert.throws(()=>parseNotifications('restore',{...scope,ids:[],operationId:removed.operationId}));
+  assert.throws(()=>parseNotifications('hide',{...scope,id,uid:student}));
+  assert.throws(()=>parseNotifications('read-all',{...scope,schoolId}));
+  assert.deepEqual(parseNotifications('restore',{...scope,ids:[id],operationId:removed.operationId}),
+    {...scope,ids:[id],operationId:removed.operationId});
 });

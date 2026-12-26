@@ -25,4 +25,15 @@ void main(){
     expect(()=>SchoolNotification.fromJson({...row(),'expiresAt':null}),throwsFormatException);
     expect(SchoolNotification.fromJson(row(type:'leave_approved')).canScan,isFalse);
   });
+  test('bulk responses and exact undo receipts reject invalid counts and identifiers',(){
+    final id=List.filled(64,'a').join(),operationId=List.filled(32,'b').join();
+    final valid=<String,dynamic>{'count':1,'hasMore':false,'operationId':operationId,'ids':[id]};
+    expect(InboxDeletion.fromJson(valid).ids,[id]);
+    expect(InboxMutation.fromJson({'count':200,'hasMore':true}).hasMore,isTrue);
+    expect(()=>InboxMutation.fromJson({'count':201,'hasMore':false}),throwsFormatException);
+    expect(()=>InboxDeletion.fromJson({...valid,'count':2}),throwsFormatException);
+    expect(()=>InboxDeletion.fromJson({...valid,'count':2,'ids':[id,id]}),throwsFormatException);
+    expect(()=>InboxDeletion.fromJson({...valid,'operationId':'bad'}),throwsFormatException);
+    expect(()=>InboxDeletion.fromJson({...valid,'ids':['../bad']}),throwsFormatException);
+  });
 }
