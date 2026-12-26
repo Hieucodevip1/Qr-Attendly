@@ -119,9 +119,7 @@ class QrApiClient {
   Future<Map<String, dynamic>> leave({
     required String schoolId, required String action, required Map<String,dynamic> data,
   }) async {
-    if (!RegExp(r'^[a-z0-9][a-z0-9-]{0,39}
-}
-).hasMatch(schoolId) ||
+    if (!RegExp(r'^[a-z0-9][a-z0-9-]{0,39}$').hasMatch(schoolId) ||
         !['week','lesson','submit','withdraw','review'].contains(action)) {
       throw const QrApiException('INVALID_SCOPE');
     }
