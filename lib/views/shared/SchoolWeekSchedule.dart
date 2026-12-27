@@ -508,7 +508,7 @@ class _SchoolSessionDetailState extends State<SchoolSessionDetail> {
           if(lesson.id==_session.id){fresh=lesson;break;}
         }
         if(mounted)setState((){
-          if(fresh!=null)_session=fresh!;
+          if(fresh!=null)_session=fresh;
           _studentAttendance=fresh?.studentAttendance;_anchor=schedule.serverNow;_clock.reset();
         });
       }finally{client.close();}

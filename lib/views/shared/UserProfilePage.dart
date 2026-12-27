@@ -5,7 +5,6 @@ import 'package:get/get.dart';
 import 'package:qr_attendly/config/rest_api.dart';
 import 'package:qr_attendly/services/AttendanceContext.dart';
 import 'package:qr_attendly/services/OrgService.dart';
-import 'package:qr_attendly/services/QrApiClient.dart';
 import 'package:qr_attendly/views/shared/AuthSchoolPicker.dart';
 import 'package:qr_attendly/views/shared/PhoneAccountRecovery.dart';
 import 'package:qr_attendly/views/shared/SchoolAccountSignIn.dart';

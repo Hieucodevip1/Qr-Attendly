@@ -73,8 +73,22 @@ jobs:
       - name: Install Flutter dependencies
         id: flutter-deps
         run: flutter pub get --enforce-lockfile
+      - name: Prepare fail-closed Firebase config for CI only
+        run: |
+          test ! -e lib/firebase_options.dart
+          cat > lib/firebase_options.dart <<'DART'
+          import 'package:firebase_core/firebase_core.dart';
+
+          // CI only: never use production Firebase credentials.
+          class DefaultFirebaseOptions {
+            static FirebaseOptions get currentPlatform =>
+                throw UnsupportedError('Production Firebase configuration is not available in CI.');
+          }
+          DART
       - name: Analyze Dart code
         run: flutter analyze --no-fatal-infos
       - name: Run Flutter unit and widget tests
         if: ${{ !cancelled() && steps.flutter-deps.outcome == 'success' }}
         run: flutter test
+      - name: Build web app for local emulator demo
+        run: flutter build web --dart-define=QR_ACCOUNT_V2=true --dart-define=QR_LOCAL_API_DEMO=true

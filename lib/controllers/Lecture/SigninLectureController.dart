@@ -128,17 +128,6 @@ class SigninLectureController extends GetxController {
     }
   }
 
-  void _showLoading() {
-    Get.dialog(
-      const Center(child: CircularProgressIndicator()),
-      barrierDismissible: false,
-    );
-  }
-
-  void _hideLoading() {
-    if (Get.isDialogOpen ?? false) Get.back();
-  }
-
   Future<void> login() async {
     if (signingIn.value) return;
     clearLoginFeedback();
