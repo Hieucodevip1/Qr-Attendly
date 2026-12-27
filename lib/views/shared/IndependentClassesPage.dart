@@ -20,7 +20,7 @@ Future<Map<String,dynamic>> _call(String uid,String action,Map<String,dynamic> d
 }
 String _error(Object e){
   const known={'INVALID_CLASS','INVALID_CLASS_TIME','CLASS_FULL','CLASS_LIMIT','CLASS_ENDED',
-    'OWN_CLASS','INVITE_UNAVAILABLE','INVITE_CHANGED','TERM_ARCHIVED','CLASS_UNAVAILABLE'};
+    'OWN_CLASS','INVITE_UNAVAILABLE','INVITE_CHANGED','TERM_ARCHIVED','CLASS_UNAVAILABLE','TEACHING_CONFLICT','TEACHING_SCOPE_UNAVAILABLE'};
   return e is QrApiException&&known.contains(e.code)?('independentErr_'+e.code).tr:'workspaceActionFailed'.tr;
 }
 DateTime _vnNow()=>DateTime.now().toUtc().add(const Duration(hours:7));

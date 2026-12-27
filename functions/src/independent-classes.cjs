@@ -1,4 +1,5 @@
 'use strict';
+const {assertLecturerAvailability,readScheduleLock,touchScheduleLock}=require('./teaching-schedule.cjs');
 const {randomBytes,createHash}=require('node:crypto');
 const {TimetableError,parseIso,weekWindow}=require('./timetable.cjs');
 const {millis}=require('./attendance.cjs');
@@ -100,11 +101,15 @@ function createIndependentRepository(db,now=()=>new Date()){
         const record={kind:'independent',status:'active',ownerUid:uid,name:data.title,title:data.title,schoolName:data.schoolName,
           courseCode:data.courseCode,sectionCode:data.sectionCode,academicYear:data.academicYear,semester:data.semester,
           termStartAt:data.termStartAt,termEndAt:data.termEndAt,termWeeks:data.weeks,studentCount:0,studentUids:[],createdAt:stamp};
+        const lock=await readScheduleLock(tx,db,uid);
+        const rows=occurrences(data,uid,id);
+        await assertLecturerAvailability(tx,db,uid,rows.map(r=>r.canonical));
+        touchScheduleLock(tx,lock,stamp);
         tx.create(scope,record);
         tx.set(usage,{date,count:count+1});
         tx.create(membership(uid,id,'lecturer'),grantFor(id,record,'lecturer',stamp));
         tx.create(scope.collection('api_config').doc('schedule'),{mode:'manual',timeZone:zone});
-        for(const row of occurrences(data,uid,id)){
+        for(const row of rows){
           tx.create(scope.collection('timetable_sessions').doc(row.id),row.canonical);
           tx.create(view(scope,uid,'lecturer',row.id),row.fields);
         }

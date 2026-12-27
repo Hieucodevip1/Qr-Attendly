@@ -1,4 +1,5 @@
 'use strict';
+const {assertLecturerAvailability,readScheduleLock,touchScheduleLock}=require('./teaching-schedule.cjs');
 const {scopeRef,independentId,assertTermWritable}=require('./class-scope.cjs');
 const {randomBytes}=require('node:crypto');
 const {TimetableError,parseIso,assertNoConflicts,metadataDto}=require('./timetable.cjs');
@@ -97,6 +98,7 @@ function createLessonChangesRepository(db,now=()=>new Date(),lookupNames=async()
         fail(409,'SOURCE_LOCKED','School timetable is not editable.');
       const roster=students(source),{start,end}=timing(source),stamp=now(),instant=stamp.getTime();
       assertTermWritable(schoolDoc.data(),instant);
+      const lock=await readScheduleLock(tx,db,uid);
       const eventId=randomBytes(16).toString('hex');
       if(action==='cancel'){
         if(cancelled(source))fail(409,'LESSON_CHANGED','Lesson is already cancelled.');
@@ -120,6 +122,7 @@ function createLessonChangesRepository(db,now=()=>new Date(),lookupNames=async()
         }
         const recipients=await activeRecipients(tx,db,schoolId,roster,'student');
         const update={status:'cancelled',cancellationReason:data.reason,cancelledAt:stamp};
+        touchScheduleLock(tx,lock,stamp);
         tx.update(sourceDoc.ref,{...update,cancelledBy:uid});
         project(tx,data.lessonId,source,update);
         if(original){
@@ -166,7 +169,9 @@ function createLessonChangesRepository(db,now=()=>new Date(),lookupNames=async()
         room:data.room,startAt,endAt,status:'scheduled',makeupOf:data.lessonId};
       const next={...fields,schoolId,lecturerUid:uid,studentUids:makeupRoster,source:cfg.mode,createdBy:uid,createdAt:stamp};
       assertNoConflicts([{...next,sessionId:id}],existing);
+      await assertLecturerAvailability(tx,db,uid,[next],{excludeScopeId:schoolId});
       const recipients=await activeRecipients(tx,db,schoolId,makeupRoster,'student');
+      touchScheduleLock(tx,lock,stamp);
       tx.create(canonical.doc(id),next);
       project(tx,id,next,fields,true);
       tx.update(sourceDoc.ref,{makeupLessonId:id});

@@ -12,6 +12,7 @@ const {createNotificationRepository,createPushDeviceRepository}=require('./notif
 const {scopeRef,independentId,scopeWeek,termArchived}=require('./class-scope.cjs');
 const {createIndependentRepository}=require('./independent-classes.cjs');
 const {createSmartTimetableRepository}=require('./smart-timetable-import.cjs');
+const {createTeachingScheduleRepository,assertLecturerAvailability,readScheduleLock,touchScheduleLock}=require('./teaching-schedule.cjs');
 
 function isoDate(value) {
   const date = value && typeof value.toDate === 'function' ? value.toDate() : null;
@@ -48,6 +49,7 @@ function createFirestoreRepository(db, now = () => new Date(), lookupNames, {loc
   return {
     independentClasses:createIndependentRepository(db,now),
     smartTimetable:createSmartTimetableRepository(db,now),
+    teachingSchedule:createTeachingScheduleRepository(db,now,sessionDto),
     notifications:createNotificationRepository(db,now,{local}),
     pushDevice:createPushDeviceRepository(db,now),
     attendance:createAttendanceRepository(db,now),
@@ -122,6 +124,11 @@ function createFirestoreRepository(db, now = () => new Date(), lookupNames, {loc
           return {...d,sessionId:doc.id,startAt,endAt};
         });
         assertNoConflicts(sessions,existing);
+        const locks=[];
+        for(const lecturer of new Set(sessions.map(s=>s.lecturerUid))){
+          locks.push(await readScheduleLock(tx,db,lecturer));
+          await assertLecturerAvailability(tx,db,lecturer,sessions.filter(s=>s.lecturerUid===lecturer),{excludeScopeId:schoolId});
+        }
         const source=current.mode==='demo'?'demo':'manual';
         if(publish){
           // No projection can be published without its canonical record.
@@ -137,6 +144,7 @@ function createFirestoreRepository(db, now = () => new Date(), lookupNames, {loc
             }
           }
           tx.set(config,{mode:source,timeZone,lastImportedAt:now()},{merge:true});
+          for(const lock of locks)touchScheduleLock(tx,lock,now());
         }
         return {schoolId,source,timeZone,published:publish,count:sessions.length,
           sessions:sessions.map(s=>({id:s.sessionId,title:s.title,room:s.room,courseCode:s.courseCode,

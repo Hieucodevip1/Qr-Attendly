@@ -1,4 +1,5 @@
 import 'package:qr_attendly/views/shared/SmartTimetableImportPage.dart';
+import 'package:qr_attendly/views/shared/TeachingSchedulePage.dart';
 import 'package:qr_attendly/views/shared/IndependentClassesPage.dart';
 import 'package:qr_attendly/config/rest_api.dart';
 import 'package:qr_attendly/views/shared/ReviewSchools.dart';
@@ -316,6 +317,12 @@ class _AccountWorkspaceState extends State<AccountWorkspace> {
           ],
           if (_membershipError)
             _notice(p, 'dashboardMembershipUnavailable'.tr, Icons.cloud_off_outlined),
+          if(verified&&RestApiConfig.configured&&_memberships.any((m)=>m.lecturer))...[
+            FilledButton.icon(onPressed:_busy?null:()=>Navigator.of(context).push<void>(MaterialPageRoute(
+              builder:(_)=>TeachingSchedulePage(uid:_user!.uid))),
+              icon:const Icon(Icons.calendar_month_outlined),label:Text('teachingScheduleTitle'.tr)),
+            const SizedBox(height:16),
+          ],
           if (verified && official.isNotEmpty) ...[
             Text('dashboardMySchools'.tr, style: TextStyle(color: p.ink,
               fontSize: 17, fontWeight: FontWeight.w700)),

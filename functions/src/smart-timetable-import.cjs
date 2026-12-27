@@ -1,4 +1,5 @@
 'use strict';
+const {assertLecturerAvailability,readScheduleLock,touchScheduleLock}=require('./teaching-schedule.cjs');
 const {createHash}=require('node:crypto');
 const {TimetableError,parseIso,parseDelimitedRows,weekWindow}=require('./timetable.cjs');
 const {millis}=require('./attendance.cjs');
@@ -144,6 +145,8 @@ function createSmartTimetableRepository(db,now=()=>new Date()){
       }
       if(!Number.isInteger(count)||count+newClasses>10)fail(429,'CLASS_LIMIT','Daily class creation limit reached.');
       if(writes>400)fail(409,'SMART_IMPORT_LIMIT','Too many roster projections for one transaction. Split into smaller imports.');
+      const lock=await readScheduleLock(tx,db,uid);
+      await assertLecturerAvailability(tx,db,uid,plans.flatMap(p=>p.newLessons));
       const previewHash=hash(JSON.stringify([uid,data.inputHash,plans.map(p=>[p.dto,p.roster])]));
       const result={published:publish,previewHash,newClasses,additions,skipped,pastSkipped,classes:plans.map(p=>p.dto)};
       if(!publish)return result;
@@ -165,6 +168,7 @@ function createSmartTimetableRepository(db,now=()=>new Date()){
           for(const student of roster)tx.create(projection(scope,student,'student',lessonId),lesson);
         }
       }
+      if(additions)touchScheduleLock(tx,lock,stamp);
       tx.set(usage,{date,count:count+newClasses});
       tx.create(receipt,{uid,inputHash:data.inputHash,result,createdAt:stamp});
       return result;

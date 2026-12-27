@@ -9,6 +9,7 @@ const {parseLessonChange}=require('./lesson-changes.cjs');
 const {parseAnalytics}=require('./attendance-analytics.cjs');
 const {parseIndependent}=require('./independent-classes.cjs');
 const {parseSmartImport}=require('./smart-timetable-import.cjs');
+const {parseTeachingWeek}=require('./teaching-schedule.cjs');
 const {independentId,validWeekOffset}=require('./class-scope.cjs');
 
 // Pure HTTP contract; Firebase and the source adapter are injected.
@@ -82,6 +83,11 @@ function createApiHandler({verifyToken, repository, onError = () => {}}) {
         }
         const uid=await authenticate(req),action=smartMatch[1];
         return res.status(200).json(await repository.smartTimetable(uid,action,parseSmartImport(action,req.body)));
+      }
+      if(path==='/v1/me/teaching-schedule'){
+        if(req.method!=='GET'){res.set('Allow','GET');throw new ApiError(405,'METHOD_NOT_ALLOWED','Only GET is supported.');}
+        const uid=await authenticate(req);
+        return res.status(200).json(await repository.teachingSchedule(uid,parseTeachingWeek(req.query||{})));
       }
       if(path==='/v1/me/push-device'){
         if(req.method!=='POST'){

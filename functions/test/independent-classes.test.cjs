@@ -232,3 +232,82 @@ test('smart import skips past lessons without inventing history',async()=>{
   const f=fixture();f.advance('2027-01-08T00:00:00Z');
   const p=await smart(f,'preview',smartCsv(smartRow()));assert.equal(p.pastSkipped,1);assert.equal(p.additions,14);
 });
+
+const {parseTeachingWeek}=require('../src/teaching-schedule.cjs');
+function officialLesson(f,schoolId,id,{uid='teacher',start='2027-01-05T01:00:00Z',end='2027-01-05T03:00:00Z',status='scheduled'}={}){
+  const root='schools/'+schoolId,fields={title:'Official class '+schoolId,courseCode:'OFF',sectionCode:'01',room:'R2',
+    startAt:new Date(start),endAt:new Date(end),status};
+  f.docs.set(root,{status:'active',name:'University '+schoolId});
+  f.docs.set('users/'+uid+'/memberships/lecturer__'+schoolId,{role:'lecturer',schoolId,status:'active'});
+  f.docs.set(root+'/timetable_sessions/'+id,{...fields,schoolId,lecturerUid:uid,studentUids:[],source:'manual'});
+  f.docs.set(root+'/schedule_views/'+uid+'/roles/lecturer/sessions/'+id,fields);
+}
+test('aggregate own official and independent schools by absolute week; scoped IDs and privacy',async()=>{
+  const f=fixture();const {id}=await setup(f);
+  officialLesson(f,'actual','common');
+  officialLesson(f,'other-school','common',{start:'2027-01-08T01:00:00Z',end:'2027-01-08T03:00:00Z'});
+  officialLesson(f,'outsider','secret',{uid:'other'});
+  officialLesson(f,'revoked','secret');f.docs.get('users/teacher/memberships/lecturer__revoked').status='revoked';
+  const result=await f.repo.teachingSchedule('teacher',parseTeachingWeek({weekStart:'2027-01-04'}));
+  assert.equal(result.items.length,4);assert.equal(result.schools.length,3);
+  assert.deepEqual(result.items.map(l=>l.scopeId),[id,'actual',id,'other-school']);
+  assert.equal(result.items.filter(l=>l.id==='common').length,2);
+  assert.ok(result.items.every(l=>!('lecturerUid'in l)&&!('studentUids'in l)));
+  assert.equal(result.conflictCount,0);assert.equal(result.partial,false);
+  f.advance('2030-01-01T00:00:00Z');
+  assert.equal((await f.repo.teachingSchedule('teacher',parseTeachingWeek({weekStart:'2027-01-04'}))).items.filter(l=>l.archived).length,2);
+  assert.equal((await f.repo.teachingSchedule('student',parseTeachingWeek({weekStart:'2027-01-04'}))).items.length,0);
+  for(const query of [{weekStart:'2027-01-05'},{weekStart:'2027-02-30'},{uid:'teacher'}])
+    assert.throws(()=>parseTeachingWeek(query),code('INVALID_WEEK'));
+});
+test('aggregate shows old conflicts and isolates invalid scope; cancelled lesson is not conflicting',async()=>{
+  const f=fixture();await setup(f);
+  officialLesson(f,'actual','clash',{start:'2027-01-04T01:30:00Z',end:'2027-01-04T02:00:00Z'});
+  officialLesson(f,'broken','bad');f.docs.delete('schools/broken/timetable_sessions/bad');
+  const week=parseTeachingWeek({weekStart:'2027-01-04'});
+  const r=await f.repo.teachingSchedule('teacher',week);
+  assert.equal(r.conflictCount,2);assert.equal(r.partial,true);assert.equal(r.items.length,3);
+  f.docs.get('schools/actual/timetable_sessions/clash').status='cancelled';
+  const cancelled=await f.repo.teachingSchedule('teacher',week);assert.equal(cancelled.conflictCount,0);
+});
+test('global conflict blocks manual class creation, smart import and makeup but not back-to-back lessons',async()=>{
+  const f=fixture();
+  officialLesson(f,'actual','overlap',{start:'2027-01-04T01:30:00Z',end:'2027-01-04T02:00:00Z'});
+  const before=f.docs.size;
+  await assert.rejects(f.run('teacher','create',data),code('TEACHING_CONFLICT'));
+  assert.equal(f.docs.size,before);
+  const csv=smartCsv(smartRow({firstDate:'2027-01-04'}));
+  await assert.rejects(smart(f,'preview',csv),code('TEACHING_CONFLICT'));
+  f.docs.get('schools/actual/timetable_sessions/overlap').status='cancelled';
+  const {id}=await setup(f);
+  assert.ok(f.docs.has('lecturer_schedule_locks/teacher'));
+  await f.repo.lessonChanges('teacher',id,'cancel',{lessonId:'week-1-1',reason:'Busy'});
+  officialLesson(f,'other-school','clash',{start:'2027-01-05T01:00:00Z',end:'2027-01-05T03:00:00Z'});
+  await assert.rejects(f.repo.lessonChanges('teacher',id,'makeup',{lessonId:'week-1-1',reason:'Replacement',
+    room:'B',startAt:new Date('2027-01-05T01:00:00Z')}),code('TEACHING_CONFLICT'));
+  const m=await f.repo.lessonChanges('teacher',id,'makeup',{lessonId:'week-1-1',reason:'Replacement',
+    room:'B',startAt:new Date('2027-01-05T03:00:00Z')});assert.ok(m.lessonId);
+});
+test('official administrator import cannot schedule teacher over another institution and discloses no other school',async()=>{
+  const f=fixture();await setup(f);
+  f.docs.set('users/admin/school_admins/actual',{role:'school_admin',schoolId:'actual',status:'active'});
+  f.docs.set('users/teacher/memberships/lecturer__actual',{role:'lecturer',schoolId:'actual',status:'active'});
+  const input={timeZone:zone,sessions:[{sessionId:'new',title:'Official',room:'R2',courseCode:'OFF',semester:'2',lecturerUid:'teacher',studentUids:[],
+    startAt:new Date('2027-01-04T01:00:00Z'),endAt:new Date('2027-01-04T03:00:00Z')}]};
+  await assert.rejects(f.repo.applyTimetable('admin','actual',input,true),e=>e.code==='TEACHING_CONFLICT'&&!e.message.includes('Java'));
+  assert.equal(f.docs.has('schools/actual/timetable_sessions/new'),false);
+  input.sessions[0].startAt=new Date('2027-01-04T03:00:00Z');input.sessions[0].endAt=new Date('2027-01-04T04:00:00Z');
+  assert.equal((await f.repo.applyTimetable('admin','actual',input,true)).published,true);
+});
+test('aggregate endpoint uses verified caller and rejects forged query scope',async()=>{
+  const f=fixture();await setup(f);
+  const handler=createApiHandler({verifyToken:async token=>({uid:token,email_verified:token!=='unverified'}),repository:f.repo});
+  async function req(token,query){
+    const result={};await handler({path:'/v1/me/teaching-schedule',method:'GET',query,get:()=>token?'Bearer '+token:''},
+      {set(){},status(n){result.status=n;return this;},json(body){result.body=body;return this;}});return result;
+  }
+  assert.equal((await req(null,{})).status,401);assert.equal((await req('unverified',{})).status,403);
+  assert.equal((await req('student',{uid:'teacher'})).status,400);
+  assert.equal((await req('student',{weekStart:'2027-01-04'})).body.items.length,0);
+  assert.equal((await req('teacher',{weekStart:'2027-01-04'})).body.items.length,2);
+});

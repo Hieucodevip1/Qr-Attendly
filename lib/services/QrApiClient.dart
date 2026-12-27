@@ -92,6 +92,17 @@ class QrApiClient {
     return result;
   }
 
+  Future<Map<String,dynamic>> teachingSchedule({required String weekStart})async{
+    final uri=_uri('/v1/me/teaching-schedule',{'weekStart':weekStart});
+    var response=await _send(uri,false);
+    if(response.statusCode==401)response=await _send(uri,true);
+    if(response.statusCode!=200)throw QrApiException('REQUEST_FAILED',status:response.statusCode);
+    final data=jsonDecode(utf8.decode(response.bodyBytes));
+    if(data is! Map<String,dynamic>||data['items'] is! List||data['schools'] is! List||
+      data['weekStart'] is! String||data['timeZone']!='Asia/Ho_Chi_Minh')throw const FormatException('Invalid teaching schedule.');
+    return data;
+  }
+
   Future<Map<String,dynamic>> smartTimetable({required String action,required String csv,String? previewHash})async{
     if(!['preview','publish'].contains(action)||(action=='publish'&&previewHash==null))
       throw const QrApiException('INVALID_SCOPE');
