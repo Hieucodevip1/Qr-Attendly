@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:qr_attendly/views/shared/NotificationSwitchTheme.dart';
 import 'package:get/get.dart';
 import 'package:qr_attendly/models/SchoolNotification.dart';
 import 'package:qr_attendly/services/SchoolInboxService.dart';
@@ -35,7 +36,7 @@ class _LessonReminderTileState extends State<LessonReminderTile>{
   @override
   Widget build(BuildContext context){
     final p=AuthPalette.of(context),data=_data;
-    return Material(color:p.panel,shape:RoundedRectangleBorder(
+    return Theme(data:notificationSwitchTheme(context),child:Material(color:p.panel,shape:RoundedRectangleBorder(
       borderRadius:BorderRadius.circular(18),side:BorderSide(color:p.border)),
       clipBehavior:Clip.antiAlias,
       child:Padding(padding:const EdgeInsets.all(8),child:Column(
@@ -57,6 +58,6 @@ class _LessonReminderTileState extends State<LessonReminderTile>{
           ])),
         ],
       )),
-    );
+    ));
   }
 }

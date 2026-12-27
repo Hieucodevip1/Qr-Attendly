@@ -88,6 +88,10 @@ void main(){
     await tester.tap(master);
     await tester.pumpAndSettle();
     expect(service.master,isTrue);
+    final switchTheme=Theme.of(tester.element(master)).switchTheme;
+    expect(switchTheme.trackColor?.resolve({WidgetState.selected}),const Color(0xFF2563EB));
+    expect(switchTheme.thumbColor?.resolve({WidgetState.selected}),Colors.white);
+    expect(switchTheme.trackColor?.resolve({}),isNot(const Color(0xFF2563EB)));
     final lead=find.byKey(const Key('inbox-reminder-lead'));
     await tester.tap(lead);
     await tester.pumpAndSettle();
@@ -121,6 +125,9 @@ void main(){
         schoolName:'Demo school',service:service)));
     await tester.pumpAndSettle();
     final open=find.byKey(const Key('inbox-open-reminder'));
+    final switchTheme=Theme.of(tester.element(open)).switchTheme;
+    expect(switchTheme.trackColor?.resolve({WidgetState.selected}),const Color(0xFF2563EB));
+    expect(switchTheme.thumbColor?.resolve({WidgetState.selected}),Colors.white);
     await tester.ensureVisible(open);
     await tester.pumpAndSettle();
     await tester.tap(open);
@@ -148,6 +155,11 @@ void main(){
           schoolName:'Demo school',service:service),
       ));
       await tester.pumpAndSettle();
+      final master=find.byKey(const Key('inbox-reminders'));
+      final switchTheme=Theme.of(tester.element(master)).switchTheme;
+      expect(switchTheme.trackColor?.resolve({WidgetState.selected}),const Color(0xFF2563EB));
+      expect(switchTheme.thumbColor?.resolve({WidgetState.selected}),Colors.white);
+      expect(switchTheme.trackColor?.resolve({WidgetState.disabled,WidgetState.selected}),isNot(const Color(0xFF2563EB)));
       final all=find.byKey(const Key('inbox-filter-all'));
       final unread=find.byKey(const Key('inbox-filter-unread'));
       final menu=find.byKey(const Key('inbox-actions'));

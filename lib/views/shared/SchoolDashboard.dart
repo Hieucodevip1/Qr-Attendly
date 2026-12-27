@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:qr_attendly/services/WorkspaceSound.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
@@ -85,7 +86,10 @@ class _SchoolDashboardState extends State<SchoolDashboard> with WidgetsBindingOb
     try{
       final data=await SchoolInboxService(uid:widget.accountUid,schoolId:widget.membership.schoolId,
         role:widget.membership.role).list();
-      if(mounted)setState(()=>_inbox=data);
+      if(mounted){
+        setState(()=>_inbox=data);
+        WorkspaceSound.observe(widget.accountUid,widget.membership.schoolId,widget.membership.role,data);
+      }
     }catch(_){if(mounted)setState(()=>_inbox=null);}
     finally{_inboxLoading=false;}
   }

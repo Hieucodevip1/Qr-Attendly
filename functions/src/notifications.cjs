@@ -82,9 +82,10 @@ function parsePushDevice(body){
   if(!body||typeof body!=='object'||Array.isArray(body)||
     !['register','remove'].includes(body.action)||
     typeof body.token!=='string'||body.token.length<20||body.token.length>4096||!/^\S+$/.test(body.token)||
-    Object.keys(body).some(k=>!['action','token','language'].includes(k))||
+    Object.keys(body).some(k=>!['action','token','language','sound'].includes(k))||
     (body.action==='register'&&!['vi','en'].includes(body.language))||
-    (body.action==='remove'&&body.language!=null))invalid();
+    (body.action==='register'&&'sound' in body&&!['default','silent'].includes(body.sound))||
+    (body.action==='remove'&&('sound' in body||body.language!=null)))invalid();
   return body;
 }
 
@@ -320,7 +321,7 @@ function createPushDeviceRepository(db,now=()=>new Date()){
         const others=own.filter(d=>d.id!==ref.id).sort((a,b)=>millis(a.data().updatedAt)-millis(b.data().updatedAt));
         for(const old of others.slice(0,Math.max(0,others.length-9)))tx.delete(old.ref);
         const stamp=now();
-        tx.set(ref,{uid,token:data.token,language:data.language,updatedAt:stamp,expiresAt:new Date(stamp.getTime()+45*86400000)});
+        tx.set(ref,{uid,token:data.token,language:data.language,...(data.sound?{sound:data.sound}:{}),updatedAt:stamp,expiresAt:new Date(stamp.getTime()+45*86400000)});
       }
       return {registered:data.action==='register'};
     });
@@ -329,11 +330,19 @@ function createPushDeviceRepository(db,now=()=>new Date()){
 
 // No course, student, leave reason, QR, location, or school data in OS payloads.
 // The authenticated inbox is the source of truth. FCM is best-effort only.
-function pushMessage(language,token,id,type){
-  return {token,notification:language==='vi'?{title:'QR Attendly',body:type==='schedule_reminder'?'Bạn có lịch sắp bắt đầu. Mở ứng dụng để xem.':'Bạn có thông báo mới. Mở ứng dụng để xem.'}:
-    {title:'QR Attendly',body:type==='schedule_reminder'?'You have an upcoming lesson. Open the app to view it.':'You have a new notification. Open the app to view it.'},
-    data:{type:'qr_inbox'},android:{ttl:120000,notification:{tag:id}},
-    apns:{headers:{'apns-expiration':String(Math.floor(Date.now()/1000)+120),'apns-collapse-id':id}}};
+// Older installations do not advertise a sound mode and keep the old
+// payload. New installations provision these fixed Android channels before registration.
+function pushMessage(language,token,id,type,sound){
+  const configured=['default','silent'].includes(sound),audible=sound==='default';
+  return {token,notification:language==='vi'?{title:'QR Attendly',body:type==='schedule_reminder'?
+    'Bạn có lịch sắp bắt đầu. Mở ứng dụng để xem.':'Bạn có thông báo mới. Mở ứng dụng để xem.'}:
+    {title:'QR Attendly',body:type==='schedule_reminder'?
+    'You have an upcoming lesson. Open the app to view it.':'You have a new notification. Open the app to view it.'},
+    data:{type:'qr_inbox'},android:{ttl:120000,notification:{tag:id,
+      ...(configured?{channelId:audible?'qr_account_v2_default_v1':'qr_account_v2_silent_v1',
+        ...(audible?{sound:'default'}:{defaultSound:false})}:{})}},
+    apns:{headers:{'apns-expiration':String(Math.floor(Date.now()/1000)+120),'apns-collapse-id':id},
+      ...(configured?{payload:{aps:audible?{sound:'default'}:{}}}:{})}};
 }
 async function deliverNotification(db,send,ref,{now=()=>new Date()}={}){
   const parts=ref.path.split('/');
@@ -379,7 +388,7 @@ async function deliverNotification(db,send,ref,{now=()=>new Date()}={}){
       const [deviceSnap,eventSnap]=await Promise.all([doc.ref.get(),ref.get()]);
       const latest=deviceSnap.data();
       if(latest?.uid!==claim.uid||latest.token!==row.token||eventSnap.data()?.hidden)return;
-      await send(pushMessage(row.language,row.token,ref.id,claim.type));
+      await send(pushMessage(latest.language,latest.token,ref.id,claim.type,latest.sound));
     }catch(e){
       if(['messaging/registration-token-not-registered','messaging/invalid-registration-token'].includes(e?.code)){
         await db.runTransaction(async tx=>{

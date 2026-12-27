@@ -15,7 +15,7 @@ class NotificationService {
   static final FirebaseFirestore _firestore = FirebaseFirestore.instance;
   static final FirebaseAuth _auth = FirebaseAuth.instance;
 
-  static Future<void>? _setupFuture;
+  static Future<void>? _setupFuture,_localSetupFuture;
   static StreamSubscription<RemoteMessage>? _foregroundSub;
   static StreamSubscription<RemoteMessage>? _tapSub;
   static StreamSubscription<String>? _tokenSub;
@@ -34,7 +34,7 @@ class NotificationService {
   }
 
   static Future<void> _setup() async {
-    await _configureLocalNotifications();
+    await workspaceLocalNotifications();
     await _configureFCMHandlers();
     _handleTokenRefresh();
   }
@@ -64,6 +64,14 @@ class NotificationService {
     }
   }
 
+  /// Share native plugin initialization across legacy and Account V2 so
+  /// creating new notification channels never replaces the legacy tap handler.
+  static Future<FlutterLocalNotificationsPlugin> workspaceLocalNotifications()async{
+    _localSetupFuture??=_configureLocalNotifications();
+    try{await _localSetupFuture;}catch(_){_localSetupFuture=null;rethrow;}
+    return _localNotifications;
+  }
+
   static Future<void> _configureLocalNotifications() async {
     const androidInit = AndroidInitializationSettings('@mipmap/ic_launcher');
     const iosInit = DarwinInitializationSettings();
@@ -87,6 +95,7 @@ class NotificationService {
   static Future<void> _configureFCMHandlers() async {
     // Foreground
     _foregroundSub ??= FirebaseMessaging.onMessage.listen((RemoteMessage message) {
+      if(message.data['type']=='qr_inbox')return; // Account V2 handles these independently.
       _showLocalNotification(message);
       debugPrint('📥 Foreground notification: ${message.notification?.title}');
     });

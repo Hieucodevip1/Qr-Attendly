@@ -149,9 +149,9 @@ class QrApiClient {
     return result;
   }
 
-  Future<void> pushDevice({required String token, required bool register, String language='en'}) async {
+  Future<void> pushDevice({required String token, required bool register, String language='en', String? sound}) async {
     final result=await _notificationPost('/v1/me/push-device',{
-      'action':register?'register':'remove','token':token,if(register)'language':language,
+      'action':register?'register':'remove','token':token,if(register)'language':language,if(register&&sound!=null)'sound':sound,
     });
     if(result['registered']!=register)throw const FormatException('Invalid push registration result.');
   }

@@ -388,3 +388,42 @@ test('due schedule push is useful but does not expose class details and is sent 
   assert.equal(JSON.stringify(sent[0]).includes(upcoming.sectionCode),false);
   assert.equal(JSON.stringify(sent[0]).includes(upcoming.title),false);
 });
+
+test('device sound setting accepts only default or silent and does not leak private settings',async()=>{
+  const {device,docs}=fixture();
+  assert.throws(()=>parsePushDevice({action:'register',token,language:'vi',sound:'custom.mp3'}));
+  assert.throws(()=>parsePushDevice({action:'remove',token,sound:'silent'}));
+  assert.deepEqual(parsePushDevice({action:'register',token,language:'vi',sound:'silent'}),
+    {action:'register',token,language:'vi',sound:'silent'});
+  await device(student,{action:'register',token,language:'vi',sound:'silent'});
+  const row=()=>[...docs.entries()].find(([path])=>path.startsWith('push_devices/'))[1];
+  assert.equal(row().sound,'silent');
+  await device(teacher,{action:'register',token,language:'en',sound:'default'});
+  assert.equal(row().uid,teacher);
+  assert.equal(row().sound,'default');
+  await device(teacher,{action:'register',token,language:'en'});
+  assert.equal(row().sound,undefined); // Legacy client keeps its former payload.
+});
+test('default and silent device payloads preserve the same alert and differ only in sound routing',async()=>{
+  const {db,device,add,events,ref}=fixture();
+  const silentToken=token+'-silent';
+  await device(student,{action:'register',token,language:'en',sound:'default'});
+  await device(student,{action:'register',token:silentToken,language:'en',sound:'silent'});
+  await add('leave_approved',student,'student');
+  const sent=[];
+  await deliverNotification(db,async m=>sent.push(m),ref(events()[0][0]),{now:clock});
+  assert.equal(sent.length,2);
+  const audible=sent.find(m=>m.token===token),silent=sent.find(m=>m.token===silentToken);
+  assert.deepEqual(audible.notification,silent.notification);
+  assert.deepEqual(audible.data,silent.data);
+  assert.equal(audible.android.notification.channelId,'qr_account_v2_default_v1');
+  assert.equal(audible.android.notification.sound,'default');
+  assert.equal(audible.apns.payload.aps.sound,'default');
+  assert.equal(silent.android.notification.channelId,'qr_account_v2_silent_v1');
+  assert.equal(silent.android.notification.defaultSound,false);
+  assert.equal(silent.android.notification.sound,undefined);
+  assert.equal(silent.apns.payload.aps.sound,undefined);
+  const legacy=pushMessage('en',token,'a'.repeat(64));
+  assert.equal(legacy.android.notification.channelId,undefined);
+  assert.equal(legacy.apns.payload,undefined);
+});

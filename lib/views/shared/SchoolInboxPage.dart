@@ -1,4 +1,7 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart';
+import 'package:qr_attendly/services/WorkspaceSound.dart';
+import 'package:qr_attendly/views/shared/NotificationSwitchTheme.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
@@ -55,7 +58,10 @@ class _SchoolInboxPageState extends State<SchoolInboxPage> with WidgetsBindingOb
     setState((){_loading=true;if(!quiet)_error=null;});
     try{
       final data=await _service.list();
-      if(mounted)setState((){_inbox=data;_error=null;});
+      if(mounted){
+        setState((){_inbox=data;_error=null;});
+        WorkspaceSound.observe(widget.uid,widget.schoolId,widget.role,data);
+      }
     }catch(_){
       if(mounted)setState((){_inbox=null;_error='inboxError'.tr;});
     }finally{if(mounted)setState(()=>_loading=false);}
@@ -155,6 +161,35 @@ class _SchoolInboxPageState extends State<SchoolInboxPage> with WidgetsBindingOb
   Future<void> _setOpenReminder(bool value)async{
     if(await _change(()=>_service.openReminder(value)))await _load();
   }
+  Future<void> _setSound(String? mode)async{
+    if(mode==null||_busy||_loading)return;
+    setState((){_busy=true;_error=null;});
+    try{await WorkspacePush.setSound(widget.uid,mode);}
+    catch(_){if(mounted)setState(()=>_error='inboxSoundError'.tr);}
+    finally{if(mounted)setState(()=>_busy=false);}
+  }
+  Future<void> _previewSound()async{
+    final played=await WorkspaceSound.preview();
+    if(mounted&&!played)setState(()=>_error='inboxSoundPreviewBlocked'.tr);
+  }
+  Widget _soundPanel(AuthPalette p,bool disabled){
+    final mode=WorkspaceSound.mode(widget.uid);
+    return _panel(p,Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      Text('inboxSound'.tr,style:TextStyle(color:p.ink,fontWeight:FontWeight.w700,fontSize:16)),
+      const SizedBox(height:4),
+      Text((kIsWeb?'inboxSoundWebHint':'inboxSoundNativeHint').tr,style:TextStyle(color:p.muted,fontSize:13)),
+      Row(children:[
+        Expanded(child:DropdownButton<String>(key:const Key('inbox-sound-mode'),isExpanded:true,value:mode,
+          dropdownColor:p.panel,style:TextStyle(color:p.ink),
+          items:[DropdownMenuItem(value:'default',child:Text('inboxSoundDefault'.tr)),
+            DropdownMenuItem(value:'silent',child:Text('inboxSoundSilent'.tr))],
+          onChanged:disabled?null:_setSound)),
+        if(kIsWeb)IconButton(key:const Key('inbox-sound-preview'),tooltip:'inboxSoundPreview'.tr,
+          color:p.accent,onPressed:disabled||mode=='silent'?null:_previewSound,
+          icon:const Icon(Icons.volume_up_outlined)),
+      ]),
+    ]));
+  }
   Future<void> _setPush(bool value)async{
     if(_busy||_loading)return;
     setState((){_busy=true;_error=null;});
@@ -208,7 +243,7 @@ class _SchoolInboxPageState extends State<SchoolInboxPage> with WidgetsBindingOb
     final p=AuthPalette.of(context),data=_inbox;
     final disabled=_busy||_loading;
     final rows=data?.items.where((item)=>!_unreadOnly||!item.read).toList()??<SchoolNotification>[];
-    return Scaffold(backgroundColor:p.background,
+    return Theme(data:notificationSwitchTheme(context),child:Scaffold(backgroundColor:p.background,
       appBar:AppBar(backgroundColor:p.background,foregroundColor:p.ink,
         leading:const BackButton(key:Key('dashboard-detail-back')),title:Text('dashboardNotifications'.tr),
         actions:[
@@ -274,6 +309,9 @@ class _SchoolInboxPageState extends State<SchoolInboxPage> with WidgetsBindingOb
               subtitle:Text('inboxPushHint'.tr,style:TextStyle(color:p.muted)),
               value:WorkspacePush.optedIn(widget.uid),onChanged:disabled?null:_setPush))
           else if(!RestApiConfig.localDemo)_panel(p,Text('inboxMobileOnly'.tr,style:TextStyle(color:p.muted))),
+          if(WorkspacePush.soundSettingsAvailable)...[
+            const SizedBox(height:10),_soundPanel(p,disabled),
+          ],
           const SizedBox(height:18),
           if(data!=null)...[
             Wrap(spacing:8,runSpacing:8,children:[
@@ -290,7 +328,7 @@ class _SchoolInboxPageState extends State<SchoolInboxPage> with WidgetsBindingOb
             if(data.truncated)Text('inboxLatestOnly'.tr,style:TextStyle(color:p.muted,fontSize:12)),
           ],
         ])),
-      ))));
+      )))));
   }
   Widget _item(AuthPalette p,SchoolNotification item,bool disabled){
     final scan=item.scanAvailable(DateTime.now());
