@@ -12,10 +12,21 @@ in-flight student operations. GitHub Actions run 52130891093, commit
 | Schedule read | 120 | 820.62 | 6477.51 | 6980.93 |
 | Inbox read | 120 | 852.85 | 1179.78 | 1278.36 |
 
-The first optimized run (52134594904) retained 120/120 reconciliation and
-reported p95 check-in 7784.88 ms and schedule 5282.37 ms (about 19% lower
-than the baseline for each). The second trial is intended to investigate
-the remaining long-tail latency.
+The second baseline run (52131302163, same commit on dev) recorded p95
+check-in 10214.14 ms (including 8 QR-expired responses) and schedule
+7703.73 ms. The first optimized run (52134594904) retained 120/120 reconciliation
+and reported p95 check-in 7784.88 ms and schedule 5282.37 ms (about 19% lower
+than the first baseline for each).
+
+The one-locked-read trial (52135443215) passed correctness, but
+check-in p95 was 8512.38 ms, schedule p95 6426.74 ms, and 15 QR-expired
+responses required refresh. It added an extra billable round read per
+check-in without demonstrating a latency improvement over the first
+optimization; it was therefore **removed**, retaining diagnostic timing.
+For successful trial check-ins the p95 handler/repository/outside-handler
+durations were 1956.47/236.83/6011.17 ms respectively. These are separate
+percentiles, not additive; outside-handler timing includes the emulator,
+transport and other overhead, and is not a measure of production latency.
 
 The 117 distinct check-ins exclude the three students exercised through the
 same-account and shared-installation race cases. Final reconciliation was
@@ -27,16 +38,13 @@ same-account and shared-installation race cases. Final reconciliation was
   batch, preserving the membership-first decision and the independent-class
   owner checks. There is no authorization cache.
 - Check-in previously made seven sequential document reads inside a read-write
-  transaction. The first optimization made two transactional batches. A second
-  optimization trial reads an untrusted round locator outside the transaction
-  then batches account, school, membership, round, canonical lesson, and unique
-  record/device documents in one locked read. If the actual round's lesson or
-  secret differs, the transaction reads the correct paths instead.
-  Transactional authorization, archived term, canonical assignment,
+  transaction. Now it makes two batch reads: account/school/membership/round,
+  followed by the canonical lesson and the two unique attendance/device
+  documents. Transactional authorization, archived term, canonical assignment,
   cancellation, QR freshness/signature, location, device uniqueness and atomic
   record/device creation remain enforced. A malformed or missing round fails
-  closed. Batching itself does not reduce billable reads; the locator trial
-  adds one round read per check-in, so keep it only if measured benefits warrant it.
+  closed. Batching does not reduce the number of billable document reads.
+  The rejected locator trial is not used; there is no extra round read.
 - QR status, timetable evidence and attendance result/history display use
   read-only transactions with no past readTime. Firestore defaults to strong
   consistency when no readTime is set; these reads do not hold read-write locks.
