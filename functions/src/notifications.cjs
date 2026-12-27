@@ -106,9 +106,13 @@ function writeNotification(tx,school,{schoolId,uid,role,eventKey,type,lessonId,l
 async function activeRecipients(tx,db,schoolId,uids,role){
   // Canonical rosters are bounded at 120. No notification to an inactive member.
   const candidates=[...new Set((Array.isArray(uids)?uids:[]).filter(u=>typeof u==='string'&&uidPattern.test(u)))].slice(0,120);
-  const [docs,controls]=await Promise.all([Promise.all(candidates.map(uid=>tx.get(memberRef(db,uid,schoolId,role)))),
-    Promise.all(candidates.map(uid=>tx.get(controlRef(db,uid))))]);
-  return candidates.filter((_,i)=>isMember(docs[i],schoolId,role)&&accountOpen(controls[i].data()));
+  if(!candidates.length)return [];
+  // Batch point reads in the same transaction instead of issuing up to 240
+  // independent RPCs when a 120-student lesson opens or changes. The Admin
+  // SDK preserves the reference order, including non-existent documents.
+  const refs=candidates.flatMap(uid=>[memberRef(db,uid,schoolId,role),controlRef(db,uid)]);
+  const docs=await tx.getAll(...refs);
+  return candidates.filter((_,i)=>isMember(docs[2*i],schoolId,role)&&accountOpen(docs[2*i+1].data()));
 }
 function matches(d,uid,schoolId,role){
   return d?.uid===uid&&d.schoolId===schoolId&&d.role===role&&!d.hidden&&kinds.includes(d.type)&&
@@ -419,10 +423,15 @@ async function deliverNotification(db,send,ref,{now=()=>new Date()}={}){
     }catch(e){
       failed++;
       if(['messaging/registration-token-not-registered','messaging/invalid-registration-token'].includes(e?.code)){
-        await db.runTransaction(async tx=>{
-          const latest=(await tx.get(doc.ref)).data();
-          if(latest?.uid===claim.uid&&latest.token===row.token)tx.delete(doc.ref);
-        });
+        // Token cleanup is best-effort. Its own temporary failure must
+        // not reject the entire fan-out, mask the delivery counters, or
+        // interrupt other installations. A later event can retry cleanup.
+        try{
+          await db.runTransaction(async tx=>{
+            const latest=(await tx.get(doc.ref)).data();
+            if(latest?.uid===claim.uid&&latest.token===row.token)tx.delete(doc.ref);
+          });
+        }catch(_){ /* Keep the durable inbox and the failed delivery count. */ }
       }
     }
   }));

@@ -51,7 +51,8 @@ function fixture(){
   function ref(path){return {path,collection(n){return ref(path+'/'+n);},doc(n){return ref(path+'/'+n);}};}
   const db={collection:n=>ref(n),runTransaction:async fn=>{
     const writes=[];
-    const val=await fn({get:async r=>({exists:docs.has(r.path),data:()=>docs.get(r.path)}),
+    const read=r=>({exists:docs.has(r.path),data:()=>docs.get(r.path)});
+    const val=await fn({get:async r=>read(r),getAll:async(...refs)=>refs.map(read),
       create:(r,d)=>{if(docs.has(r.path))throw Error('duplicate');writes.push([r.path,d]);},
       set:(r,d)=>writes.push([r.path,d]),update:(r,d)=>writes.push([r.path,{...docs.get(r.path),...d}])});
     for(const [path,data] of writes)docs.set(path,data);
