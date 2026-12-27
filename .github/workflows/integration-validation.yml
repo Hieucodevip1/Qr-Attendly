@@ -65,8 +65,8 @@ jobs:
           persist-credentials: false
       - name: Install pinned Flutter SDK
         run: |
-          git clone --depth 1 --branch 3.41.9 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
-          test "$(git -C "$RUNNER_TEMP/flutter" rev-parse HEAD)" = "00b0c91f06209d9e4a41f71b7a512d6eb3b9c694"
+          git clone --depth 1 --branch 3.47.0 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          test "$(git -C "$RUNNER_TEMP/flutter" rev-parse HEAD)" = "4cf24164269a5ebf0c16a028a00727d0e77bbb05"
           echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
           "$RUNNER_TEMP/flutter/bin/flutter" --disable-analytics
           "$RUNNER_TEMP/flutter/bin/flutter" --version
