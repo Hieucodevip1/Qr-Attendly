@@ -1,6 +1,7 @@
 'use strict';
 const {createHash,randomBytes}=require('node:crypto');
 const {AttendanceError,millis,active}=require('./attendance.cjs');
+const {controlRef,accountOpen,assertAccountOpen}=require('./account-state.cjs');
 const roles=['student','lecturer'];
 const kinds=['attendance_open','leave_submitted','leave_approved','leave_rejected','lesson_reminder','schedule_reminder','lesson_cancelled','makeup_scheduled'];
 const uidPattern=/^[A-Za-z0-9_-]{1,128}$/;
@@ -105,8 +106,9 @@ function writeNotification(tx,school,{schoolId,uid,role,eventKey,type,lessonId,l
 async function activeRecipients(tx,db,schoolId,uids,role){
   // Canonical rosters are bounded at 120. No notification to an inactive member.
   const candidates=[...new Set((Array.isArray(uids)?uids:[]).filter(u=>typeof u==='string'&&uidPattern.test(u)))].slice(0,120);
-  const docs=await Promise.all(candidates.map(uid=>tx.get(memberRef(db,uid,schoolId,role))));
-  return candidates.filter((_,i)=>isMember(docs[i],schoolId,role));
+  const [docs,controls]=await Promise.all([Promise.all(candidates.map(uid=>tx.get(memberRef(db,uid,schoolId,role)))),
+    Promise.all(candidates.map(uid=>tx.get(controlRef(db,uid))))]);
+  return candidates.filter((_,i)=>isMember(docs[i],schoolId,role)&&accountOpen(controls[i].data()));
 }
 function matches(d,uid,schoolId,role){
   return d?.uid===uid&&d.schoolId===schoolId&&d.role===role&&!d.hidden&&kinds.includes(d.type)&&
@@ -162,9 +164,9 @@ async function createDueReminders(db,schoolId,lessonId,now=()=>new Date(),{uid:o
       if(!settings.remindersEnabled||
         (starting?!settings.openReminderEnabled:!scheduleDue(lesson,instant,settings.reminderMinutes)))return null;
       const key=(starting?'reminder:':'schedule-reminder:')+lessonId+':'+millis(lesson.startAt);
-      const [m,on,existing]=await Promise.all([tx.get(memberRef(db,uid,schoolId,role)),
-        classEnabled(tx,school,uid,role,scope),tx.get(eventRef(school,uid,role,key))]);
-      if(!isMember(m,schoolId,role)||!on||existing.exists)return null;
+      const [m,on,existing,c]=await Promise.all([tx.get(memberRef(db,uid,schoolId,role)),
+        classEnabled(tx,school,uid,role,scope),tx.get(eventRef(school,uid,role,key)),tx.get(controlRef(db,uid))]);
+      if(!isMember(m,schoolId,role)||!on||existing.exists||!accountOpen(c.data()))return null;
       return {uid,role,key};
     }));
     const recipients=ready.filter(Boolean);
@@ -332,6 +334,7 @@ function createPushDeviceRepository(db,now=()=>new Date()){
   return async(uid,data)=>{
     const collection=db.collection('push_devices'),ref=collection.doc(hash(data.token));
     return db.runTransaction(async tx=>{
+      if(data.action==='register')await assertAccountOpen(tx,db,uid);
       const current=await tx.get(ref);
       if(data.action==='remove'){
         if(current.data()?.uid===uid)tx.delete(ref);
@@ -373,10 +376,10 @@ async function deliverNotification(db,send,ref,{now=()=>new Date()}={}){
     const d=(await tx.get(ref)).data(),stamp=now();
     if(!d||!uidPattern.test(d.uid||'')||!roles.includes(d.role)||!matches(d,d.uid,schoolId,d.role)||
       parts[3]!==d.role+'__'+d.uid||d.pushAttemptedAt||stamp.getTime()-millis(d.createdAt)>10*60_000)return null;
-    const [s,m,l]=await Promise.all([tx.get(school),tx.get(memberRef(db,d.uid,schoolId,d.role)),
-      tx.get(school.collection('timetable_sessions').doc(d.lessonId))]);
+    const [s,m,l,c]=await Promise.all([tx.get(school),tx.get(memberRef(db,d.uid,schoolId,d.role)),
+      tx.get(school.collection('timetable_sessions').doc(d.lessonId)),tx.get(controlRef(db,d.uid))]);
     const lesson=l.data();
-    if(!isSchool(s)||termArchived(s.data(),stamp.getTime())||!isMember(m,schoolId,d.role)||lesson?.schoolId!==schoolId||
+    if(!accountOpen(c.data())||!isSchool(s)||termArchived(s.data(),stamp.getTime())||!isMember(m,schoolId,d.role)||lesson?.schoolId!==schoolId||
       (d.role==='lecturer'?lesson.lecturerUid!==d.uid:(!Array.isArray(lesson.studentUids)||!lesson.studentUids.includes(d.uid))))return null;
     if(lesson.status==='cancelled'&&['lesson_reminder','schedule_reminder','attendance_open','makeup_scheduled'].includes(d.type))return null;
     if(['lesson_reminder','schedule_reminder'].includes(d.type)){
@@ -407,9 +410,9 @@ async function deliverNotification(db,send,ref,{now=()=>new Date()}={}){
     const row=doc.data();
     try{
       // Recheck the token owner just before delivery (account switch).
-      const [deviceSnap,eventSnap]=await Promise.all([doc.ref.get(),ref.get()]);
+      const [deviceSnap,eventSnap,control]=await Promise.all([doc.ref.get(),ref.get(),controlRef(db,claim.uid).get()]);
       const latest=deviceSnap.data();
-      if(latest?.uid!==claim.uid||latest.token!==row.token||eventSnap.data()?.hidden)return;
+      if(!accountOpen(control.data())||latest?.uid!==claim.uid||latest.token!==row.token||eventSnap.data()?.hidden)return;
       await send(pushMessage(latest.language,latest.token,ref.id,claim.type,latest.sound));
     }catch(e){
       if(['messaging/registration-token-not-registered','messaging/invalid-registration-token'].includes(e?.code)){

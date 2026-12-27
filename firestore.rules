@@ -5,8 +5,22 @@ service cloud.firestore {
     // ---------------------------------------------------------------------
     // Helpers
     // ---------------------------------------------------------------------
+    function accountOpen(uid) {
+      let path = /databases/$(database)/documents/account_controls/$(uid);
+      return !exists(path) || get(path).data.status == 'active';
+    }
+
     function isSignedIn() {
-      return request.auth != null;
+      return request.auth != null && accountOpen(request.auth.uid);
+    }
+
+    // Legacy paths retain their original public catalog reads. A role that
+    // has been explicitly suspended/revoked in Account V2 cannot use its old
+    // profile as a write/attendance bypass.
+    function legacyRoleOpen(uid, data, role) {
+      let memberId = role + '__' + schoolOf(data);
+      let path = /databases/$(database)/documents/users/$(uid)/memberships/$(memberId);
+      return !exists(path) || get(path).data.status == 'active';
     }
 
     // A newly registered Firebase identity is not yet a school member.
@@ -14,8 +28,10 @@ service cloud.firestore {
     // isolation and administrator-driven enrollment migration.
     function hasLegacyProfile() {
       return isSignedIn() && (
-        exists(/databases/$(database)/documents/students/$(request.auth.uid)) ||
-        exists(/databases/$(database)/documents/lectures/$(request.auth.uid))
+        (exists(/databases/$(database)/documents/students/$(request.auth.uid)) &&
+          legacyRoleOpen(request.auth.uid, get(/databases/$(database)/documents/students/$(request.auth.uid)).data, 'student')) ||
+        (exists(/databases/$(database)/documents/lectures/$(request.auth.uid)) &&
+          legacyRoleOpen(request.auth.uid, get(/databases/$(database)/documents/lectures/$(request.auth.uid)).data, 'lecturer'))
       );
     }
 
@@ -51,6 +67,7 @@ service cloud.firestore {
          schoolOf(get(adminPath()).data) == school) ||
         (!hasStaffOverride() && exists(lecturerPath()) &&
          get(lecturerPath()).data.get('role', '') in ['admin', 'staff'] &&
+         legacyRoleOpen(request.auth.uid, get(lecturerPath()).data, 'lecturer') &&
          schoolOf(get(lecturerPath()).data) == school)
       );
     }
@@ -229,7 +246,7 @@ service cloud.firestore {
             && grant.approvedAt == request.time;
         }
 
-        allow create: if verifiedPlatform() && request.auth.uid != uid && pairedSchoolApproval();
+        allow create: if verifiedPlatform() && request.auth.uid != uid && accountOpen(uid) && pairedSchoolApproval();
         allow update, delete: if false;
       }
 
@@ -283,7 +300,7 @@ service cloud.firestore {
             && grant.approvedBy == request.auth.uid && grant.approvedAt == request.time;
         }
         allow create: if reviewer(request.resource.data.schoolId)
-          && request.auth.uid != uid && pairedApproval();
+          && request.auth.uid != uid && accountOpen(uid) && pairedApproval();
         allow update, delete: if false;
       }
     }
@@ -347,16 +364,19 @@ service cloud.firestore {
       allow create: if isSignedIn()
         && request.resource.data.lecturerUid == request.auth.uid
         && exists(lecturerPath())
+        && legacyRoleOpen(request.auth.uid, get(lecturerPath()).data, 'lecturer')
         && schoolOf(get(lecturerPath()).data) == schoolOf(request.resource.data);
       // The lecturer who opened it can update/close it. A student may only add
       // their own entry to the `students` map while the sheet is open, not
       // expired and for their own class.
       allow update: if isSignedIn() && (
-        (resource.data.lecturerUid == request.auth.uid &&
+        (resource.data.lecturerUid == request.auth.uid && exists(lecturerPath()) &&
+         legacyRoleOpen(request.auth.uid, get(lecturerPath()).data, 'lecturer') &&
          sameSchool() &&
          request.resource.data.sessionId == resource.data.sessionId &&
          request.resource.data.lecturerUid == resource.data.lecturerUid) ||
         (exists(/databases/$(database)/documents/students/$(request.auth.uid))
+         && legacyRoleOpen(request.auth.uid, get(/databases/$(database)/documents/students/$(request.auth.uid)).data, 'student')
          && schoolOf(get(/databases/$(database)/documents/students/$(request.auth.uid)).data) == schoolOf(resource.data)
          && !resource.data.students.keys().hasAny([request.auth.uid])
          && request.resource.data.students.keys().hasAny([request.auth.uid])
@@ -366,7 +386,8 @@ service cloud.firestore {
          && request.resource.data.students.diff(resource.data.students).affectedKeys().hasOnly([request.auth.uid])
          && get(/databases/$(database)/documents/students/$(request.auth.uid)).data.maLop == resource.data.maLop)
       );
-      allow delete: if isSignedIn() && resource.data.lecturerUid == request.auth.uid;
+      allow delete: if isSignedIn() && resource.data.lecturerUid == request.auth.uid && exists(lecturerPath()) &&
+        legacyRoleOpen(request.auth.uid, get(lecturerPath()).data, 'lecturer');
     }
 
     // ---------------------------------------------------------------------

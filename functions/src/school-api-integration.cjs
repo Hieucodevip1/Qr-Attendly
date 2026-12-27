@@ -1,4 +1,5 @@
 'use strict';
+const {controlRef,accountOpen,accountClosing}=require('./account-state.cjs');
 const {createHash,randomBytes}=require('node:crypto');
 const {TimetableError,parseIso,validTimeZone,metadataDto}=require('./timetable.cjs');
 const {millis}=require('./attendance.cjs');
@@ -128,14 +129,18 @@ async function applyMembers(tx,db,school,rows,stamp){
     if(idx&&(idx.memberId!==m.id||idx.schoolId!==schoolId||idx.role!==m.role))review();
     const uid=old?.uid;
     if(uid!=null&&!uidOk(uid))review();
-    const grant=uid?memberGrant(db,uid,schoolId,m.role):null,g=grant?(await tx.get(grant)).data():null;
+    const closed=uid&&accountClosing((await tx.get(controlRef(db,uid))).data());
+    const grant=uid&&!closed?memberGrant(db,uid,schoolId,m.role):null,g=grant?(await tx.get(grant)).data():null;
     if(grant&&!managedGrant(g,schoolId,m.role,m.id))review();
     plans.push({m,old,uid,grant,g,index:indexes[i].ref,record:records[i].ref});
   }
   for(const {m,old,uid,grant,g,index,record} of plans){
     tx.set(record,{emailHash:m.emailHash,role:m.role,status:m.status,...(uid?{uid}:{}),updatedAt:stamp});
     tx.set(index,{schoolId,memberId:m.id,role:m.role,status:m.status});
-    if(grant&&g.status!==m.status&&(m.status==='revoked'||old?.status==='revoked')){
+    if(grant&&g.adminBlock){
+      tx.update(grant,{sourceStatus:m.status,sourceUpdatedAt:stamp});
+      if(m.status==='revoked')tx.delete(backfillJob(db,schoolId,m.id));
+    }else if(grant&&g.status!==m.status&&(m.status==='revoked'||old?.status==='revoked')){
       tx.update(grant,{status:m.status,sourceUpdatedAt:stamp});
       if(m.status==='revoked')tx.delete(backfillJob(db,schoolId,m.id));
       else tx.set(backfillJob(db,schoolId,m.id),{uid,emailHash:m.emailHash,schoolId,role:m.role,memberId:m.id});
@@ -155,6 +160,9 @@ async function applyLesson(tx,db,school,data,stamp){
     if(!m||m.role!==a.role||m.status!=='active'||(m.uid!=null&&!uidOk(m.uid)))review();
     return {...a,uid:m.uid??null};
   });
+  for(const l of links)if(l.uid&&accountClosing((await tx.get(controlRef(db,l.uid))).data())){
+    l.uid=null;l.closed=true;
+  }
   const linked=links.filter(l=>l.uid);
   if(new Set(linked.map(l=>l.uid)).size!==linked.length)review();
   const lecturerUid=links[0].uid??pendingUid(schoolId,data.lecturerId),studentUids=links.slice(1).filter(l=>l.uid).map(l=>l.uid);
@@ -164,7 +172,7 @@ async function applyLesson(tx,db,school,data,stamp){
   tx.create(ref,{...data.fields,schoolId,lecturerUid,studentUids,source:'manual',provider,externalHash:signature,importedAt:stamp});
   for(const l of links){
     if(l.uid)tx.create(projection(school,l.uid,l.role,id),data.fields);
-    else tx.create(members(school).doc(l.id).collection('pending_lessons').doc(id),{startAt:data.fields.startAt});
+    else if(!l.closed)tx.create(members(school).doc(l.id).collection('pending_lessons').doc(id),{startAt:data.fields.startAt});
   }
   if(lock)touchScheduleLock(tx,lock,stamp);
   return 'created';
@@ -222,9 +230,9 @@ async function claimOne(db,uid,emailHash,index,now,{batches=3}={}){
   const school=schoolRef(db,schoolId),member=members(school).doc(memberId),grant=memberGrant(db,uid,schoolId,role);
   const job=backfillJob(db,schoolId,memberId);
   const linked=await db.runTransaction(async tx=>{
-    const [root,idx,m,g,cfg]=await tx.getAll(school,emailGrant(db,emailHash,schoolId,role),member,grant,school.collection('api_config').doc('schedule'));
+    const [root,idx,m,g,cfg,c]=await tx.getAll(school,emailGrant(db,emailHash,schoolId,role),member,grant,school.collection('api_config').doc('schedule'),controlRef(db,uid));
     const i=idx.data(),r=m.data(),old=g.data();
-    if(!activeSchool(root.data())||cfg.data()?.provider!==provider||i?.status!=='active'||i.memberId!==memberId||r?.status!=='active'||
+    if(!accountOpen(c.data())||!activeSchool(root.data())||cfg.data()?.provider!==provider||i?.status!=='active'||i.memberId!==memberId||r?.status!=='active'||
       r.emailHash!==emailHash||r.role!==role)return false;
     if(r.uid&&r.uid!==uid)return false; // never reassign a bound school identity to a different Firebase UID
     if(old&&(old.status!=='active'||old.schoolId!==schoolId||old.role!==role||
@@ -244,8 +252,8 @@ async function claimOne(db,uid,emailHash,index,now,{batches=3}={}){
   let pending=false,attached=0;
   for(let batch=0;batch<batches;batch++){
     const result=await db.runTransaction(async tx=>{
-      const [r,g,root,cfg]=await tx.getAll(member,grant,school,school.collection('api_config').doc('schedule'));
-      if(!activeSchool(root.data())||cfg.data()?.provider!==provider||r.data()?.uid!==uid||r.data()?.status!=='active'||
+      const [r,g,root,cfg,c]=await tx.getAll(member,grant,school,school.collection('api_config').doc('schedule'),controlRef(db,uid));
+      if(!accountOpen(c.data())||!activeSchool(root.data())||cfg.data()?.provider!==provider||r.data()?.uid!==uid||r.data()?.status!=='active'||
         !managedGrant(g.data(),schoolId,role,memberId)||g.data().status!=='active'){tx.delete(job);return {count:0,more:false};}
       const docs=(await tx.get(member.collection('pending_lessons').orderBy('startAt').limit(41))).docs;
       if(!docs.length){tx.delete(job);return {count:0,more:false};}

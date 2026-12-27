@@ -10,6 +10,8 @@ const {parseAnalytics}=require('./attendance-analytics.cjs');
 const {parseIndependent}=require('./independent-classes.cjs');
 const {parseSmartImport}=require('./smart-timetable-import.cjs');
 const {parseTeachingWeek}=require('./teaching-schedule.cjs');
+const {parseAccountRequest}=require('./account-lifecycle.cjs');
+const {accountOpen}=require('./account-state.cjs');
 const {independentId,validWeekOffset}=require('./class-scope.cjs');
 
 // Pure HTTP contract; Firebase and the source adapter are injected.
@@ -26,7 +28,7 @@ const forbidden = () => new ApiError(403, 'MEMBERSHIP_REQUIRED', 'Active school 
 const roles = new Set(['student', 'lecturer']);
 
 function createApiHandler({verifyToken, repository, onError = () => {}}) {
-  async function authenticate(req,withIdentity=false) {
+  async function authenticate(req,withIdentity=false,allowRestricted=false) {
     const authorization = req.get('authorization') || '';
     const token = /^Bearer (\S{1,8192})$/i.exec(authorization)?.[1];
     if (!token) throw unauthorized();
@@ -40,6 +42,8 @@ function createApiHandler({verifyToken, repository, onError = () => {}}) {
     if (identity.email_verified !== true) {
       throw new ApiError(403, 'EMAIL_UNVERIFIED', 'Verify your email.');
     }
+    if(!allowRestricted&&repository.accountState&&!accountOpen(await repository.accountState(identity.uid)))
+      throw new ApiError(403,'ACCOUNT_RESTRICTED','Account access restricted.');
     return withIdentity?identity:identity.uid;
   }
 
@@ -65,6 +69,32 @@ function createApiHandler({verifyToken, repository, onError = () => {}}) {
     res.set('X-Content-Type-Options', 'nosniff');
     try {
       const path = req.path;
+      const selfAccount=/^\/v1\/me\/account\/(status|request-deletion|cancel-deletion)$/.exec(path);
+      if(selfAccount){
+        const action=selfAccount[1],method=action==='status'?'GET':'POST';
+        if(req.method!==method){res.set('Allow',method);throw new ApiError(405,'METHOD_NOT_ALLOWED','Unsupported method.');}
+        const identity=await authenticate(req,true,true);
+        if(method==='POST'&&Object.keys(req.query||{}).length)throw new ApiError(400,'INVALID_REQUEST','Invalid query.');
+        parseAccountRequest('self',action,method==='GET'?req.query||{}:req.body);
+        return res.status(200).json(await repository.accountSelf(identity.uid,action,identity.auth_time));
+      }
+      const schoolMembers=/^\/v1\/schools\/([a-z0-9][a-z0-9-]{0,39})\/members\/(list|suspend|revoke|restore|audit)$/.exec(path);
+      if(schoolMembers){
+        const [,id,action]=schoolMembers,method=['list','audit'].includes(action)?'GET':'POST';
+        if(req.method!==method){res.set('Allow',method);throw new ApiError(405,'METHOD_NOT_ALLOWED','Unsupported method.');}
+        const uid=await authenticate(req);
+        if(independentId(id)||!await repository.schoolAdmin(uid,id))throw new ApiError(403,'SCHOOL_ADMIN_REQUIRED','School administrator required.');
+        if(method==='POST'&&Object.keys(req.query||{}).length)throw new ApiError(400,'INVALID_REQUEST','Invalid query.');
+        return res.status(200).json(await repository.schoolMembers(uid,id,action,parseAccountRequest('school',action,method==='GET'?req.query||{}:req.body)));
+      }
+      const platformAccounts=/^\/v1\/admin\/accounts\/(list|deletion-list|suspend|restore|approve-deletion|reject-deletion)$/.exec(path);
+      if(platformAccounts){
+        const action=platformAccounts[1],method=['list','deletion-list'].includes(action)?'GET':'POST';
+        if(req.method!==method){res.set('Allow',method);throw new ApiError(405,'METHOD_NOT_ALLOWED','Unsupported method.');}
+        const uid=await authenticate(req);
+        if(method==='POST'&&Object.keys(req.query||{}).length)throw new ApiError(400,'INVALID_REQUEST','Invalid query.');
+        return res.status(200).json(await repository.platformAccounts(uid,action,parseAccountRequest('platform',action,method==='GET'?req.query||{}:req.body)));
+      }
       const independentMatch=/^\/v1\/independent-classes\/(create|join|join-preview|invite|rotate)$/.exec(path);
       if(independentMatch){
         if(req.method!=='POST'){

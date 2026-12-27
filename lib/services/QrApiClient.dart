@@ -92,6 +92,41 @@ class QrApiClient {
     return result;
   }
 
+  Future<Map<String,dynamic>> _lifecycleRequest(String path,{Map<String,String> query=const {},Map<String,dynamic>? body})async{
+    // Paths are constructed only by the scoped lifecycle methods below.
+    final uri=_uri(path,query);
+    var response=await _send(uri,false,method:body==null?'GET':'POST',data:body);
+    if(body==null&&response.statusCode==401)response=await _send(uri,true);
+    final data=jsonDecode(utf8.decode(response.bodyBytes));
+    if(data is! Map<String,dynamic>)throw const FormatException('Invalid lifecycle response.');
+    if(response.statusCode!=200){
+      final error=data['error'];
+      throw QrApiException(error is Map&&error['code'] is String?error['code'] as String:'REQUEST_FAILED',status:response.statusCode);
+    }
+    return data;
+  }
+
+  Future<Map<String,dynamic>> accountLifecycle(String action){
+    if(!['status','request-deletion','cancel-deletion'].contains(action))throw const QrApiException('INVALID_SCOPE');
+    return _lifecycleRequest('/v1/me/account/$action',body:action=='status'?null:{});
+  }
+
+  Future<Map<String,dynamic>> schoolMembers({required String schoolId,required String action,String? cursor,String? uid,String? role,String? reason}){
+    if(!RegExp(r'^[a-z0-9][a-z0-9-]{0,39}$').hasMatch(schoolId)||!['list','audit','suspend','revoke','restore'].contains(action))
+      throw const QrApiException('INVALID_SCOPE');
+    final read=['list','audit'].contains(action);
+    return _lifecycleRequest('/v1/schools/$schoolId/members/$action',query:{if(read&&cursor!=null)'cursor':cursor},
+      body:read?null:{'uid':uid,'role':role,'reason':reason});
+  }
+
+  Future<Map<String,dynamic>> platformAccounts({required String action,String? cursor,String? uid,String? reason}){
+    if(!['list','deletion-list','suspend','restore','approve-deletion','reject-deletion'].contains(action))
+      throw const QrApiException('INVALID_SCOPE');
+    final read=['list','deletion-list'].contains(action);
+    return _lifecycleRequest('/v1/admin/accounts/$action',query:{if(read&&cursor!=null)'cursor':cursor,if(action=='list'&&uid!=null)'uid':uid},
+      body:read?null:{'uid':uid,'reason':reason});
+  }
+
   Future<Map<String,dynamic>> claimSchoolApi() async {
     // Refresh the verified identity claim after Firebase email verification.
     final response=await _send(_uri('/v1/me/school-api/claim',{}),true,method:'POST',data:{});

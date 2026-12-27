@@ -1,4 +1,5 @@
 import 'package:qr_attendly/views/shared/SmartTimetableImportPage.dart';
+import 'package:qr_attendly/views/shared/AccountManagementPages.dart';
 import 'package:qr_attendly/views/shared/TeachingSchedulePage.dart';
 import 'package:qr_attendly/views/shared/IndependentClassesPage.dart';
 import 'package:qr_attendly/config/rest_api.dart';
@@ -39,6 +40,7 @@ class _AccountWorkspaceState extends State<AccountWorkspace> {
   final _form = GlobalKey<FormState>();
   bool _loading = true, _busy = false, _profileError = false, _requestError = false;
   bool _membershipError = false, _schoolApiWarning = false;
+  String _accountStatus='active';
   List<SchoolMembership> _memberships = [];
   User? _user;
   LegacyAccountLookup? _legacy;
@@ -61,6 +63,7 @@ class _AccountWorkspaceState extends State<AccountWorkspace> {
       _profileError = false;
       _membershipError = false;
       _schoolApiWarning = false;
+      _accountStatus='active';
       _memberships = [];
       _requestError = false;
       _legacy = null;
@@ -76,6 +79,7 @@ class _AccountWorkspaceState extends State<AccountWorkspace> {
     var requests = <SchoolMembershipRequest>[];
     User? user;
     var membershipError = false, schoolApiWarning = false;
+    String accountStatus='active';
     var memberships = <SchoolMembership>[];
     try {
       if (uid != null) {
@@ -84,10 +88,21 @@ class _AccountWorkspaceState extends State<AccountWorkspace> {
           await user!.reload();
           user = auth.currentUser;
           if (user?.uid != uid) throw StateError('Account changed.');
-          legacy = await LegacyAccountService.inspectCurrentUser();
+          if(user?.emailVerified==true&&RestApiConfig.configured){
+            try{
+              final client=attendanceClient(uid);
+              try{
+                final result=await client.accountLifecycle('status');
+                requireAttendanceAccount(uid);
+                if(result['uid']==uid&&result['status'] is String)accountStatus=result['status'] as String;
+              }finally{client.close();}
+            }catch(_){/* API and rules still enforce restrictions. */}
+          }
+          if(accountStatus=='active')legacy = await LegacyAccountService.inspectCurrentUser();
         } catch (_) {
           profileError = true;
         }
+        if(accountStatus!='active')return;
         try {
           schools = await OrgService.watchSchools().first.timeout(const Duration(seconds: 12));
           requests = await MembershipRequestService.listMine();
@@ -127,6 +142,7 @@ class _AccountWorkspaceState extends State<AccountWorkspace> {
             _memberships = memberships;
             _membershipError = membershipError;
             _schoolApiWarning = schoolApiWarning;
+            _accountStatus=accountStatus;
             _profileError = profileError;
             _requestError = requestError;
             _loading = false;
@@ -308,10 +324,23 @@ class _AccountWorkspaceState extends State<AccountWorkspace> {
           Text('workspaceSignInFirst'.tr, style: TextStyle(color: p.muted)),
           const SizedBox(height: 12),
           FilledButton(onPressed: () => Get.offAllNamed('/AccountSignIn'), child: Text('signIn'.tr)),
+        ] else if(_accountStatus!='active')...[
+          Text('accountRestricted'.tr,style:TextStyle(color:p.ink,fontSize:18,fontWeight:FontWeight.w700)),
+          const SizedBox(height:10),
+          Text('accountRestrictedHint'.tr,style:TextStyle(color:p.muted)),
+          const SizedBox(height:12),
+          FilledButton(onPressed:_busy?null:()async{
+            await Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>AccountLifecyclePage(uid:_user!.uid)));
+            if(mounted)await _load();
+          },child:Text('accountLifecycleTitle'.tr)),
         ] else ...[
           Text(_user!.email ?? '', style: TextStyle(color: p.muted)),
           const SizedBox(height: 20),
           if (verified) ...[
+            if(RestApiConfig.configured)OutlinedButton.icon(onPressed:_busy?null:()async{
+              await Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>AccountLifecyclePage(uid:_user!.uid)));
+              if(mounted)await _load();
+            },icon:const Icon(Icons.manage_accounts_outlined),label:Text('accountLifecycleTitle'.tr)),
             ReviewEntry(key: ValueKey(_user!.uid), uid: _user!.uid,
               schoolNames: {for (final s in _schools) s.id: s.name}),
             OutlinedButton(

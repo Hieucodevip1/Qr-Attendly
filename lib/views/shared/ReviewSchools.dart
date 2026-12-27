@@ -7,6 +7,7 @@ import 'package:qr_attendly/views/shared/AuthShell.dart';
 import 'package:qr_attendly/views/shared/SchoolRegistrationPage.dart';
 import 'package:qr_attendly/views/shared/SchoolTimetableAdmin.dart';
 import 'package:qr_attendly/views/shared/SchoolApiSyncPage.dart';
+import 'package:qr_attendly/views/shared/AccountManagementPages.dart';
 import 'package:qr_attendly/views/shared/AttendanceAnalyticsPage.dart';
 import 'package:qr_attendly/config/rest_api.dart';
 
@@ -83,6 +84,8 @@ class _ReviewEntryState extends State<ReviewEntry> {
           style: TextStyle(color: p.ink, fontSize: 17, fontWeight: FontWeight.w700)),
         const SizedBox(height: 10),
         if (access.platform) ...[
+          if(RestApiConfig.configured)_action(context,Icons.manage_accounts_outlined,'platformAccountsTitle'.tr,
+            ()=>Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>PlatformAccountsPage(uid:widget.uid)))),
           if(RestApiConfig.configured)_action(context,Icons.bar_chart_rounded,'analyticsPlatform'.tr,
             ()=>Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>PlatformAnalyticsPage(uid:widget.uid)))),
           _action(context, Icons.account_balance_outlined, 'schoolRegistrationReview'.tr,
@@ -93,6 +96,9 @@ class _ReviewEntryState extends State<ReviewEntry> {
         ],
           for (final school in access.schools) ...[
             Text(widget.schoolNames[school] ?? school, style: TextStyle(color: p.muted)),
+            if(RestApiConfig.configured)_action(context,Icons.groups_outlined,'schoolMembersTitle'.tr,
+              ()=>Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>SchoolMembersPage(
+                uid:widget.uid,schoolId:school,schoolName:widget.schoolNames[school]??school)))),
             _action(context, Icons.fact_check_outlined, 'reviewSchools'.tr,
               () => Navigator.of(context).push(MaterialPageRoute<void>(
                 builder: (_) => _ReviewSchools(school: school)))),

@@ -9,7 +9,8 @@ const {getMessaging} = require('firebase-admin/messaging');
 const {deliverNotification,runReminders} = require('./src/notifications.cjs');
 const {initializeApp} = require('firebase-admin/app');
 const {getAuth} = require('firebase-admin/auth');
-const {getFirestore} = require('firebase-admin/firestore');
+const {getFirestore,FieldPath} = require('firebase-admin/firestore');
+const {runAccountDeletionJobs}=require('./src/account-lifecycle.cjs');
 const {createApiHandler} = require('./src/api.cjs');
 const {createFirestoreRepository} = require('./src/firestore-repository.cjs');
 
@@ -34,7 +35,7 @@ exports.qrApi = onRequest({
       }catch(_){ /* Fall back to the roster identifier, not private email. */ }
     }
     return names;
-  }, {local}),
+  }, {local,documentId:FieldPath.documentId(),authDirectory:{getUser:uid=>getAuth().getUser(uid),listUsers:(size,cursor)=>getAuth().listUsers(size,cursor)}}),
   onError: () => console.error('QR API request failed.'),
 }));
 
@@ -80,4 +81,15 @@ exports.qrSchoolApiSync=onSchedule({
   if(failed)console.warn('School API synchronization failures:',failed);
   const backfillFailed=result.reduce((n,r)=>n+(r.backfillFailures||0),0);
   if(backfillFailed)console.warn('School API account backfill failures:',backfillFailed);
+});
+
+// No destructive work in emulator. Only reviewed Account V2 closure jobs
+// are eligible; credentials and academic evidence never enter logs.
+exports.qrAccountDeletion=onSchedule({
+  schedule:'every 5 minutes',timeZone:'UTC',region:'asia-southeast1',maxInstances:1,timeoutSeconds:540,
+},async()=>{
+  if(local)return;
+  const result=await runAccountDeletionJobs(getFirestore(),uid=>getAuth().deleteUser(uid));
+  const failures=result.filter(r=>r.status==='error').length;
+  if(failures)console.warn('Account deletion cleanup needs retry:',failures);
 });

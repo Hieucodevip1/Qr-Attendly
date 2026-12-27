@@ -1,4 +1,5 @@
 'use strict';
+const {assertAccountOpen}=require('./account-state.cjs');
 const {assertLecturerAvailability,readScheduleLock,touchScheduleLock}=require('./teaching-schedule.cjs');
 const {scopeRef,independentId,assertTermWritable}=require('./class-scope.cjs');
 const {randomBytes}=require('node:crypto');
@@ -64,6 +65,7 @@ function createLessonChangesRepository(db,now=()=>new Date(),lookupNames=async()
       }
     }
     const result=await db.runTransaction(async tx=>{
+      await assertAccountOpen(tx,db,uid);
       const schoolDoc=await tx.get(school);
       if(!schoolDoc.exists||(schoolDoc.data().status!=null&&schoolDoc.data().status!=='active'))
         fail(404,'SCHOOL_UNAVAILABLE','School not available.');

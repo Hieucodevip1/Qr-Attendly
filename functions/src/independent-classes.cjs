@@ -1,4 +1,5 @@
 'use strict';
+const {assertAccountOpen}=require('./account-state.cjs');
 const {assertLecturerAvailability,readScheduleLock,touchScheduleLock}=require('./teaching-schedule.cjs');
 const {randomBytes,createHash}=require('node:crypto');
 const {TimetableError,parseIso,weekWindow}=require('./timetable.cjs');
@@ -86,6 +87,7 @@ function createIndependentRepository(db,now=()=>new Date()){
     if(action==='create'){
       const id='self-'+hash(uid+':'+data.requestId).slice(0,32),scope=scopeRef(db,id);
       return db.runTransaction(async tx=>{
+      await assertAccountOpen(tx,db,uid);
         const current=(await tx.get(scope)).data();
         if(current){
           if(current.kind!=='independent'||current.ownerUid!==uid)fail(409,'CLASS_UNAVAILABLE','Class unavailable.');
@@ -120,6 +122,7 @@ function createIndependentRepository(db,now=()=>new Date()){
     if(action==='join'||action==='join-preview'){
       const digest=hash(data.code);
       return db.runTransaction(async tx=>{
+      await assertAccountOpen(tx,db,uid);
         const invite=(await tx.get(invites.doc(digest))).data();
         if(!invite||!independentId(invite.classId)||millis(invite.expiresAt)<=stamp.getTime())
           fail(404,'INVITE_UNAVAILABLE','Invalid or expired class invite.');
@@ -164,6 +167,7 @@ function createIndependentRepository(db,now=()=>new Date()){
     }
     const id=data.classId,scope=scopeRef(db,id);
     return db.runTransaction(async tx=>{
+      await assertAccountOpen(tx,db,uid);
       const [s,g,secret]=await tx.getAll(scope,membership(uid,id,'lecturer'),privateInvite(scope));
       const record=s.data(),grant=g.data(),previous=secret.data();
       if(record?.kind!=='independent'||record.status!=='active'||record.ownerUid!==uid||

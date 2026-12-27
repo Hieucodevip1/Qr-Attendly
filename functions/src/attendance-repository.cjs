@@ -1,4 +1,5 @@
 'use strict';
+const {assertAccountOpen}=require('./account-state.cjs');
 const {scopeRef,assertTermWritable,termArchived}=require('./class-scope.cjs');
 const {AttendanceError,newRound,roundView,active,verifyQr,verifyLocation,deviceKey,recordStatus,millis,graceMinutes,attendanceBounds}=require('./attendance.cjs');
 const {writeNotification,activeRecipients}=require('./notifications.cjs');
@@ -13,6 +14,7 @@ function createAttendanceRepository(db,now=()=>new Date()) {
     const rounds=school.collection('attendance_rounds');
     const locks=school.collection('attendance_locks');
     return db.runTransaction(async tx=>{
+      await assertAccountOpen(tx,db,uid);
       // Authoritative membership and school status are rechecked in the
       // transaction. Client-supplied roles and student identities are not used.
       const schoolDoc=await tx.get(school), memberDoc=await tx.get(membership);

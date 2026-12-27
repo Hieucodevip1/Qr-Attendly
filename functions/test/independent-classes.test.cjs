@@ -21,28 +21,31 @@ function fixture(){
   }));
   function ref(path){return {path,id:path.split('/').at(-1),collection:n=>query(path+'/'+n),
     doc:n=>ref(path+'/'+n),get:async()=>get(ref(path))};}
-  function query(path,filters=[],sort=null,size=Infinity,after=null){
-    return {...ref(path),kind:'query',filters,sort,size,after,
-      where:(key,op,v)=>query(path,[...filters,[key,op,v]],sort,size,after),
-      orderBy:(key,dir='asc')=>query(path,filters,[key,dir],size,after),
-      limit:n=>query(path,filters,sort,n,after),get:async()=>get(query(path,filters,sort,size,after)),
-      startAfter:snap=>query(path,filters,sort,size,snap.id)};
+  function query(path,filters=[],sort=null,size=Infinity,after=null,group=false){
+    return {...ref(path),kind:'query',filters,sort,size,after,group,
+      where:(key,op,v)=>query(path,[...filters,[key,op,v]],sort,size,after,group),
+      orderBy:(key,dir='asc')=>query(path,filters,[key,dir],size,after,group),
+      limit:n=>query(path,filters,sort,n,after,group),get:async()=>get(query(path,filters,sort,size,after,group)),
+      startAfter:snap=>query(path,filters,sort,size,snap.ref.path,group)};
   }
   function snap(path){return {id:path.split('/').at(-1),ref:ref(path),exists:docs.has(path),data:()=>sdkData(docs.get(path))};}
   function get(r){
     if(r.kind!=='query')return snap(r.path);
-    let rows=[...docs.keys()].filter(p=>p.startsWith(r.path+'/')&&p.split('/').length===r.path.split('/').length+1)
+    let rows=[...docs.keys()].filter(p=>r.group?p.split('/').at(-2)===r.path:p.startsWith(r.path+'/')&&p.split('/').length===r.path.split('/').length+1)
       .map(snap).filter(d=>r.filters.every(([k,op,v])=>{
         const x=d.data()[k];
         return op==='=='?x===v:op==='>'?x>v:op==='>='?x>=v:op==='<'?x<v:x<=v;
       }));
-    if(r.sort){const [k,dir]=r.sort;rows=rows.filter(d=>d.data()[k]!==undefined);
-      rows.sort((a,b)=>((a.data()[k]<b.data()[k]?-1:a.data()[k]>b.data()[k]?1:0)||a.id.localeCompare(b.id))*(dir==='desc'?-1:1));}
-    if(r.after)rows=rows.slice(rows.findIndex(d=>d.id===r.after)+1);
+    if(r.sort){const [k,dir]=r.sort,val=d=>k==='__name__'?d.ref.path:d.data()[k];rows=rows.filter(d=>val(d)!==undefined);
+      rows.sort((a,b)=>((val(a)<val(b)?-1:val(a)>val(b)?1:0)||a.ref.path.localeCompare(b.ref.path))*(dir==='desc'?-1:1));}
+    else rows.sort((a,b)=>a.ref.path.localeCompare(b.ref.path));
+    if(r.after)rows=rows.slice(rows.findIndex(d=>d.ref.path===r.after)+1);
     return {docs:rows.slice(0,r.size)};
   }
   let lastWrites=0;
-  const db={collection:query,getAll:async(...refs)=>refs.map(get),runTransaction:async fn=>{
+  const db={collection:query,collectionGroup:path=>query(path,[],null,Infinity,null,true),
+    recursiveDelete:async r=>{for(const k of [...docs.keys()])if(k===r.path||k.startsWith(r.path+'/'))docs.delete(k);},
+    getAll:async(...refs)=>refs.map(get),runTransaction:async fn=>{
     const writes=[],read=async r=>{assert.equal(writes.length,0,'all reads must precede writes');return get(r);};
     const result=await fn({get:read,getAll:async(...refs)=>Promise.all(refs.map(read)),
       create:(r,d)=>{assert.ok(!docs.has(r.path),'duplicate '+r.path);writes.push(()=>docs.set(r.path,d));},
@@ -509,4 +512,125 @@ test('large school account backfills remaining lessons automatically even with u
   assert.equal(res[0].status,'error');assert.equal(res[0].backfillFailures,0);
   assert.equal(f.docs.has('school_api_sync/actual/backfill_jobs/student-1'),false);
   assert.equal([...f.docs.keys()].filter(k=>k.startsWith('schools/actual/schedule_views/student/roles/student/sessions/')).length,125);
+});
+
+const {createPlatformAccounts,parseAccountRequest,runAccountDeletionJobs}=require('../src/account-lifecycle.cjs');
+function adminFixture(){
+  const f=fixture();
+  f.docs.set('users/rep/school_admins/actual',{role:'school_admin',schoolId:'actual',status:'active'});
+  f.docs.set('admins/platform',{role:'platform_admin'});
+  const users=new Map(['student','teacher','rep','platform'].map(uid=>[uid,{uid,displayName:'Synthetic '+uid,disabled:false}]));
+  const directory={getUser:async uid=>{if(!users.has(uid)){const e=Error();e.code='auth/user-not-found';throw e;}return users.get(uid);},
+    listUsers:async()=>({users:[...users.values()]}),
+    deleteUser:async uid=>{users.delete(uid);}};
+  const platform=createPlatformAccounts(f.db,f.now,directory);
+  return {...f,platform,directory,users};
+}
+test('school representative can paginate exact tenant members and audit status changes; other schools unaffected',async()=>{
+  const f=adminFixture();
+  for(let i=0;i<53;i++){
+    const uid='member'+String(i).padStart(2,'0');
+    f.docs.set('users/'+uid+'/memberships/student__actual',{schoolId:'actual',role:'student',status:'active'});
+  }
+  f.docs.set('users/student/memberships/student__actual',{schoolId:'actual',role:'student',status:'active'});
+  f.docs.set('users/student/memberships/student__other-school',{schoolId:'other-school',role:'student',status:'active'});
+  const first=await f.repo.schoolMembers('rep','actual','list',{});assert.equal(first.items.length,50);assert.ok(first.nextCursor);
+  const second=await f.repo.schoolMembers('rep','actual','list',{cursor:first.nextCursor});
+  assert.equal(second.items.length,4);assert.equal(second.nextCursor,null);
+  assert.equal(new Set([...first.items,...second.items].map(x=>x.uid)).size,54);
+  await assert.rejects(f.repo.schoolMembers('student','actual','list',{}),code('ADMIN_REQUIRED'));
+  await assert.rejects(f.repo.schoolMembers('rep','other-school','list',{}),code('ADMIN_REQUIRED'));
+  await f.repo.schoolMembers('rep','actual','suspend',{uid:'student',role:'student',reason:'Manual review'});
+  assert.equal(f.docs.get('users/student/memberships/student__actual').status,'suspended');
+  assert.equal(f.docs.get('users/student/memberships/student__other-school').status,'active');
+  assert.equal((await f.repo.schoolMembers('rep','actual','audit',{})).items[0].status,'suspended');
+  await f.repo.schoolMembers('rep','actual','revoke',{uid:'student',role:'student',reason:'Enrollment ended'});
+  await f.repo.schoolMembers('rep','actual','restore',{uid:'student',role:'student',reason:'Reviewed again'});
+  assert.equal(f.docs.get('users/student/memberships/student__actual').status,'active');
+  assert.equal((await f.repo.schoolMembers('rep','actual','audit',{})).items.length,3);
+});
+test('school feed cannot override administrative suspension; restore requires an active source',async()=>{
+  const f=adminFixture(),events=[schoolApiEvent(1,'members',schoolApiRoster),schoolApiEvent(2,'lesson',schoolApiLesson)];
+  await runSchoolSync(f.db,schoolApiConfig(),{now:f.now,fetcher:fetchSchool('actual',events)});
+  await f.repo.claimSchoolApi('student','student@school.example');
+  await f.repo.schoolMembers('rep','actual','suspend',{uid:'student',role:'student',reason:'Review'});
+  const updated=events.concat(schoolApiEvent(3,'members',[schoolApiMember('student-1','student@school.example','student','revoked')]),
+    schoolApiEvent(4,'members',[schoolApiMember('student-1','student@school.example','student','active')]));
+  assert.equal((await runSchoolSync(f.db,schoolApiConfig(),{now:f.now,fetcher:fetchSchool('actual',updated)})).cursor,4);
+  assert.equal(f.docs.get('users/student/memberships/student__actual').status,'suspended');
+  assert.equal((await f.repo.claimSchoolApi('student','student@school.example')).linked.length,0);
+  await f.repo.schoolMembers('rep','actual','restore',{uid:'student',role:'student',reason:'Review completed'});
+  assert.equal(f.docs.get('users/student/memberships/student__actual').status,'active');
+  const revoked=updated.concat(schoolApiEvent(5,'members',[schoolApiMember('student-1','student@school.example','student','revoked')]));
+  await runSchoolSync(f.db,schoolApiConfig(),{now:f.now,fetcher:fetchSchool('actual',revoked)});
+  await assert.rejects(f.repo.schoolMembers('rep','actual','restore',{uid:'student',role:'student',reason:'Not authorized'}),code('SOURCE_STATUS_LOCKED'));
+});
+test('platform lock blocks across schools, prevents self/platform targeting, self deletion requires recent identity',async()=>{
+  const f=adminFixture();await setup(f);
+  assert.equal((await f.platform('platform','list',{})).items.length,4);
+  await assert.rejects(f.platform('rep','list',{}),code('ADMIN_REQUIRED'));
+  await assert.rejects(f.platform('platform','suspend',{uid:'platform',reason:'self action'}),code('ADMIN_REQUIRED'));
+  await f.platform('platform','suspend',{uid:'teacher',reason:'Account review'});
+  assert.equal((await f.repo.accountState('teacher')).status,'suspended');
+  const handler=createApiHandler({verifyToken:async token=>({uid:token,email_verified:true,auth_time:Math.floor(f.now().getTime()/1000)}),repository:f.repo});
+  const request=async(path,uid,body)=>{const result={};await handler({path,method:body?'POST':'GET',body,query:{},get:()=>uid?'Bearer '+uid:''},
+    {set(){},status(n){result.status=n;return this;},json(body){result.body=body;return this;}});return result;};
+  assert.equal((await request('/v1/me/teaching-schedule','teacher')).body.error.code,'ACCOUNT_RESTRICTED');
+  assert.equal((await request('/v1/me/account/status','teacher')).body.status,'suspended');
+  assert.equal((await request('/v1/me/account/request-deletion','teacher',{uid:'student'})).status,400);
+  await assert.rejects(f.repo.accountSelf('teacher','request-deletion',0),code('RECENT_LOGIN_REQUIRED'));
+  assert.equal((await f.repo.accountSelf('teacher','request-deletion',Math.floor(f.now().getTime()/1000))).status,'deletion_pending');
+  assert.equal((await f.repo.accountSelf('teacher','cancel-deletion')).status,'suspended');
+  await f.platform('platform','restore',{uid:'teacher',reason:'Review complete'});
+  assert.equal((await f.repo.accountState('teacher')).status,'active');
+  assert.equal((await request('/v1/me/teaching-schedule','teacher')).status,200);
+});
+test('approved closure cleans private Account V2 data and Auth only, keeps canonical attendance and never recreates deleted membership',async()=>{
+  const f=adminFixture(),events=[schoolApiEvent(1,'members',schoolApiRoster),schoolApiEvent(2,'lesson',schoolApiLesson)];
+  await runSchoolSync(f.db,schoolApiConfig(),{now:f.now,fetcher:fetchSchool('actual',events)});
+  await f.repo.claimSchoolApi('student','student@school.example');
+  const id=schoolApiLessonId(schoolApiLesson.id),root='schools/actual';
+  f.docs.set(root+'/attendance_rounds/synthetic/records/student',{status:'present'});
+  f.docs.set(root+'/notification_preferences/student',{remindersEnabled:true});
+  f.docs.set('push_devices/synthetic',{uid:'student',token:'synthetic'});
+  const requested=await f.repo.accountSelf('student','request-deletion',Math.floor(f.now().getTime()/1000));
+  assert.equal(requested.status,'deletion_pending');
+  assert.equal((await f.platform('platform','deletion-list',{})).items[0].uid,'student');
+  await assert.rejects(f.platform('rep','approve-deletion',{uid:'student',reason:'Reviewed'}),code('ADMIN_REQUIRED'));
+  await f.platform('platform','approve-deletion',{uid:'student',reason:'Eligible Account V2'});
+  assert.equal((await f.repo.accountState('student')).status,'closing');assert.equal(f.users.has('student'),true);
+  await assert.rejects(f.repo.accountSelf('student','cancel-deletion'),code('ACCOUNT_ACTION_LOCKED'));
+  const r=await runAccountDeletionJobs(f.db,uid=>f.directory.deleteUser(uid),f.now);
+  assert.equal(r[0].status,'completed');assert.equal(f.users.has('student'),false);
+  assert.equal((await f.repo.accountState('student')).status,'deleted');
+  assert.equal(f.docs.has('users/student/memberships/student__actual'),false);
+  assert.equal(f.docs.has(root+'/schedule_views/student/roles/student/sessions/'+id),false);
+  assert.equal(f.docs.has(root+'/notification_preferences/student'),false);
+  assert.equal(f.docs.has('push_devices/synthetic'),false);
+  assert.ok(f.docs.has(root+'/attendance_rounds/synthetic/records/student'));assert.ok(f.docs.has(root+'/timetable_sessions/'+id));
+  const updated=events.concat(schoolApiEvent(3,'members',[schoolApiMember('student-1','student@school.example','student','active')]),
+    schoolApiEvent(4,'lesson',{...schoolApiLesson,id:'next-lesson'}));
+  assert.equal((await runSchoolSync(f.db,schoolApiConfig(),{now:f.now,fetcher:fetchSchool('actual',updated)})).cursor,4);
+  assert.equal(f.docs.has('users/student/memberships/student__actual'),false);
+  assert.equal(f.docs.get(root+'/timetable_sessions/'+schoolApiLessonId('next-lesson')).studentUids.includes('student'),false);
+  assert.equal((await f.repo.claimSchoolApi('replacement','student@school.example')).linked.length,0);
+});
+test('closure protects legacy and active teaching accounts; rejection restores prior status',async()=>{
+  const f=adminFixture();
+  await setup(f);
+  await f.repo.accountSelf('teacher','request-deletion',Math.floor(f.now().getTime()/1000));
+  await assert.rejects(f.platform('platform','approve-deletion',{uid:'teacher',reason:'Requested'}),code('DELETION_REVIEW_REQUIRED'));
+  await f.platform('platform','reject-deletion',{uid:'teacher',reason:'Active class handoff required'});
+  assert.equal((await f.repo.accountState('teacher')).status,'active');
+  f.docs.set('students/student',{schoolId:'actual'});
+  await f.repo.accountSelf('student','request-deletion',Math.floor(f.now().getTime()/1000));
+  await assert.rejects(f.platform('platform','approve-deletion',{uid:'student',reason:'Requested'}),code('DELETION_REVIEW_REQUIRED'));
+  assert.equal(f.docs.has('students/student'),true);
+});
+test('account action parsers reject invented privilege, UID, role or query fields',()=>{
+  for(const [kind,action,body] of [
+    ['self','request-deletion',{uid:'other'}],['school','suspend',{uid:'other',role:'school_admin',reason:'test'}],
+    ['school','list',{cursor:'bad'}],['platform','suspend',{uid:'a/b',reason:'test'}],
+    ['platform','approve-deletion',{uid:'student',reason:'ok',force:true}]
+  ])assert.throws(()=>parseAccountRequest(kind,action,body),code('INVALID_ACCOUNT_ACTION'));
 });

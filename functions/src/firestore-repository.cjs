@@ -13,6 +13,8 @@ const {scopeRef,independentId,scopeWeek,termArchived}=require('./class-scope.cjs
 const {createIndependentRepository}=require('./independent-classes.cjs');
 const {createSmartTimetableRepository}=require('./smart-timetable-import.cjs');
 const {createSchoolApiAdmin,claimMemberships}=require('./school-api-integration.cjs');
+const {createSchoolMembers,createAccountSelf,createPlatformAccounts}=require('./account-lifecycle.cjs');
+const {controlRef}=require('./account-state.cjs');
 const {createTeachingScheduleRepository,assertLecturerAvailability,readScheduleLock,touchScheduleLock}=require('./teaching-schedule.cjs');
 
 function isoDate(value) {
@@ -36,7 +38,7 @@ function sessionDto(id, data) {
     ...(typeof data.makeupLessonId==='string'?{makeupLessonId:data.makeupLessonId}:{})};
 }
 
-function createFirestoreRepository(db, now = () => new Date(), lookupNames, {local=false}={}) {
+function createFirestoreRepository(db, now = () => new Date(), lookupNames=async()=>new Map(), {local=false,authDirectory,documentId}={}) {
   const schoolRef = id => scopeRef(db,id);
   const userRef = uid => db.collection('users').doc(uid);
   const memberRef = (uid,schoolId,role) => userRef(uid).collection('memberships').doc(role+'__'+schoolId);
@@ -48,6 +50,10 @@ function createFirestoreRepository(db, now = () => new Date(), lookupNames, {loc
   }
   const forbidden = () => new TimetableError(403,'SCHOOL_ADMIN_REQUIRED','School administrator required.');
   return {
+    accountState:async uid=>(await controlRef(db,uid).get()).data(),
+    accountSelf:createAccountSelf(db,now),
+    schoolMembers:createSchoolMembers(db,now,lookupNames,documentId),
+    platformAccounts:createPlatformAccounts(db,now,authDirectory),
     independentClasses:createIndependentRepository(db,now),
     schoolApiAdmin:createSchoolApiAdmin(db,now),
     claimSchoolApi:(uid,email)=>claimMemberships(db,uid,email,now),

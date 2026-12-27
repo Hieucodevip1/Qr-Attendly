@@ -1,4 +1,5 @@
 'use strict';
+const {assertAccountOpen}=require('./account-state.cjs');
 const {assertLecturerAvailability,readScheduleLock,touchScheduleLock}=require('./teaching-schedule.cjs');
 const {createHash}=require('node:crypto');
 const {TimetableError,parseIso,parseDelimitedRows,weekWindow}=require('./timetable.cjs');
@@ -68,6 +69,7 @@ function createSmartTimetableRepository(db,now=()=>new Date()){
   return async(uid,action,data)=>{
     const stamp=now();
     return db.runTransaction(async tx=>{
+      await assertAccountOpen(tx,db,uid);
       const publish=action==='publish';
       const receipt=publish?db.collection('independent_import_receipts').doc(hash(uid+':'+data.previewHash)):null;
       if(receipt){
