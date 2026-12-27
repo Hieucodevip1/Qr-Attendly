@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:qr_attendly/services/WorkspaceSound.dart';
+import 'package:permission_handler/permission_handler.dart' show openAppSettings;
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
@@ -45,7 +46,7 @@ class SchoolDashboard extends StatefulWidget {
 class _SchoolDashboardState extends State<SchoolDashboard> with WidgetsBindingObserver {
   int _selected = 0;
   SchoolInbox? _inbox;
-  bool _inboxLoading=false;
+  bool _inboxLoading=false,_pushFlowBusy=false,_requestedPush=false;
   Timer? _inboxTimer;
   StreamSubscription<RemoteMessage>? _pushMessages,_pushTaps;
   bool get _hasInbox=>RestApiConfig.configured&&widget.accountUid.isNotEmpty;
@@ -60,7 +61,7 @@ class _SchoolDashboardState extends State<SchoolDashboard> with WidgetsBindingOb
       if(mounted&&ModalRoute.of(context)?.isCurrent==true)_refreshInbox();
     });
     if(WorkspacePush.supported){
-      unawaited(WorkspacePush.restore(widget.accountUid).catchError((Object _){}));
+      WidgetsBinding.instance.addPostFrameCallback((_)=>unawaited(_offerPushPermission()));
       _pushMessages=FirebaseMessaging.onMessage.listen((message){
         if(message.data['type']=='qr_inbox')_refreshInbox();
       });
@@ -72,13 +73,84 @@ class _SchoolDashboardState extends State<SchoolDashboard> with WidgetsBindingOb
   }
   @override
   void didChangeAppLifecycleState(AppLifecycleState state){
-    if(state==AppLifecycleState.resumed&&_hasInbox)_refreshInbox();
+    if(state==AppLifecycleState.resumed&&_hasInbox){
+      _refreshInbox();
+      if(WorkspacePush.supported&&!_pushFlowBusy&&(_requestedPush||WorkspacePush.consented(widget.accountUid)))
+        unawaited(_resumePushPermission());
+    }
   }
   @override
   void dispose(){
     WidgetsBinding.instance.removeObserver(this);
     _inboxTimer?.cancel();_pushMessages?.cancel();_pushTaps?.cancel();
     super.dispose();
+  }
+  Future<void> _initializeReminderDefaults()async{
+    await SchoolInboxService(uid:widget.accountUid,schoolId:widget.membership.schoolId,
+      role:widget.membership.role).enableReminderDefaults();
+    if(mounted)await _refreshInbox();
+  }
+  void _pushFeedback({required bool denied}){
+    if(!mounted)return;
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(
+      content:Text((denied?'permissionNoticeDenied':'inboxPushError').tr),
+      action:denied?SnackBarAction(label:'permissionOpenSettings'.tr,
+        onPressed:(){unawaited(openAppSettings().then<void>((_){}).catchError((Object _){}));}):null,
+      duration:const Duration(seconds:6)));
+  }
+  Future<void> _offerPushPermission()async{
+    if(!mounted||_pushFlowBusy||!WorkspacePush.supported||WorkspacePush.explicitlyDisabled(widget.accountUid))return;
+    if(ModalRoute.of(context)?.isCurrent!=true)return;
+    _pushFlowBusy=true;
+    try{
+      final uid=widget.accountUid;
+      final granted=await WorkspacePush.permissionGranted();
+      if(!mounted||ModalRoute.of(context)?.isCurrent!=true)return;
+      if(granted&&WorkspacePush.consented(uid)){
+        await WorkspacePush.restore(uid);
+        if(WorkspacePush.consented(uid))await _initializeReminderDefaults();
+        return;
+      }
+      final p=AuthPalette.of(context);
+      final allow=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
+        backgroundColor:p.panel,
+        icon:Icon(Icons.notifications_active_outlined,color:p.accent,size:36),
+        title:Text('permissionNoticeTitle'.tr,style:TextStyle(color:p.ink)),
+        content:Text('permissionNoticeBody'.tr,style:TextStyle(color:p.ink)),
+        actions:[
+          TextButton(onPressed:()=>Navigator.pop(ctx,false),child:Text('permissionLater'.tr)),
+          FilledButton(style:FilledButton.styleFrom(backgroundColor:p.button,foregroundColor:Colors.white),
+            onPressed:()=>Navigator.pop(ctx,true),child:Text('permissionAllow'.tr)),
+        ]));
+      if(!mounted||allow!=true||ModalRoute.of(context)?.isCurrent!=true)return;
+      _requestedPush=true;
+      final registered=await WorkspacePush.enable(uid);
+      if(WorkspacePush.consented(uid))await _initializeReminderDefaults();
+      if(!registered&&mounted){
+        final allowed=await WorkspacePush.permissionGranted();
+        if(mounted)_pushFeedback(denied:!allowed);
+      }
+    }catch(_){if(mounted)_pushFeedback(denied:false);}
+    finally{_pushFlowBusy=false;}
+  }
+  // If the user granted permission from system Settings, resume silently.
+  // Never raise another permission prompt during the same workspace visit.
+  Future<void> _resumePushPermission()async{
+    if(_pushFlowBusy||!mounted||WorkspacePush.explicitlyDisabled(widget.accountUid))return;
+    _pushFlowBusy=true;
+    try{
+      final wasActive=WorkspacePush.optedIn(widget.accountUid);
+      final granted=await WorkspacePush.permissionGranted();
+      if(!mounted||!granted)return;
+      if(wasActive&&WorkspacePush.optedIn(widget.accountUid))return;
+      if(WorkspacePush.consented(widget.accountUid)){
+        await WorkspacePush.restore(widget.accountUid);
+      }else if(_requestedPush){
+        await WorkspacePush.enable(widget.accountUid);
+      }
+      if(WorkspacePush.consented(widget.accountUid))await _initializeReminderDefaults();
+    }catch(_){/* Notification permissions must not block other features. */}
+    finally{_pushFlowBusy=false;}
   }
   Future<void> _refreshInbox()async{
     if(!_hasInbox||_inboxLoading||!mounted)return;

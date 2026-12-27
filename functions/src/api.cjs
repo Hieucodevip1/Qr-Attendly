@@ -65,7 +65,7 @@ function createApiHandler({verifyToken, repository, onError = () => {}}) {
         const uid=await authenticate(req);
         return res.status(200).json(await repository.pushDevice(uid,parsePushDevice(req.body)));
       }
-      const notificationMatch=/^\/v1\/schools\/([a-z0-9][a-z0-9-]{0,39})\/notifications\/(list|read|preferences|lesson-settings|hide|restore|read-all|hide-read)$/.exec(path);
+      const notificationMatch=/^\/v1\/schools\/([a-z0-9][a-z0-9-]{0,39})\/notifications\/(list|read|preferences|enable-defaults|lesson-settings|hide|restore|read-all|hide-read)$/.exec(path);
       if(notificationMatch){
         if(req.method!=='POST'){
           res.set('Allow','POST');

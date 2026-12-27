@@ -6,6 +6,15 @@ class AppTranslations extends Translations {
   @override
   Map<String, Map<String, String>> get keys => {
         'en_US': {
+          'permissionNoticeTitle': 'Enable notifications',
+          'permissionNoticeBody': 'Receive class reminders, attendance alerts and leave request updates. You can change each setting later.',
+          'permissionLater': 'Not now',
+          'permissionAllow': 'Allow notifications',
+          'permissionOpenSettings': 'Open settings',
+          'permissionNoticeDenied': 'Notifications are not permitted. You can allow them in device settings or continue without them.',
+          'permissionCameraDenied': 'Camera permission is required to scan a QR code. Enable it in settings and try again.',
+          'permissionCameraBrowserDenied': 'Camera permission is required. Allow camera access in this site’s browser settings and scan again.',
+          'permissionCameraUnavailable': 'The camera could not start. Check camera permissions and availability, then scan again.',
           'inboxAll': 'All',
           'inboxActions': 'Notification actions',
           'inboxReadAll': 'Mark all as read',
@@ -936,6 +945,15 @@ class AppTranslations extends Translations {
               'This ID does not belong to %s. Select the correct school.',
         },
         'vi_VN': {
+          'permissionNoticeTitle': 'Bật thông báo',
+          'permissionNoticeBody': 'Nhận nhắc lịch học, lịch dạy, thông báo điểm danh và kết quả xin nghỉ. Bạn có thể thay đổi từng cài đặt sau.',
+          'permissionLater': 'Để sau',
+          'permissionAllow': 'Cho phép thông báo',
+          'permissionOpenSettings': 'Mở cài đặt',
+          'permissionNoticeDenied': 'Bạn chưa cấp quyền thông báo. Có thể bật trong cài đặt thiết bị hoặc tiếp tục sử dụng ứng dụng.',
+          'permissionCameraDenied': 'Cần cấp quyền camera để quét mã QR. Hãy bật quyền trong cài đặt rồi quét lại.',
+          'permissionCameraBrowserDenied': 'Cần quyền camera. Hãy cho phép camera trong cài đặt trang web của trình duyệt rồi quét lại.',
+          'permissionCameraUnavailable': 'Không thể mở camera. Hãy kiểm tra quyền truy cập và camera rồi quét lại.',
           'inboxAll': 'Tất cả',
           'inboxActions': 'Thao tác thông báo',
           'inboxReadAll': 'Đánh dấu tất cả đã đọc',

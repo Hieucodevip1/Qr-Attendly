@@ -427,3 +427,29 @@ test('default and silent device payloads preserve the same alert and differ only
   assert.equal(legacy.android.notification.channelId,undefined);
   assert.equal(legacy.apns.payload,undefined);
 });
+
+test('notification consent enables only an unset reminder master and preserves explicit choices',async()=>{
+  const {run,docs}=fixture();
+  const settings={role:'student'};
+  assert.equal((await run(student,schoolId,'enable-defaults',settings)).remindersEnabled,true);
+  assert.equal((await run(student,schoolId,'enable-defaults',settings)).reminderMinutes,10);
+  await run(student,schoolId,'preferences',{...settings,remindersEnabled:false,reminderMinutes:15});
+  const again=await run(student,schoolId,'enable-defaults',settings);
+  assert.equal(again.remindersEnabled,false);
+  assert.equal(again.reminderMinutes,15);
+  // Lecturer migration and explicit role preference remain unchanged.
+  docs.set(base+'/notification_preferences/'+teacher,{remindersEnabled:false});
+  const saved=await run(teacher,schoolId,'enable-defaults',{role:'lecturer'});
+  assert.equal(saved.remindersEnabled,false);
+  docs.delete(base+'/notification_preferences/'+teacher);
+  await run(teacher,schoolId,'preferences',{role:'lecturer',openReminderEnabled:false,reminderMinutes:30});
+  const teacherInitial=await run(teacher,schoolId,'enable-defaults',{role:'lecturer'});
+  assert.equal(teacherInitial.remindersEnabled,true);
+  assert.equal(teacherInitial.openReminderEnabled,false);
+  assert.equal(teacherInitial.reminderMinutes,30);
+  docs.delete('users/'+student+'/memberships/student__'+schoolId);
+  await assert.rejects(run(student,schoolId,'enable-defaults',settings),e=>e.code==='MEMBERSHIP_REQUIRED');
+  assert.throws(()=>parseNotifications('enable-defaults',{role:'student',uid:teacher}));
+  assert.throws(()=>parseNotifications('enable-defaults',{role:'admin'}));
+  assert.deepEqual(parseNotifications('enable-defaults',settings),settings);
+});

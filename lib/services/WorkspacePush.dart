@@ -22,7 +22,19 @@ class WorkspacePush {
   static StreamSubscription<RemoteMessage>? _foreground;
   static final _heard=<String>{};
   static String _key(String uid)=>'workspace_push_v1_$uid';
-  static bool optedIn(String uid)=>supported&&GetStorage().read<bool>(_key(uid))==true;
+  static String _choiceKey(String uid)=>'workspace_push_choice_v1_$uid';
+  static bool? _osAllowed;
+  static bool _registeredLocally(String uid)=>GetStorage().read<bool>(_key(uid))==true;
+  static bool explicitlyDisabled(String uid)=>GetStorage().read<String>(_choiceKey(uid))=='off';
+  static bool consented(String uid)=>!explicitlyDisabled(uid)&&
+    (GetStorage().read<String>(_choiceKey(uid))=='on'||_registeredLocally(uid));
+  static bool optedIn(String uid)=>supported&&!explicitlyDisabled(uid)&&_registeredLocally(uid)&&_osAllowed!=false;
+  static Future<bool> permissionGranted()async{
+    if(!supported)return false;
+    final granted=_allowed(await FirebaseMessaging.instance.getNotificationSettings());
+    _osAllowed=granted;
+    return granted;
+  }
   static String? _registeredToken,_registeredUid;
   static StreamSubscription<String>? _refresh;
   static Future<void> _queue=Future.value();
@@ -99,9 +111,13 @@ class WorkspacePush {
     _foreground??=FirebaseMessaging.onMessage.listen((message)=>unawaited(_playForeground(message)));
     _refresh??=FirebaseMessaging.instance.onTokenRefresh.listen((token){
       final uid=FirebaseAuth.instance.currentUser?.uid;
-      if(uid==null||!optedIn(uid))return;
+      if(uid==null||!consented(uid))return;
       unawaited(_serial(()async{
-        if(FirebaseAuth.instance.currentUser?.uid==uid&&optedIn(uid))await _register(uid,token);
+        if(FirebaseAuth.instance.currentUser?.uid==uid&&consented(uid)&&await permissionGranted()){
+          await _register(uid,token);
+          requireAttendanceAccount(uid);
+          await GetStorage().write(_key(uid),true);
+        }
       }).catchError((Object _){}));
     });
   }
@@ -114,22 +130,36 @@ class WorkspacePush {
   static Future<bool> enable(String uid)=>_serial(()async{
     if(!supported)return false;
     requireAttendanceAccount(uid);
-    final settings=await FirebaseMessaging.instance.requestPermission(alert:true,badge:true,sound:true);
-    if(!_allowed(settings))return false;
+    if(!await permissionGranted()){
+      final settings=await FirebaseMessaging.instance.requestPermission(alert:true,badge:true,sound:true);
+      _osAllowed=_allowed(settings);
+      if(_osAllowed!=true)return false;
+    }
+    requireAttendanceAccount(uid);
+    // Keep account consent even if APNs/FCM registration is temporarily
+    // unavailable. Never repeat the consent dialog merely because a token is late.
+    await GetStorage().write(_choiceKey(uid),'on');
+    _listen();
     final token=await _token();
     if(token==null)return false;
     await _register(uid,token);
+    requireAttendanceAccount(uid);
     await GetStorage().write(_key(uid),true);
-    _listen();
     return true;
   });
   static Future<void> restore(String uid)=>_serial(()async{
-    if(!optedIn(uid))return;
+    if(!supported||!consented(uid))return;
     requireAttendanceAccount(uid);
-    if(!_allowed(await FirebaseMessaging.instance.getNotificationSettings()))return;
-    final token=await _token();
-    if(token!=null)await _register(uid,token);
+    if(!await permissionGranted())return;
+    requireAttendanceAccount(uid);
+    await GetStorage().write(_choiceKey(uid),'on');
     _listen();
+    final token=await _token();
+    if(token!=null){
+      await _register(uid,token);
+      requireAttendanceAccount(uid);
+      await GetStorage().write(_key(uid),true);
+    }
   });
   static Future<void> setSound(String uid,String mode)=>_serial(()async{
     if(!WorkspaceSound.modes.contains(mode))throw ArgumentError('Invalid sound preference');
@@ -144,9 +174,15 @@ class WorkspacePush {
     requireAttendanceAccount(uid);
     await WorkspaceSound.save(uid,mode);
   });
-  static Future<void> disable(String uid)=>_serial(()async{
+  static Future<void> disable(String uid,{bool explicit=true})=>_serial(()async{
     if(!supported)return;
-    final wasEnabled=optedIn(uid)||_registeredUid==uid;
+    final wasEnabled=_registeredLocally(uid)||_registeredUid==uid||consented(uid);
+    // Signing out revokes the binding, not the user's saved consent.
+    if(explicit){
+      await GetStorage().write(_choiceKey(uid),'off');
+    }else if(consented(uid)){
+      await GetStorage().write(_choiceKey(uid),'on');
+    }
     await GetStorage().remove(_key(uid));
     if(!wasEnabled||FirebaseAuth.instance.currentUser?.uid!=uid)return;
     // Make a best effort to revoke both the server binding and FCM token;

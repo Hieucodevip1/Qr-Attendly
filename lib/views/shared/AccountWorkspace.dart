@@ -248,7 +248,7 @@ class _AccountWorkspaceState extends State<AccountWorkspace> {
       if(uid!=null){
         // Revoke the Account V2 device while the ID token is still valid.
         // Offline sign-out must still be possible; OS payloads are generic.
-        try{await WorkspacePush.disable(uid);}catch(_){}
+        try{await WorkspacePush.disable(uid,explicit:false);}catch(_){}
       }
       await FirebaseAuth.instance.signOut();
       Get.offAllNamed('/');

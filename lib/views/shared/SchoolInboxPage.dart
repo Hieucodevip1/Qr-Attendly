@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:permission_handler/permission_handler.dart' show openAppSettings;
 import 'package:flutter/foundation.dart';
 import 'package:qr_attendly/services/WorkspaceSound.dart';
 import 'package:qr_attendly/views/shared/NotificationSwitchTheme.dart';
@@ -25,7 +26,7 @@ class SchoolInboxPage extends StatefulWidget {
 class _SchoolInboxPageState extends State<SchoolInboxPage> with WidgetsBindingObserver{
   late final SchoolInboxService _service=widget.service??SchoolInboxService(uid:widget.uid,schoolId:widget.schoolId,role:widget.role);
   SchoolInbox? _inbox;
-  bool _loading=false,_busy=false,_unreadOnly=false;
+  bool _loading=false,_busy=false,_unreadOnly=false,_pendingPushPermission=false;
   String? _error,_notice;
   InboxDeletion? _lastDeletion;
   Timer? _timer;
@@ -45,7 +46,10 @@ class _SchoolInboxPageState extends State<SchoolInboxPage> with WidgetsBindingOb
   }
   @override
   void didChangeAppLifecycleState(AppLifecycleState state){
-    if(state==AppLifecycleState.resumed)_load(quiet:true);
+    if(state==AppLifecycleState.resumed){
+      if(WorkspacePush.supported)unawaited(_resumeDevicePermission());
+      else _load(quiet:true);
+    }
   }
   @override
   void dispose(){
@@ -190,15 +194,46 @@ class _SchoolInboxPageState extends State<SchoolInboxPage> with WidgetsBindingOb
       ]),
     ]));
   }
+  Future<void> _resumeDevicePermission()async{
+    if(_busy||!mounted)return;
+    try{
+      final granted=await WorkspacePush.permissionGranted();
+      if(!mounted)return;
+      if(granted&&_pendingPushPermission&&!WorkspacePush.optedIn(widget.uid)){
+        await _setPush(true);
+        return;
+      }
+    }catch(_){}
+    if(mounted)await _load(quiet:true);
+  }
   Future<void> _setPush(bool value)async{
     if(_busy||_loading)return;
     setState((){_busy=true;_error=null;});
     try{
       if(value){
-        if(!await WorkspacePush.enable(widget.uid)&&mounted)setState(()=>_error='inboxPushPermission'.tr);
-      }else{await WorkspacePush.disable(widget.uid);}
+        _pendingPushPermission=true;
+        final registered=await WorkspacePush.enable(widget.uid);
+        if(WorkspacePush.consented(widget.uid)){
+          await _service.enableReminderDefaults();
+        }
+        if(registered){
+          _pendingPushPermission=false;
+        }else if(mounted){
+          final granted=await WorkspacePush.permissionGranted();
+          if(!mounted)return;
+          setState(()=>_error=(granted?'inboxPushError':'inboxPushPermission').tr);
+          if(!granted)ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(
+            content:Text('permissionNoticeDenied'.tr),
+            action:SnackBarAction(label:'permissionOpenSettings'.tr,
+              onPressed:(){unawaited(openAppSettings().then<void>((_){}).catchError((Object _){}));})));
+        }
+      }else{
+        _pendingPushPermission=false;
+        await WorkspacePush.disable(widget.uid);
+      }
     }catch(_){if(mounted)setState(()=>_error='inboxPushError'.tr);}
     finally{if(mounted)setState(()=>_busy=false);}
+    if(mounted&&value)await _load();
   }
   Future<void> _open(SchoolNotification item,{bool markOnly=false})async{
     if(_loading||_busy)return;

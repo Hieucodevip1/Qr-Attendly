@@ -61,6 +61,7 @@ function parseNotifications(action,body){
   const allowed={list:['role'],read:['role','id'],hide:['role','id'],
     'read-all':['role'],'hide-read':['role'],restore:['role','ids','operationId'],
     preferences:['role','remindersEnabled','reminderMinutes','openReminderEnabled'],
+    'enable-defaults':['role'],
     'lesson-settings':['role','lessonId','enabled']}[action];
   if(!allowed||Object.keys(body).some(k=>!allowed.includes(k)))invalid();
   if(['read','hide'].includes(action)&&(typeof body.id!=='string'||!idPattern.test(body.id)))invalid();
@@ -229,6 +230,17 @@ function createNotificationRepository(db,now=()=>new Date(),{local=false}={}){
       await check(tx);
       const p=await tx.get(policy(school)),personal=await readSettings(tx,school,uid,role);
       const settings={schoolRemindersEnabled:enabled(p),...personal};
+      if(action==='enable-defaults'){
+        // Explicit consent initializes only a previously unset master flag.
+        // A saved false (including the old lecturer preference) is not overridden.
+        const existing=(await tx.get(rolePref(school,uid,role))).data()||{};
+        const legacy=role==='lecturer'&&typeof existing.remindersEnabled!=='boolean'
+          ?(await tx.get(pref(school,uid))).data():null;
+        if(typeof existing.remindersEnabled==='boolean'||typeof legacy?.remindersEnabled==='boolean')
+          return {schoolId,role,...settings};
+        tx.set(rolePref(school,uid,role),{remindersEnabled:true,updatedAt:now()},{merge:true});
+        return {schoolId,role,...settings,remindersEnabled:true};
+      }
       if(action==='preferences'){
         const updates=Object.fromEntries(['remindersEnabled','reminderMinutes','openReminderEnabled']
           .filter(key=>key in data).map(key=>[key,data[key]]));

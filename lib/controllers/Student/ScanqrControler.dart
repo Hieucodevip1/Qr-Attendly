@@ -62,7 +62,8 @@ class QRScanController extends GetxController {
 
   Future<void> handleQRScan(BarcodeCapture capture) async {
     final barcodes = capture.barcodes;
-    if (barcodes.isEmpty || isQRCodeScanned.value) return;
+    if (barcodes.isEmpty || isQRCodeScanned.value ||
+        !scannerController.value.hasCameraPermission||scannerController.value.error!=null) return;
 
     isQRCodeScanned.value = true;
     String? scannedCode = barcodes.first.rawValue;
@@ -331,7 +332,8 @@ class QRScanController extends GetxController {
   }
 
   Future<void> pickImageFromGallery() async {
-    if (isImagePickerActive.value) return;
+    if (isImagePickerActive.value||!scannerController.value.hasCameraPermission||
+        scannerController.value.error!=null) return;
 
     isImagePickerActive.value = true;
 

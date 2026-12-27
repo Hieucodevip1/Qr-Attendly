@@ -10,6 +10,7 @@ import 'package:qr_attendly/models/AttendanceSession.dart';
 import 'package:qr_attendly/services/AttendanceContext.dart';
 import 'package:qr_attendly/services/QrApiClient.dart';
 import 'package:qr_attendly/views/shared/AuthShell.dart';
+import 'package:qr_attendly/views/shared/CameraPermissionFeedback.dart';
 import 'package:qr_attendly/views/shared/AttendanceRecordsPage.dart';
 
 Widget _panel(AuthPalette p, Widget child) => Container(
@@ -226,7 +227,10 @@ class _AttendanceStudentPageState extends State<AttendanceStudentPage> {
   DateTime? captured;
   AttendanceCheckIn? result;
   final pasted=TextEditingController();
-  bool busy=false,scanning=true,demo=false;
+  // Demo-only pasted QR remains available without a camera. Real attendance
+  // starts the scanner (and therefore the OS request) only on this scan route.
+  bool busy=false,scanning=!RestApiConfig.localDemo,demo=false;
+  bool _cameraFailed=false;
   String? message;
 
   Future<Map<String,dynamic>> location() async {
@@ -235,11 +239,22 @@ class _AttendanceStudentPageState extends State<AttendanceStudentPage> {
     return fresh;
   }
   Future<void> startCamera() async {
-    if(busy)return;
+    if(busy||_cameraFailed)return;
     setState((){scanning=true;message=null;result=null;});
   }
+  Widget _cameraError(BuildContext _,MobileScannerException error,Widget? child){
+    if(!_cameraFailed){
+      _cameraFailed=true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if(!mounted)return;
+        setState(()=>scanning=false);
+        returnFromCameraFailure(context,error);
+      });
+    }
+    return const ColoredBox(color:Colors.black,child:Center(child:Icon(Icons.no_photography_outlined,color:Colors.white)));
+  }
   Future<void> submit(String qr) async {
-    if(busy)return;
+    if(busy||_cameraFailed)return;
     setState((){busy=true;scanning=false;message=null;result=null;});
     try {
       requireAttendanceAccount(widget.uid);
@@ -282,8 +297,8 @@ class _AttendanceStudentPageState extends State<AttendanceStudentPage> {
         if(scanning) ...[
           ClipRRect(borderRadius:BorderRadius.circular(14),child:SizedBox(height:320,
             child:Stack(fit:StackFit.expand,children:[
-              MobileScanner(onDetect:(capture){
-                if(!scanning||busy)return;
+              MobileScanner(errorBuilder:_cameraError,onDetect:(capture){
+                if(!scanning||busy||_cameraFailed)return;
                 final values=capture.barcodes;
                 if(values.isNotEmpty&&values.first.rawValue!=null)submit(values.first.rawValue!);
               }),

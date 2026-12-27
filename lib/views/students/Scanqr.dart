@@ -2,12 +2,26 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:qr_attendly/controllers/Student/ScanqrControler.dart';
+import 'package:qr_attendly/views/shared/CameraPermissionFeedback.dart';
 
-class Scanqr extends StatelessWidget {
-  final QRScanController controller = Get.find();
-
-  Scanqr({super.key});
-
+class Scanqr extends StatefulWidget {
+  const Scanqr({super.key});
+  @override
+  State<Scanqr> createState()=>_ScanqrState();
+}
+class _ScanqrState extends State<Scanqr> {
+  final QRScanController controller=Get.find();
+  bool _cameraFailed=false;
+  Widget _cameraError(BuildContext _,MobileScannerException error,Widget? child){
+    if(!_cameraFailed){
+      _cameraFailed=true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if(!mounted)return;
+        returnFromCameraFailure(context,error);
+      });
+    }
+    return const ColoredBox(color:Colors.black,child:Center(child:Icon(Icons.no_photography_outlined,color:Colors.white)));
+  }
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -16,8 +30,10 @@ class Scanqr extends StatelessWidget {
           // QR Scanner Camera View
           MobileScanner(
             controller: controller.scannerController,
-            onDetect:
-                (BarcodeCapture capture) => controller.handleQRScan(capture),
+            errorBuilder:_cameraError,
+            onDetect:(BarcodeCapture capture){
+              if(!_cameraFailed)controller.handleQRScan(capture);
+            },
           ),
 
           // Semi-transparent overlay with a blur effect applied to the background
@@ -83,7 +99,10 @@ class Scanqr extends StatelessWidget {
             left: 20,
             right: 20,
             child: ElevatedButton.icon(
-              onPressed: controller.pickImageFromGallery,
+              onPressed: (){
+                final state=controller.scannerController.value;
+                if(!_cameraFailed&&state.hasCameraPermission&&state.error==null)controller.pickImageFromGallery();
+              },
               icon: Icon(Icons.upload, color: Colors.white),
               label: Text(
                 'uploadFromGallery'.tr,
