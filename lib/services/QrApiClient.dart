@@ -106,6 +106,8 @@ class QrApiClient {
     return data;
   }
 
+  Future<Map<String,dynamic>> operationsStatus()=>_lifecycleRequest('/v1/admin/operations/status');
+
   Future<Map<String,dynamic>> accountLifecycle(String action){
     if(!['status','request-deletion','cancel-deletion'].contains(action))throw const QrApiException('INVALID_SCOPE');
     return _lifecycleRequest('/v1/me/account/$action',body:action=='status'?null:{});

@@ -8,6 +8,7 @@ import 'package:qr_attendly/views/shared/SchoolRegistrationPage.dart';
 import 'package:qr_attendly/views/shared/SchoolTimetableAdmin.dart';
 import 'package:qr_attendly/views/shared/SchoolApiSyncPage.dart';
 import 'package:qr_attendly/views/shared/AccountManagementPages.dart';
+import 'package:qr_attendly/views/shared/OperationsStatusPage.dart';
 import 'package:qr_attendly/views/shared/AttendanceAnalyticsPage.dart';
 import 'package:qr_attendly/config/rest_api.dart';
 
@@ -84,6 +85,8 @@ class _ReviewEntryState extends State<ReviewEntry> {
           style: TextStyle(color: p.ink, fontSize: 17, fontWeight: FontWeight.w700)),
         const SizedBox(height: 10),
         if (access.platform) ...[
+          if(RestApiConfig.configured)_action(context,Icons.monitor_heart_outlined,'operationsTitle'.tr,
+            ()=>Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>OperationsStatusPage(uid:widget.uid)))),
           if(RestApiConfig.configured)_action(context,Icons.manage_accounts_outlined,'platformAccountsTitle'.tr,
             ()=>Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>PlatformAccountsPage(uid:widget.uid)))),
           if(RestApiConfig.configured)_action(context,Icons.bar_chart_rounded,'analyticsPlatform'.tr,

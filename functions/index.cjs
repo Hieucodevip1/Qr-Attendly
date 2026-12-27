@@ -11,6 +11,7 @@ const {initializeApp} = require('firebase-admin/app');
 const {getAuth} = require('firebase-admin/auth');
 const {getFirestore,FieldPath} = require('firebase-admin/firestore');
 const {runAccountDeletionJobs}=require('./src/account-lifecycle.cjs');
+const {monitorWorker}=require('./src/operations.cjs');
 const {createApiHandler} = require('./src/api.cjs');
 const {createFirestoreRepository} = require('./src/firestore-repository.cjs');
 
@@ -45,7 +46,8 @@ exports.qrNotificationPush = onDocumentCreated({
   region:'asia-southeast1', maxInstances:3, retry:false,
 }, async event=>{
   if(local||!event.data)return;
-  await deliverNotification(getFirestore(),message=>getMessaging().send(message),event.data.ref);
+  const db=getFirestore();
+  await monitorWorker(db,'notification-push',()=>deliverNotification(db,message=>getMessaging().send(message),event.data.ref),{summarize:r=>r||{}});
 });
 
 // Independent class push delivery uses the same durable event checks.
@@ -54,7 +56,8 @@ exports.qrIndependentNotificationPush = onDocumentCreated({
   region:'asia-southeast1',maxInstances:3,retry:false,
 },async event=>{
   if(local||!event.data)return;
-  await deliverNotification(getFirestore(),message=>getMessaging().send(message),event.data.ref);
+  const db=getFirestore();
+  await monitorWorker(db,'independent-push',()=>deliverNotification(db,message=>getMessaging().send(message),event.data.ref),{summarize:r=>r||{}});
 });
 
 // UTC schedule; actual lesson startAt is an absolute instant regardless of school zone.
@@ -62,7 +65,8 @@ exports.qrLessonReminders = onSchedule({
   schedule:'every 2 minutes',timeZone:'UTC',region:'asia-southeast1',maxInstances:1,timeoutSeconds:120,
 },async()=>{
   if(local)return;
-  const result=await runReminders(getFirestore());
+  const db=getFirestore();
+  const result=await monitorWorker(db,'lesson-reminders',()=>runReminders(db),{summarize:r=>r});
   if(result.truncated)console.warn('Lesson reminder batch limit reached.');
   if(result.failed)console.warn('Lesson reminder processing failures:',result.failed);
 });
@@ -74,13 +78,17 @@ exports.qrSchoolApiSync=onSchedule({
   maxInstances:1,timeoutSeconds:540,memory:'512MiB',secrets:[schoolApiSecret],
 },async()=>{
   if(local)return;
-  const {configs,invalidCount}=parseConfigs(schoolApiSecret.value());
-  if(invalidCount)console.warn('Invalid school API connector configurations:',invalidCount);
-  const result=await runSchoolSyncs(getFirestore(),configs,{maxPages:5});
-  const failed=result.filter(r=>r.status==='error').length;
-  if(failed)console.warn('School API synchronization failures:',failed);
-  const backfillFailed=result.reduce((n,r)=>n+(r.backfillFailures||0),0);
-  if(backfillFailed)console.warn('School API account backfill failures:',backfillFailed);
+  const db=getFirestore();
+  await monitorWorker(db,'school-api-sync',async()=>{
+    const {configs,invalidCount}=parseConfigs(schoolApiSecret.value());
+    if(invalidCount)console.warn('Invalid school API connector configurations:',invalidCount);
+    const result=await runSchoolSyncs(db,configs,{maxPages:5});
+    const failed=result.filter(r=>r.status==='error').length;
+    if(failed)console.warn('School API synchronization failures:',failed);
+    const backfillFailed=result.reduce((n,r)=>n+(r.backfillFailures||0),0);
+    if(backfillFailed)console.warn('School API account backfill failures:',backfillFailed);
+    return {failed:failed+backfillFailed+invalidCount,configured:configs.length};
+  },{summarize:r=>r});
 });
 
 // No destructive work in emulator. Only reviewed Account V2 closure jobs
@@ -89,7 +97,8 @@ exports.qrAccountDeletion=onSchedule({
   schedule:'every 5 minutes',timeZone:'UTC',region:'asia-southeast1',maxInstances:1,timeoutSeconds:540,
 },async()=>{
   if(local)return;
-  const result=await runAccountDeletionJobs(getFirestore(),uid=>getAuth().deleteUser(uid));
+  const db=getFirestore();
+  const result=await monitorWorker(db,'account-deletion',()=>runAccountDeletionJobs(db,uid=>getAuth().deleteUser(uid)),{summarize:r=>({failed:r.filter(v=>v.status==='error').length})});
   const failures=result.filter(r=>r.status==='error').length;
   if(failures)console.warn('Account deletion cleanup needs retry:',failures);
 });

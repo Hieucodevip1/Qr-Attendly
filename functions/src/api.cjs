@@ -87,6 +87,12 @@ function createApiHandler({verifyToken, repository, onError = () => {}}) {
         if(method==='POST'&&Object.keys(req.query||{}).length)throw new ApiError(400,'INVALID_REQUEST','Invalid query.');
         return res.status(200).json(await repository.schoolMembers(uid,id,action,parseAccountRequest('school',action,method==='GET'?req.query||{}:req.body)));
       }
+      if(path==='/v1/admin/operations/status'){
+        if(req.method!=='GET'){res.set('Allow','GET');throw new ApiError(405,'METHOD_NOT_ALLOWED','Only GET is supported.');}
+        const uid=await authenticate(req);
+        if(Object.keys(req.query||{}).length)throw new ApiError(400,'INVALID_REQUEST','Invalid query.');
+        return res.status(200).json(await repository.operationsStatus(uid));
+      }
       const platformAccounts=/^\/v1\/admin\/accounts\/(list|deletion-list|suspend|restore|approve-deletion|reject-deletion)$/.exec(path);
       if(platformAccounts){
         const action=platformAccounts[1],method=['list','deletion-list'].includes(action)?'GET':'POST';

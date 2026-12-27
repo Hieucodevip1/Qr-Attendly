@@ -405,7 +405,8 @@ async function deliverNotification(db,send,ref,{now=()=>new Date()}={}){
     tx.update(ref,{pushAttemptedAt:stamp});
     return {uid:d.uid,tokens,type:d.type};
   });
-  if(!claim)return;
+  if(!claim)return {attempted:0,failed:0};
+  let attempted=0,failed=0;
   await Promise.all(claim.tokens.map(async doc=>{
     const row=doc.data();
     try{
@@ -413,8 +414,10 @@ async function deliverNotification(db,send,ref,{now=()=>new Date()}={}){
       const [deviceSnap,eventSnap,control]=await Promise.all([doc.ref.get(),ref.get(),controlRef(db,claim.uid).get()]);
       const latest=deviceSnap.data();
       if(!accountOpen(control.data())||latest?.uid!==claim.uid||latest.token!==row.token||eventSnap.data()?.hidden)return;
+      attempted++;
       await send(pushMessage(latest.language,latest.token,ref.id,claim.type,latest.sound));
     }catch(e){
+      failed++;
       if(['messaging/registration-token-not-registered','messaging/invalid-registration-token'].includes(e?.code)){
         await db.runTransaction(async tx=>{
           const latest=(await tx.get(doc.ref)).data();
@@ -423,6 +426,7 @@ async function deliverNotification(db,send,ref,{now=()=>new Date()}={}){
       }
     }
   }));
+  return {attempted,failed};
 }
 module.exports={parseNotifications,parsePushDevice,writeNotification,activeRecipients,createReminder,runReminders,
   createNotificationRepository,createPushDeviceRepository,deliverNotification,pushMessage,reminderDue,scheduleDue,reminderScope,createDueReminders};

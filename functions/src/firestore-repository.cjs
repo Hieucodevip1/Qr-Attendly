@@ -15,6 +15,7 @@ const {createSmartTimetableRepository}=require('./smart-timetable-import.cjs');
 const {createSchoolApiAdmin,claimMemberships}=require('./school-api-integration.cjs');
 const {createSchoolMembers,createAccountSelf,createPlatformAccounts}=require('./account-lifecycle.cjs');
 const {controlRef}=require('./account-state.cjs');
+const {createOperationsRepository}=require('./operations.cjs');
 const {createTeachingScheduleRepository,assertLecturerAvailability,readScheduleLock,touchScheduleLock}=require('./teaching-schedule.cjs');
 
 function isoDate(value) {
@@ -52,6 +53,7 @@ function createFirestoreRepository(db, now = () => new Date(), lookupNames=async
   return {
     accountState:async uid=>(await controlRef(db,uid).get()).data(),
     accountSelf:createAccountSelf(db,now),
+    operationsStatus:createOperationsRepository(db,now),
     schoolMembers:createSchoolMembers(db,now,lookupNames,documentId),
     platformAccounts:createPlatformAccounts(db,now,authDirectory),
     independentClasses:createIndependentRepository(db,now),
