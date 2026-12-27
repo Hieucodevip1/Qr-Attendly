@@ -1,3 +1,4 @@
+import 'package:qr_attendly/services/AttendanceContext.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:qr_attendly/models/SchoolMembership.dart';
@@ -33,6 +34,13 @@ class SchoolMembershipService {
     final grant = SchoolMembership.tryFromMap(doc.id, doc.data() ?? {});
     if (grant == null || grant.schoolId != selected.schoolId || grant.role != selected.role) {
       throw StateError('Membership unavailable.');
+    }
+    if(grant.independent){
+      final client=attendanceClient(uid);
+      try{await client.verifyWorkspace(schoolId:grant.schoolId,role:grant.role);}
+      finally{client.close();}
+      _checkIdentity(uid);
+      return grant;
     }
     final school = await FirebaseFirestore.instance.collection('schools').doc(grant.schoolId)
         .get(const GetOptions(source: Source.server));

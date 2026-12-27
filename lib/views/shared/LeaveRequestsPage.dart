@@ -1,3 +1,4 @@
+import 'package:qr_attendly/models/IndependentTerm.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
@@ -41,12 +42,13 @@ Future<Map<String,dynamic>> _call(String uid,String schoolId,String action,Map<S
 }
 class LeaveRequestsPage extends StatefulWidget {
   final String uid,schoolId,role,schoolName;
-  const LeaveRequestsPage({super.key,required this.uid,required this.schoolId,required this.role,this.schoolName=''});
+  final IndependentTerm? independentTerm;
+  const LeaveRequestsPage({super.key,required this.uid,required this.schoolId,required this.role,this.schoolName='',this.independentTerm});
   @override
   State<LeaveRequestsPage> createState()=>_LeaveRequestsPageState();
 }
 class _LeaveRequestsPageState extends State<LeaveRequestsPage>{
-  int _offset=0;
+  late int _offset=widget.independentTerm?.currentWeek??0;
   late Future<LeaveWeek> _future=_load();
   bool get _student=>widget.role=='student';
   Future<LeaveWeek> _load()async=>LeaveWeek.fromJson(
@@ -81,10 +83,10 @@ class _LeaveRequestsPageState extends State<LeaveRequestsPage>{
             if(data.source=='demo')Text('apiScheduleDemo'.tr,style:TextStyle(color:p.accent,fontWeight:FontWeight.w600)),
             const SizedBox(height:8),
             _card(p,Row(children:[
-              IconButton(onPressed:_offset<=-12?null:()=>_move(_offset-1),tooltip:'ttPrevious'.tr,icon:const Icon(Icons.chevron_left)),
+              IconButton(onPressed:_offset<=(widget.independentTerm!=null?0:-12)?null:()=>_move(_offset-1),tooltip:'ttPrevious'.tr,icon:const Icon(Icons.chevron_left)),
               Expanded(child:Text('${DateFormat('dd/MM').format(from)} – ${DateFormat('dd/MM/yyyy').format(to)}',
                 textAlign:TextAlign.center,style:TextStyle(color:p.ink,fontWeight:FontWeight.w800))),
-              IconButton(onPressed:_offset>=12?null:()=>_move(_offset+1),tooltip:'ttNext'.tr,icon:const Icon(Icons.chevron_right)),
+              IconButton(onPressed:_offset>=(widget.independentTerm!=null?widget.independentTerm!.weeks-1:12)?null:()=>_move(_offset+1),tooltip:'ttNext'.tr,icon:const Icon(Icons.chevron_right)),
             ])),
             const SizedBox(height:12),
             Text((_student?'leavePickLesson':'leavePickReviewLesson').tr,style:TextStyle(color:p.ink,fontWeight:FontWeight.w700)),
@@ -184,7 +186,7 @@ class _LeaveLessonPageState extends State<LeaveLessonPage>{
     if(mounted&&reason!=null&&request.studentUid!=null)await _write('review',{
       'studentUid':request.studentUid,'decision':decision,'reason':reason});
   }
-  Widget _requestCard(AuthPalette p,LeaveRequest req,String zone) {
+  Widget _requestCard(AuthPalette p,LeaveRequest req,String zone,{bool archived=false}) {
     final rejectColor=Theme.of(context).brightness==Brightness.dark
       ? const Color(0xFFFCA5A5) : const Color(0xFF991B1B);
     return _card(p,
@@ -208,7 +210,7 @@ class _LeaveLessonPageState extends State<LeaveLessonPage>{
       if(req.withdrawnAt!=null)Text('${'leaveWithdraw'.tr}: ${_stamp(req.withdrawnAt!,zone)}',style:TextStyle(color:p.muted,fontSize:12)),
       if(req.status=='approved')Padding(padding:const EdgeInsets.only(top:8),
         child:Text('leaveApproveHint'.tr,style:TextStyle(color:p.muted,fontSize:12))),
-      if(req.status=='pending') ...[
+      if(req.status=='pending'&&!archived) ...[
         const SizedBox(height:12),
         if(_student)OutlinedButton.icon(
           key:const Key('leave-withdraw'),
@@ -258,9 +260,10 @@ class _LeaveLessonPageState extends State<LeaveLessonPage>{
             const SizedBox(height:12),
             if(_message!=null)Padding(padding:const EdgeInsets.only(bottom:10),
               child:Text(_message!,style:TextStyle(color:_errorMessage?Colors.red.shade700:p.accent,fontWeight:FontWeight.w700))),
+            if(data.archived)Text('independentArchived'.tr),
             if(_busy)const LinearProgressIndicator(),
             if(_student) ...[
-              if(lesson.request!=null)_requestCard(p,lesson.request!,data.timeZone)
+              if(lesson.request!=null)_requestCard(p,lesson.request!,data.timeZone,archived:data.archived)
               else _card(p,Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
                 Text((lesson.canSubmit?'leaveNoRequest':'leaveClosed').tr,style:TextStyle(color:p.ink,fontWeight:FontWeight.w700)),
                 if(lesson.deadline!=null)Padding(padding:const EdgeInsets.symmetric(vertical:8),
@@ -279,7 +282,7 @@ class _LeaveLessonPageState extends State<LeaveLessonPage>{
                 DropdownMenuItem(value:s,child:Text(s=='all'?'recAll'.tr:_state(s)))).toList(),
                 onChanged:(s){if(s!=null)setState(()=>_filter=s);}),
               if(visible.isEmpty)_card(p,Text('leaveNoRequests'.tr,style:TextStyle(color:p.muted))),
-              for(final req in visible)Padding(padding:const EdgeInsets.only(bottom:10),child:_requestCard(p,req,data.timeZone)),
+              for(final req in visible)Padding(padding:const EdgeInsets.only(bottom:10),child:_requestCard(p,req,data.timeZone,archived:data.archived)),
             ],
             TextButton.icon(onPressed:_busy?null:_refresh,icon:const Icon(Icons.refresh),label:Text('workspaceRefresh'.tr)),
           ]);

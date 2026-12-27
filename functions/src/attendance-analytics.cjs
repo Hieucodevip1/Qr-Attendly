@@ -1,4 +1,5 @@
 'use strict';
+const {scopeRef,independentId}=require('./class-scope.cjs');
 const {randomBytes}=require('node:crypto');
 const {AttendanceError,millis,graceMinutes}=require('./attendance.cjs');
 const {countStatuses,readLessonResults}=require('./attendance-records.cjs');
@@ -86,7 +87,7 @@ function versionOf(config,policy){
 }
 function createAttendanceAnalyticsRepository(db,now=()=>new Date(),lookupNames=async()=>new Map()){
   return async(uid,schoolId,action,data)=>{
-    const school=db.collection('schools').doc(schoolId),canonical=school.collection('timetable_sessions');
+    const school=scopeRef(db,schoolId),canonical=school.collection('timetable_sessions');
     const config=school.collection('api_config').doc('schedule'),policy=school.collection('api_config').doc('attendance');
     const account=db.collection('users').doc(uid),role=data.role;
     const view=role==='school_admin'?canonical:school.collection('schedule_views').doc(uid).collection('roles')
@@ -95,6 +96,7 @@ function createAttendanceAnalyticsRepository(db,now=()=>new Date(),lookupNames=a
       const [s,c,p]=await tx.getAll(school,config,policy);
       if(!s.exists||(s.data().status!=null&&s.data().status!=='active'))fail(404,'SCHOOL_UNAVAILABLE','School not available.');
       if(role==='school_admin'){
+        if(independentId(schoolId))fail(403,'SCHOOL_ADMIN_REQUIRED','School administrator required.');
         const [grant,legacy]=await tx.getAll(account.collection('school_admins').doc(schoolId),db.collection('admins').doc(uid));
         if(!isSchoolAdmin(grant,legacy,schoolId))fail(403,'SCHOOL_ADMIN_REQUIRED','School administrator required.');
       }else if(!isMember(await tx.get(account.collection('memberships').doc(role+'__'+schoolId)),schoolId,role))

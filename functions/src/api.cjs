@@ -7,6 +7,8 @@ const {parseLeave,leaveRole}=require('./leave-requests.cjs');
 const {parseNotifications,parsePushDevice}=require('./notifications.cjs');
 const {parseLessonChange}=require('./lesson-changes.cjs');
 const {parseAnalytics}=require('./attendance-analytics.cjs');
+const {parseIndependent}=require('./independent-classes.cjs');
+const {independentId,validWeekOffset}=require('./class-scope.cjs');
 
 // Pure HTTP contract; Firebase and the source adapter are injected.
 class ApiError extends Error {
@@ -48,7 +50,9 @@ function createApiHandler({verifyToken, repository, onError = () => {}}) {
         membership.schoolId !== schoolId || membership.role !== role) throw forbidden();
 
     const school = await repository.school(schoolId);
-    if (!school || (school.status != null && school.status !== 'active')) {
+    if (!school || (school.status != null && school.status !== 'active') ||
+      (independentId(schoolId) && (school.kind !== 'independent' || membership.kind !== 'independent' ||
+        (role==='lecturer' && school.ownerUid!==uid)))) {
       throw new ApiError(404, 'SCHOOL_UNAVAILABLE', 'School not available.');
     }
     return school;
@@ -59,6 +63,16 @@ function createApiHandler({verifyToken, repository, onError = () => {}}) {
     res.set('X-Content-Type-Options', 'nosniff');
     try {
       const path = req.path;
+      const independentMatch=/^\/v1\/independent-classes\/(create|join|invite|rotate)$/.exec(path);
+      if(independentMatch){
+        if(req.method!=='POST'){
+          res.set('Allow','POST');
+          throw new ApiError(405,'METHOD_NOT_ALLOWED','Only POST is supported.');
+        }
+        const uid=await authenticate(req);
+        const action=independentMatch[1];
+        return res.status(200).json(await repository.independentClasses(uid,action,parseIndependent(action,req.body)));
+      }
       if(path==='/v1/me/push-device'){
         if(req.method!=='POST'){
           res.set('Allow','POST');
@@ -87,7 +101,7 @@ function createApiHandler({verifyToken, repository, onError = () => {}}) {
         }
         const [,schoolId,action]=leaveMatch;
         const uid=await authenticate(req);
-        const data=parseLeave(action,req.body);
+        const data=parseLeave(action,req.body,schoolId);
         await authorizeSchool(uid,schoolId,leaveRole(action,data));
         return res.status(200).json(await repository.leave(uid,schoolId,action,data));
       }
@@ -100,7 +114,7 @@ function createApiHandler({verifyToken, repository, onError = () => {}}) {
         const [,schoolId,action]=attendanceMatch;
         const uid=await authenticate(req);
         if(action.startsWith('records-')){
-          const data=parseRecords(action,req.body);
+          const data=parseRecords(action,req.body,schoolId);
           await authorizeSchool(uid,schoolId,action==='records-week'?data.role:'lecturer');
           return res.status(200).json(await repository.attendanceRecords(uid,schoolId,action,data));
         }
@@ -127,7 +141,7 @@ function createApiHandler({verifyToken, repository, onError = () => {}}) {
         const [,schoolId,action]=analyticsMatch;
         const uid=await authenticate(req),data=parseAnalytics(action,req.body);
         if(data.role==='school_admin'){
-          if(!await repository.schoolAdmin(uid,schoolId))
+          if(independentId(schoolId)||!await repository.schoolAdmin(uid,schoolId))
             throw new ApiError(403,'SCHOOL_ADMIN_REQUIRED','School administrator required.');
         }else await authorizeSchool(uid,schoolId,data.role);
         return res.status(200).json(await repository.attendanceAnalytics(uid,schoolId,action,data));
@@ -142,7 +156,7 @@ function createApiHandler({verifyToken, repository, onError = () => {}}) {
         const uid=await authenticate(req);
         const data=parseLessonChange(action,req.body);
         if(action==='audit'){
-          if(!await repository.schoolAdmin(uid,schoolId))
+          if(independentId(schoolId)||!await repository.schoolAdmin(uid,schoolId))
             throw new ApiError(403,'SCHOOL_ADMIN_REQUIRED','School administrator required.');
         }else await authorizeSchool(uid,schoolId,'lecturer');
         return res.status(200).json(await repository.lessonChanges(uid,schoolId,action,data));
@@ -156,7 +170,7 @@ function createApiHandler({verifyToken, repository, onError = () => {}}) {
           throw new ApiError(405, 'METHOD_NOT_ALLOWED', 'Unsupported method.');
         }
         const uid = await authenticate(req);
-        if (!await repository.schoolAdmin(uid,schoolId)) {
+        if (independentId(schoolId)||!await repository.schoolAdmin(uid,schoolId)) {
           throw new ApiError(403,'SCHOOL_ADMIN_REQUIRED','School administrator required.');
         }
         const school = await repository.school(schoolId);
@@ -192,14 +206,15 @@ function createApiHandler({verifyToken, repository, onError = () => {}}) {
       }
       const rawOffset=req.query.weekOffset;
       if(rawOffset!==undefined && (typeof rawOffset!=='string' || !/^-?\d{1,2}$/.test(rawOffset) ||
-        Number(rawOffset)<-12 || Number(rawOffset)>12)){
-        throw new ApiError(400,'INVALID_WEEK','Week offset must be between -12 and 12.');
+        !validWeekOffset(Number(rawOffset),schoolId))){
+        throw new ApiError(400,'INVALID_WEEK','Invalid week for this workspace.');
       }
       const schedule = await repository.schedule(uid, schoolId, role, rawOffset===undefined?undefined:Number(rawOffset));
       return res.status(200).json({schoolId, role, source:schedule.source, items:schedule.items,
         ...(schedule.timeZone ? {timeZone:schedule.timeZone,weekStart:schedule.weekStart,weekEnd:schedule.weekEnd} : {}),
         ...(schedule.truncated ? {truncated:true} : {}),
-        ...(schedule.serverNow ? {serverNow:schedule.serverNow} : {})});
+        ...(schedule.serverNow ? {serverNow:schedule.serverNow} : {}),
+        ...(schedule.termWeeks!=null?{termWeeks:schedule.termWeeks,termWeek:schedule.termWeek,currentTermWeek:schedule.currentTermWeek,archived:schedule.archived}:{})});
     } catch (error) {
       if (error instanceof ApiError || error instanceof TimetableError || error instanceof AttendanceError) {
         return res.status(error.status).json({error:{code:error.code, message:error.message}});

@@ -59,6 +59,7 @@ String attendanceError(Object error) {
       'OUTSIDE_RADIUS','WRONG_LESSON','NOT_ASSIGNED','MEMBERSHIP_REQUIRED','OUTSIDE_LESSON_WINDOW',
       'SESSION_ALREADY_OPEN','SESSION_CLOSED','SESSION_CHANGED','SESSION_UNAVAILABLE','QR_EXPIRED','EXTENSION_REASON_REQUIRED',
       'INVALID_QR','INVALID_ATTENDANCE','DEVICE_USED','UNAUTHENTICATED','ACCOUNT_CHANGED','LESSON_CANCELLED'};
+    if(error.code=='TERM_ARCHIVED')return 'independentArchived'.tr;
     if(known.contains(error.code))return ('attErr_'+error.code).tr;
   }
   return 'attError'.tr;

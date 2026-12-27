@@ -64,10 +64,11 @@ class LeaveWeek {
   }
 }
 class LeaveLessonDetail {
+  final bool archived;
   final LeaveLesson lesson;
   final String timeZone;
   final List<LeaveRequest> requests;
-  const LeaveLessonDetail({required this.lesson,required this.timeZone,required this.requests});
+  const LeaveLessonDetail({required this.lesson,required this.timeZone,required this.requests,this.archived=false});
   factory LeaveLessonDetail.fromJson(Map<String,dynamic> json,{required String schoolId,
     required String role,required String lessonId}){
     if(json['schoolId']!=schoolId||json['role']!=role||json['lessonId']!=lessonId||
@@ -75,7 +76,7 @@ class LeaveLessonDetail {
       throw const FormatException('Invalid leave detail scope.');
     }
     return LeaveLessonDetail(lesson:LeaveLesson.fromJson(json,student:role=='student'),
-      timeZone:json['timeZone'] as String,requests:role=='lecturer'?
+      timeZone:json['timeZone'] as String,archived:json['archived']==true,requests:role=='lecturer'?
         recordItems(json['items'],120).map((r)=>LeaveRequest.fromJson(r,lecturer:true)).toList():[]);
   }
 }

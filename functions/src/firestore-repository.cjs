@@ -9,6 +9,8 @@ const {createLessonChangesRepository}=require('./lesson-changes.cjs');
 const {createAttendanceAnalyticsRepository,createPlatformAnalyticsRepository}=require('./attendance-analytics.cjs');
 
 const {createNotificationRepository,createPushDeviceRepository}=require('./notifications.cjs');
+const {scopeRef,independentId,scopeWeek,termArchived}=require('./class-scope.cjs');
+const {createIndependentRepository}=require('./independent-classes.cjs');
 
 function isoDate(value) {
   const date = value && typeof value.toDate === 'function' ? value.toDate() : null;
@@ -32,7 +34,7 @@ function sessionDto(id, data) {
 }
 
 function createFirestoreRepository(db, now = () => new Date(), lookupNames, {local=false}={}) {
-  const schoolRef = id => db.collection('schools').doc(id);
+  const schoolRef = id => scopeRef(db,id);
   const userRef = uid => db.collection('users').doc(uid);
   const memberRef = (uid,schoolId,role) => userRef(uid).collection('memberships').doc(role+'__'+schoolId);
   const adminRef = (uid,schoolId) => userRef(uid).collection('school_admins').doc(schoolId);
@@ -43,6 +45,7 @@ function createFirestoreRepository(db, now = () => new Date(), lookupNames, {loc
   }
   const forbidden = () => new TimetableError(403,'SCHOOL_ADMIN_REQUIRED','School administrator required.');
   return {
+    independentClasses:createIndependentRepository(db,now),
     notifications:createNotificationRepository(db,now,{local}),
     pushDevice:createPushDeviceRepository(db,now),
     attendance:createAttendanceRepository(db,now),
@@ -52,6 +55,7 @@ function createFirestoreRepository(db, now = () => new Date(), lookupNames, {loc
     attendanceAnalytics:createAttendanceAnalyticsRepository(db,now,lookupNames),
     platformAnalytics:createPlatformAnalyticsRepository(db,now),
     async schoolAdmin(uid,schoolId) {
+      if(independentId(schoolId))return false;
       const [grant,legacy]=await Promise.all([adminRef(uid,schoolId).get(),overrideRef(uid).get()]);
       return isAdmin(grant.data(),legacy.data(),schoolId);
     },
@@ -67,6 +71,7 @@ function createFirestoreRepository(db, now = () => new Date(), lookupNames, {loc
       return {schoolId,members,truncated:snap.docs.length>200};
     },
     async applyTimetable(uid,schoolId,{timeZone,sessions},publish) {
+      if(independentId(schoolId))throw forbidden();
       const school=schoolRef(schoolId);
       const config=school.collection('api_config').doc('schedule');
       const canonical=school.collection('timetable_sessions');
@@ -158,7 +163,8 @@ function createFirestoreRepository(db, now = () => new Date(), lookupNames, {loc
       // trusted backend jobs will populate real timetable projections.
       const instant = now().getTime();
       const timeZone=validTimeZone(config.data().timeZone)?config.data().timeZone:'UTC';
-      const window=weekOffset===undefined?null:weekWindow(now(),timeZone,weekOffset);
+      const scope=independentId(schoolId)?(await school.get()).data():null;
+      const window=scope?scopeWeek(scope,now(),timeZone,weekOffset):weekOffset===undefined?null:weekWindow(now(),timeZone,weekOffset);
       const from = window?.from || new Date(instant - 24 * 60 * 60 * 1000);
       const to = window?.to || new Date(instant + 30 * 24 * 60 * 60 * 1000);
       const result = await school.collection('schedule_views').doc(uid)
@@ -167,7 +173,7 @@ function createFirestoreRepository(db, now = () => new Date(), lookupNames, {loc
           .orderBy('startAt').limit(51).get();
       let items=result.docs.slice(0,50).map(doc=>sessionDto(doc.id,doc.data())).filter(Boolean);
       const serverInstant=now().getTime();
-      if(role==='lecturer'&&items.length){
+      if(role==='lecturer'&&items.length&&!termArchived(scope,serverInstant)){
         // Only non-secret availability metadata, never QR material, is sent with a timetable.
         const policy=(await school.collection('api_config').doc('attendance').get()).data();
         const grace=graceMinutes(policy);
@@ -228,6 +234,7 @@ function createFirestoreRepository(db, now = () => new Date(), lookupNames, {loc
       return {source:config.data().mode,items,
         serverNow:new Date(serverInstant).toISOString(),
         ...(window?{timeZone,weekStart:window.weekStart,weekEnd:window.weekEnd}:{}),
+        ...(scope?{termWeeks:window.termWeeks,termWeek:window.termWeek,currentTermWeek:window.currentTermWeek,archived:window.archived}:{}),
         ...(result.docs.length>50?{truncated:true}:{})};
     },
   };

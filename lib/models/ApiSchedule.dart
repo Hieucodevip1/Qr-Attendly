@@ -93,11 +93,12 @@ class ApiSchedule {
   final String schoolId, role, source;
   final List<ApiScheduleSession> sessions;
   final String? timeZone, weekStart, weekEnd;
-  final bool truncated;
+  final bool truncated,archived;
+  final int? termWeeks,termWeek,currentTermWeek;
   final DateTime? serverNow;
   const ApiSchedule({
     required this.schoolId, required this.role, required this.source, required this.sessions,
-    this.timeZone, this.weekStart, this.weekEnd, this.truncated = false,this.serverNow,
+    this.timeZone, this.weekStart, this.weekEnd, this.truncated = false,this.serverNow,this.termWeeks,this.termWeek,this.currentTermWeek,this.archived=false,
   });
 
   bool get connected => source != 'unconfigured';
@@ -117,10 +118,15 @@ class ApiSchedule {
       if (row is! Map<String, dynamic>) throw const FormatException('Invalid session.');
       return ApiScheduleSession.fromJson(row);
     }).toList(growable: false);
+    final termWeeks=json['termWeeks'],termWeek=json['termWeek'],currentTermWeek=json['currentTermWeek'];
+    if(termWeeks!=null&&(termWeeks is! int||termWeeks<1||termWeeks>24||termWeek is! int||
+      termWeek<0||termWeek>=termWeeks||currentTermWeek is! int||currentTermWeek<0||currentTermWeek>=termWeeks))
+      throw const FormatException('Invalid term week.');
     return ApiSchedule(schoolId: expectedSchool, role: expectedRole,
       source: source as String, sessions: List.unmodifiable(sessions),
       timeZone: json['timeZone'] as String?, weekStart: json['weekStart'] as String?,
       weekEnd: json['weekEnd'] as String?, truncated: json['truncated'] == true,
-      serverNow: DateTime.tryParse(json['serverNow']?.toString()??'')?.toUtc());
+      serverNow: DateTime.tryParse(json['serverNow']?.toString()??'')?.toUtc(),
+      termWeeks:termWeeks as int?,termWeek:termWeek as int?,currentTermWeek:currentTermWeek as int?,archived:json['archived']==true);
   }
 }

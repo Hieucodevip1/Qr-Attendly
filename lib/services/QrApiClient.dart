@@ -70,6 +70,28 @@ class QrApiClient {
     return ApiSchedule.fromJson(decoded, expectedSchool: schoolId, expectedRole: role);
   }
 
+  Future<void> verifyWorkspace({required String schoolId,required String role})async{
+    if(!RegExp(r'^[a-z0-9][a-z0-9-]{0,39}$').hasMatch(schoolId)||!['student','lecturer'].contains(role))
+      throw const QrApiException('INVALID_SCOPE');
+    final uri=_uri('/v1/schools/$schoolId/workspace',{'role':role});
+    var response=await _send(uri,false);
+    if(response.statusCode==401)response=await _send(uri,true);
+    if(response.statusCode!=200)throw QrApiException('REQUEST_FAILED',status:response.statusCode);
+    final result=jsonDecode(utf8.decode(response.bodyBytes));
+    final grant=result is Map?result['membership']:null;
+    if(grant is! Map||grant['schoolId']!=schoolId||grant['role']!=role||grant['status']!='active')
+      throw const FormatException('Invalid workspace.');
+  }
+
+  Future<Map<String,dynamic>> independentClass(String action,Map<String,dynamic> data)async{
+    if(!['create','join','invite','rotate'].contains(action))throw const QrApiException('INVALID_SCOPE');
+    final result=await _notificationPost('/v1/independent-classes/$action',data);
+    final id=result['classId'];
+    if(id is! String||!RegExp(r'^self-[a-f0-9]{32}$').hasMatch(id)||
+      (data.containsKey('classId')&&id!=data['classId']))throw const FormatException('Invalid independent class scope.');
+    return result;
+  }
+
   Future<Map<String, dynamic>> timetable({
     required String schoolId, required String action,
     String? csv, String? timeZone,

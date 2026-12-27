@@ -79,3 +79,10 @@ Không deploy rules hoặc dữ liệu lên Firebase production trong bản UI n
 - Flutter dùng package `http` đã có trong lockfile thay vì thêm Dio ở mốc này. Chỉ là lựa chọn thư viện vận chuyển, không đổi hợp đồng REST.
 - Kiểm thử local bằng project giả lập `demo-qr-attendly`; lịch demo được gắn nhãn. Không deploy DEV hoặc tạo hóa đơn khi chưa có quyết định.
 - Xem [rest-api-foundation.md](rest-api-foundation.md). Bước kế tiếp là timetable và adapter dữ liệu trường, sau đó attendance.
+
+## Mốc lớp tự quản (development)
+- `feature/self-managed-classes`: tài khoản xác minh email có thể tạo lớp
+  độc lập, sinh viên tham gia bằng mã/QR, lưu lịch và điểm danh theo học kỳ.
+  Dữ liệu tách khỏi trường chính thức và tự chuyển chỉ đọc khi kết thúc kỳ.
+- Xem [self-managed-classes-dev.md](self-managed-classes-dev.md) cho phạm vi,
+  giới hạn và kiểm thử cần làm trước khi phát hành.

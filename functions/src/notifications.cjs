@@ -14,7 +14,7 @@ const invalid=()=>{throw new AttendanceError(400,'INVALID_NOTIFICATION','Invalid
 const denied=()=>{throw new AttendanceError(403,'MEMBERSHIP_REQUIRED','Active school membership required.');};
 const hash=value=>createHash('sha256').update(value).digest('hex');
 const memberRef=(db,uid,schoolId,role)=>db.collection('users').doc(uid).collection('memberships').doc(role+'__'+schoolId);
-const schoolRef=(db,id)=>db.collection('schools').doc(id);
+const {scopeRef:schoolRef,scopeCollection,termArchived}=require('./class-scope.cjs');
 const inbox=(school,uid,role)=>school.collection('notification_inboxes').doc(role+'__'+uid).collection('items');
 const pref=(school,uid)=>school.collection('notification_preferences').doc(uid);
 // Keep the old lecturer preference as a read-only migration fallback. Role
@@ -143,7 +143,7 @@ async function createDueReminders(db,schoolId,lessonId,now=()=>new Date(),{uid:o
     const [s,l,p]=await Promise.all([tx.get(school),
       tx.get(school.collection('timetable_sessions').doc(lessonId)),tx.get(policy(school))]);
     const lesson=l.data(),stamp=now(),instant=stamp.getTime();
-    if(!isSchool(s)||!enabled(p)||lesson?.schoolId!==schoolId||lesson.status==='cancelled')return 0;
+    if(!isSchool(s)||termArchived(s.data(),instant)||!enabled(p)||lesson?.schoolId!==schoolId||lesson.status==='cancelled')return 0;
     const starting=reminderDue(lesson,instant);
     const upcoming=!openOnly&&leadOptions.some(minutes=>scheduleDue(lesson,instant,minutes));
     if(!starting&&!upcoming)return 0;
@@ -191,7 +191,7 @@ async function runReminders(db,now=()=>new Date()){
     for(let i=0;i<docs.length;i+=5){
       const results=await Promise.allSettled(docs.slice(i,i+5).map(async doc=>{
         const parts=doc.ref.path.split('/');
-        if(parts.length!==4||parts[0]!=='schools'||parts[2]!=='timetable_sessions')return 0;
+        if(parts.length!==4||parts[0]!==scopeCollection(parts[1])||parts[2]!=='timetable_sessions')return 0;
         return createDueReminders(db,parts[1],doc.id,now);
       }));
       for(const r of results){if(r.status==='fulfilled')created+=r.value;else failed++;}
@@ -367,7 +367,7 @@ function pushMessage(language,token,id,type,sound){
 }
 async function deliverNotification(db,send,ref,{now=()=>new Date()}={}){
   const parts=ref.path.split('/');
-  if(parts.length!==6||parts[0]!=='schools'||parts[2]!=='notification_inboxes'||parts[4]!=='items')return;
+  if(parts.length!==6||parts[0]!==scopeCollection(parts[1])||parts[2]!=='notification_inboxes'||parts[4]!=='items')return;
   const schoolId=parts[1],school=schoolRef(db,schoolId);
   const claim=await db.runTransaction(async tx=>{
     const d=(await tx.get(ref)).data(),stamp=now();
@@ -376,7 +376,7 @@ async function deliverNotification(db,send,ref,{now=()=>new Date()}={}){
     const [s,m,l]=await Promise.all([tx.get(school),tx.get(memberRef(db,d.uid,schoolId,d.role)),
       tx.get(school.collection('timetable_sessions').doc(d.lessonId))]);
     const lesson=l.data();
-    if(!isSchool(s)||!isMember(m,schoolId,d.role)||lesson?.schoolId!==schoolId||
+    if(!isSchool(s)||termArchived(s.data(),stamp.getTime())||!isMember(m,schoolId,d.role)||lesson?.schoolId!==schoolId||
       (d.role==='lecturer'?lesson.lecturerUid!==d.uid:(!Array.isArray(lesson.studentUids)||!lesson.studentUids.includes(d.uid))))return null;
     if(lesson.status==='cancelled'&&['lesson_reminder','schedule_reminder','attendance_open','makeup_scheduled'].includes(d.type))return null;
     if(['lesson_reminder','schedule_reminder'].includes(d.type)){

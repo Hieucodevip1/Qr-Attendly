@@ -1,6 +1,7 @@
 'use strict';
+const {scopeRef,scopeWeek,validWeekOffset,termArchived,assertTermWritable}=require('./class-scope.cjs');
 const {AttendanceError,attendanceBounds,graceMinutes,active,millis}=require('./attendance.cjs');
-const {validTimeZone,weekWindow}=require('./timetable.cjs');
+const {validTimeZone}=require('./timetable.cjs');
 const fail=(status,code,message)=>{throw new AttendanceError(status,code,message);};
 const bad=()=>fail(400,'INVALID_RECORD_REQUEST','Invalid attendance records request.');
 const forbidden=()=>fail(403,'NOT_ASSIGNED','You are not assigned to this lesson.');
@@ -8,7 +9,7 @@ const lessonIdPattern=/^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/;
 const uidPattern=/^[A-Za-z0-9_-]{1,128}$/;
 const official=['present','late','absent','excused'];
 const statuses=[...official,'pending','unrecorded'];
-function parseRecords(action,body) {
+function parseRecords(action,body,schoolId) {
   if(!body||typeof body!=='object'||Array.isArray(body))bad();
   const allowed={
     'records-week':['role','weekOffset'],
@@ -18,8 +19,7 @@ function parseRecords(action,body) {
   }[action];
   if(!allowed||Object.keys(body).some(k=>!allowed.includes(k)))bad();
   if(action==='records-week'){
-    if(!['student','lecturer'].includes(body.role)||!Number.isInteger(body.weekOffset)||
-      Math.abs(body.weekOffset)>12)bad();
+    if(!['student','lecturer'].includes(body.role)||!validWeekOffset(body.weekOffset,schoolId))bad();
     return {role:body.role,weekOffset:body.weekOffset};
   }
   if(typeof body.lessonId!=='string'||!lessonIdPattern.test(body.lessonId))bad();
@@ -110,7 +110,7 @@ async function readLessonResults(tx,school,schoolId,id,lesson,students,instant,g
 }
 function createAttendanceRecordsRepository(db,now=()=>new Date(),lookupNames=async()=>new Map()){
   return async(uid,schoolId,action,data)=>{
-    const school=db.collection('schools').doc(schoolId);
+    const school=scopeRef(db,schoolId);
     const role=action==='records-week'?data.role:'lecturer';
     const member=db.collection('users').doc(uid).collection('memberships').doc(role+'__'+schoolId);
     const lessons=school.collection('timetable_sessions');
@@ -131,7 +131,7 @@ function createAttendanceRecordsRepository(db,now=()=>new Date(),lookupNames=asy
         return (await readLessonResults(tx,school,schoolId,id,lesson,students,instant,grace,fullRoster)).rows;
       }
       if(action==='records-week'){
-        const window=weekWindow(new Date(instant),timeZone,data.weekOffset);
+        const window=scopeWeek(schoolDoc.data(),new Date(instant),timeZone,data.weekOffset);
         if(!['demo','manual'].includes(config.mode))return {schoolId,role,timeZone,
           weekStart:window.weekStart,weekEnd:window.weekEnd,source:'unconfigured',items:[],
           counts:countStatuses([]),rate:null,truncated:false};
@@ -164,7 +164,7 @@ function createAttendanceRecordsRepository(db,now=()=>new Date(),lookupNames=asy
       const students=roster(lesson),info=meta(id,lesson);
       if(action==='records-lesson'){
         const rows=await readResults(id,lesson,students,true);
-        return {schoolId,...info,timeZone,canCorrect:instant>=millis(lesson.startAt),
+        return {schoolId,...info,timeZone,canCorrect:!termArchived(schoolDoc.data(),instant)&&instant>=millis(lesson.startAt),
           students:rows,counts:countStatuses(rows)};
       }
       if(!students.includes(data.studentUid))forbidden();
@@ -178,6 +178,7 @@ function createAttendanceRecordsRepository(db,now=()=>new Date(),lookupNames=asy
               changedBy:h.changedBy,changedAt:new Date(millis(h.changedAt)).toISOString()};
           })};
       }
+      assertTermWritable(schoolDoc.data(),instant);
       if(instant<millis(lesson.startAt))fail(409,'CORRECTION_TOO_EARLY','The lesson has not started.');
       const [old]=await readResults(id,lesson,[data.studentUid]);
       if(old.revision!==data.expectedRevision)fail(409,'RECORD_CHANGED','Reload the latest attendance record.');

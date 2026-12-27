@@ -1,6 +1,7 @@
 'use strict';
+const {scopeRef,scopeWeek,validWeekOffset,termArchived,assertTermWritable}=require('./class-scope.cjs');
 const {AttendanceError,millis}=require('./attendance.cjs');
-const {validTimeZone,weekWindow}=require('./timetable.cjs');
+const {validTimeZone}=require('./timetable.cjs');
 const {writeNotification}=require('./notifications.cjs');
 const fail=(status,code,message)=>{throw new AttendanceError(status,code,message);};
 const invalid=()=>fail(400,'INVALID_LEAVE','Invalid leave request.');
@@ -11,14 +12,14 @@ const roles=['student','lecturer'];
 const states=['pending','approved','rejected','withdrawn'];
 const validString=(v,max,min=0)=>typeof v==='string'&&v.length<=max&&v.trim().length>=min&&
   !/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(v);
-function parseLeave(action,body){
+function parseLeave(action,body,schoolId){
   if(!body||typeof body!=='object'||Array.isArray(body))invalid();
   const fields={week:['role','weekOffset'],lesson:['role','lessonId'],
     submit:['lessonId','reason'],withdraw:['lessonId'],
     review:['lessonId','studentUid','decision','reason']}[action];
   if(!fields||Object.keys(body).some(k=>!fields.includes(k)))invalid();
   if(action==='week'){
-    if(!roles.includes(body.role)||!Number.isInteger(body.weekOffset)||Math.abs(body.weekOffset)>12)invalid();
+    if(!roles.includes(body.role)||!validWeekOffset(body.weekOffset,schoolId))invalid();
     return {role:body.role,weekOffset:body.weekOffset};
   }
   if(typeof body.lessonId!=='string'||!lessonPattern.test(body.lessonId))invalid();
@@ -73,7 +74,7 @@ function requestDto(value){
 }
 function createLeaveRepository(db,now=()=>new Date(),lookupNames=async()=>new Map()){
   return async(uid,schoolId,action,data)=>{
-    const school=db.collection('schools').doc(schoolId),role=leaveRole(action,data);
+    const school=scopeRef(db,schoolId),role=leaveRole(action,data);
     const membership=(who,r)=>db.collection('users').doc(who).collection('memberships').doc(r+'__'+schoolId);
     const lessons=school.collection('timetable_sessions');
     const requests=id=>school.collection('leave_requests').doc(id).collection('students');
@@ -89,11 +90,11 @@ function createLeaveRepository(db,now=()=>new Date(),lookupNames=async()=>new Ma
       const assigned=l=>l&&l.schoolId===schoolId&&(role==='lecturer'?l.lecturerUid===uid:roster(l).includes(uid));
       const validRequest=(r,id,student)=>r&&r.lessonId===id&&r.studentUid===student&&r.schoolId===schoolId;
       function studentView(id,l,request){
-        return {...info(id,l),canSubmit:!request&&instant<=deadline(l),
+        return {...info(id,l),canSubmit:!termArchived(schoolDoc.data(),instant)&&!request&&instant<=deadline(l),
           deadline:new Date(deadline(l)).toISOString(),request:request?requestDto(request):null};
       }
       if(action==='week'){
-        const window=weekWindow(new Date(instant),timeZone,data.weekOffset);
+        const window=scopeWeek(schoolDoc.data(),new Date(instant),timeZone,data.weekOffset);
         const base={schoolId,role,timeZone,source:['demo','manual'].includes(config.mode)?config.mode:'unconfigured',
           weekStart:window.weekStart,weekEnd:window.weekEnd};
         if(base.source==='unconfigured')return {...base,items:[],truncated:false};
@@ -131,15 +132,16 @@ function createLeaveRepository(db,now=()=>new Date(),lookupNames=async()=>new Ma
         if(role==='student'){
           const r=(await tx.get(requests(id).doc(uid))).data();
           if(r&&!validRequest(r,id,uid))fail(409,'INVALID_LEAVE_RECORD','Leave request needs administrator review.');
-          return {schoolId,role,timeZone,...studentView(id,l,r)};
+          return {schoolId,role,timeZone,...studentView(id,l,r),archived:termArchived(schoolDoc.data(),instant)};
         }
         const docs=(await tx.get(requests(id).limit(121))).docs;
         if(docs.length>120)fail(409,'INVALID_LEAVE_RECORD','Leave requests need administrator review.');
         const items=docs.filter(d=>students.includes(d.id)&&validRequest(d.data(),id,d.id))
           .map(d=>({studentUid:d.id,...requestDto(d.data())}))
           .sort((a,b)=>Number(b.status==='pending')-Number(a.status==='pending')||b.createdAt.localeCompare(a.createdAt));
-        return {schoolId,role,timeZone,...info(id,l),items};
+        return {schoolId,role,timeZone,...info(id,l),items,archived:termArchived(schoolDoc.data(),instant)};
       }
+      assertTermWritable(schoolDoc.data(),instant);
       const student=role==='student'?uid:data.studentUid;
       if(!students.includes(student))forbidden();
       const ref=requests(id).doc(student),old=(await tx.get(ref)).data();

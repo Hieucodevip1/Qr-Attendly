@@ -1,3 +1,4 @@
+import 'package:qr_attendly/models/IndependentTerm.dart';
 import 'dart:async';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
@@ -25,7 +26,8 @@ class SchoolSchedulePanel extends StatefulWidget {
 class _SchoolSchedulePanelState extends State<SchoolSchedulePanel> {
   QrApiClient? _client;
   int _weekOffset = 0, _generation=0;
-  bool _loading=false,_quiet=false,_focusPending=true;
+  bool _loading=false,_quiet=false,_focusPending=true,_archived=false;
+  int? _currentTermWeek;
   Timer? _poll;
   late Future<ApiSchedule> _future;
 
@@ -36,7 +38,7 @@ class _SchoolSchedulePanelState extends State<SchoolSchedulePanel> {
     // Refresh the current-week student status while the route is visible;
     // other weeks and lecturer views retain their manual refresh.
     _poll=Timer.periodic(Duration(seconds:RestApiConfig.localDemo?20:60),(_){
-      if(mounted&&widget.role=='student'&&_weekOffset==0&&ModalRoute.of(context)?.isCurrent==true){
+      if(mounted&&widget.role=='student'&&!_archived&&(_currentTermWeek==null?_weekOffset==0:_weekOffset==_currentTermWeek)&&ModalRoute.of(context)?.isCurrent==true){
         _refresh();
       }
     });
@@ -54,11 +56,11 @@ class _SchoolSchedulePanelState extends State<SchoolSchedulePanel> {
   Future<ApiSchedule> _load()async{
     final generation=++_generation;
     _loading=true;
-    try{return await _request();}
+    try{return await _request(generation);}
     finally{if(generation==_generation)_loading=false;}
   }
 
-  Future<ApiSchedule> _request() async {
+  Future<ApiSchedule> _request(int generation) async {
     final uid = widget.uid;
     final auth = FirebaseAuth.instance;
     if (uid.isEmpty || auth.currentUser?.uid != uid) throw const QrApiException('ACCOUNT_CHANGED');
@@ -70,8 +72,12 @@ class _SchoolSchedulePanelState extends State<SchoolSchedulePanel> {
       return token;
     });
     final client=_client!,schoolId=widget.schoolId,role=widget.role;
-    var result = await client.schedule(schoolId:schoolId,role:role,weekOffset:_weekOffset);
-    if(_focusPending&&mounted&&identical(client,_client)){
+    var result = await client.schedule(schoolId:schoolId,role:role,weekOffset:isIndependentClassId(schoolId)&&(_focusPending||widget.todayOnly)?null:_weekOffset);
+    if(mounted&&generation==_generation&&identical(client,_client)){
+      if(result.termWeek!=null)_weekOffset=result.termWeek!;
+      _archived=result.archived;_currentTermWeek=result.currentTermWeek;
+    }
+    if(_focusPending&&mounted&&generation==_generation&&identical(client,_client)){
       _focusPending=false;
       final target=widget.focusStartAt,week=DateTime.tryParse(result.weekStart??'');
       if(target!=null&&week!=null&&result.timeZone!=null){
@@ -82,7 +88,8 @@ class _SchoolSchedulePanelState extends State<SchoolSchedulePanel> {
           final day=DateTime.utc(local.year,local.month,local.day);
           final monday=DateTime.utc(week.year,week.month,week.day);
           final offset=(day.difference(monday).inDays/7).floor();
-          if(offset!=0&&offset.abs()<=12)targetOffset=offset;
+          final candidate=_weekOffset+offset;
+          if(offset!=0&&(result.termWeeks!=null?candidate>=0&&candidate<result.termWeeks!:candidate.abs()<=12))targetOffset=candidate;
         }catch(_){}
         if(targetOffset!=null){
           _weekOffset=targetOffset;
@@ -102,7 +109,7 @@ class _SchoolSchedulePanelState extends State<SchoolSchedulePanel> {
       _client?.close();
       _client = null;
       _weekOffset = 0;
-      _quiet=false;_focusPending=true;
+      _quiet=false;_focusPending=true;_archived=false;_currentTermWeek=null;
       _future = _load();
     }
   }

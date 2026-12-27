@@ -96,7 +96,7 @@ service cloud.firestore {
 
     match /schools/{doc} {
       allow read: if true;
-      allow write: if isPlatformAdmin();
+      allow write: if isPlatformAdmin() && !doc.matches('^self-[a-f0-9]{32}$');
     }
 
     match /faculties/{doc} {
@@ -172,7 +172,7 @@ service cloud.firestore {
             ]) && data.keys().hasOnly([
               'schoolId','name','countryCode','website','representativeName','contactEmail','status','createdAt'
             ])
-            && data.schoolId == schoolId && schoolId.matches('^[a-z0-9][a-z0-9-]{1,39}$')
+            && data.schoolId == schoolId && !schoolId.matches('^self-[a-f0-9]{32}$') && schoolId.matches('^[a-z0-9][a-z0-9-]{1,39}$')
             && data.name is string && data.name.size() >= 2 && data.name.size() <= 120
             && data.countryCode is string && data.countryCode.matches('^(AD|AE|AF|AG|AI|AL|AM|AO|AQ|AR|AS|AT|AU|AW|AX|AZ|BA|BB|BD|BE|BF|BG|BH|BI|BJ|BL|BM|BN|BO|BQ|BR|BS|BT|BV|BW|BY|BZ|CA|CC|CD|CF|CG|CH|CI|CK|CL|CM|CN|CO|CR|CU|CV|CW|CX|CY|CZ|DE|DJ|DK|DM|DO|DZ|EC|EE|EG|EH|ER|ES|ET|FI|FJ|FK|FM|FO|FR|GA|GB|GD|GE|GF|GG|GH|GI|GL|GM|GN|GP|GQ|GR|GS|GT|GU|GW|GY|HK|HM|HN|HR|HT|HU|ID|IE|IL|IM|IN|IO|IQ|IR|IS|IT|JE|JM|JO|JP|KE|KG|KH|KI|KM|KN|KP|KR|KW|KY|KZ|LA|LB|LC|LI|LK|LR|LS|LT|LU|LV|LY|MA|MC|MD|ME|MF|MG|MH|MK|ML|MM|MN|MO|MP|MQ|MR|MS|MT|MU|MV|MW|MX|MY|MZ|NA|NC|NE|NF|NG|NI|NL|NO|NP|NR|NU|NZ|OM|PA|PE|PF|PG|PH|PK|PL|PM|PN|PR|PS|PT|PW|PY|QA|RE|RO|RS|RU|RW|SA|SB|SC|SD|SE|SG|SH|SI|SJ|SK|SL|SM|SN|SO|SR|SS|ST|SV|SX|SY|SZ|TC|TD|TF|TG|TH|TJ|TK|TL|TM|TN|TO|TR|TT|TV|TW|TZ|UA|UG|UM|US|UY|UZ|VA|VC|VE|VG|VI|VN|VU|WF|WS|YE|YT|ZA|ZM|ZW)$')
             && data.website is string && data.website.size() <= 250 && data.website.matches('^https://[^ ]+$')
@@ -245,6 +245,7 @@ service cloud.firestore {
           ])
           && request.resource.data.schoolId is string
           && request.resource.data.schoolId.size() > 0
+          && !request.resource.data.schoolId.matches('^self-[a-f0-9]{32}$')
           && request.resource.data.requestedRole in ['student', 'lecturer']
           && requestId == request.resource.data.requestedRole + '__' + request.resource.data.schoolId
           && request.resource.data.status == 'pending'

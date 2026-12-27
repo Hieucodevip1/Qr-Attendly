@@ -1,3 +1,4 @@
+import 'package:qr_attendly/models/IndependentTerm.dart';
 import 'package:qr_attendly/models/SchoolMembershipRequest.dart';
 
 /// A server-issued membership is different from a membership request.
@@ -5,7 +6,9 @@ class SchoolMembership {
   final String id;
   final String schoolId;
   final String role;
-  const SchoolMembership._(this.id, this.schoolId, this.role);
+  final IndependentTerm? independentTerm;
+  const SchoolMembership._(this.id, this.schoolId, this.role, this.independentTerm);
+  bool get independent=>independentTerm!=null;
 
   bool get lecturer => role == SchoolMembershipRequest.lecturer;
 
@@ -18,6 +21,9 @@ class SchoolMembership {
         id != SchoolMembershipRequest.requestId(school, role)) {
       return null;
     }
-    return SchoolMembership._(id, school, role);
+    final independent=isIndependentClassId(school);
+    final term=independent&&data['kind']=='independent'?IndependentTerm.tryFromMap(data):null;
+    if(independent!=(term!=null)||(!independent&&data['kind']=='independent'))return null;
+    return SchoolMembership._(id, school, role, term);
   }
 }

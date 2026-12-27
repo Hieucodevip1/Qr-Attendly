@@ -1,4 +1,5 @@
 'use strict';
+const {scopeRef,independentId,assertTermWritable}=require('./class-scope.cjs');
 const {randomBytes}=require('node:crypto');
 const {TimetableError,parseIso,assertNoConflicts,metadataDto}=require('./timetable.cjs');
 const {millis}=require('./attendance.cjs');
@@ -47,7 +48,7 @@ function summary(id,l){
 }
 function createLessonChangesRepository(db,now=()=>new Date(),lookupNames=async()=>new Map()){
   return async(uid,schoolId,action,data)=>{
-    const school=db.collection('schools').doc(schoolId);
+    const school=scopeRef(db,schoolId);
     const canonical=school.collection('timetable_sessions');
     const config=school.collection('api_config').doc('schedule');
     const audit=school.collection('lesson_change_audit');
@@ -66,6 +67,7 @@ function createLessonChangesRepository(db,now=()=>new Date(),lookupNames=async()
       if(!schoolDoc.exists||(schoolDoc.data().status!=null&&schoolDoc.data().status!=='active'))
         fail(404,'SCHOOL_UNAVAILABLE','School not available.');
       if(action==='audit'){
+        if(independentId(schoolId))fail(403,'SCHOOL_ADMIN_REQUIRED','School administrator required.');
         const [grant,legacy]=await tx.getAll(db.collection('users').doc(uid).collection('school_admins').doc(schoolId),
           db.collection('admins').doc(uid));
         const g=grant.data(),l=legacy.data();
@@ -94,6 +96,7 @@ function createLessonChangesRepository(db,now=()=>new Date(),lookupNames=async()
       if(!['demo','manual'].includes(cfg?.mode))
         fail(409,'SOURCE_LOCKED','School timetable is not editable.');
       const roster=students(source),{start,end}=timing(source),stamp=now(),instant=stamp.getTime();
+      assertTermWritable(schoolDoc.data(),instant);
       const eventId=randomBytes(16).toString('hex');
       if(action==='cancel'){
         if(cancelled(source))fail(409,'LESSON_CHANGED','Lesson is already cancelled.');
@@ -143,6 +146,9 @@ function createLessonChangesRepository(db,now=()=>new Date(),lookupNames=async()
       if(startAt.getTime()<=instant||startAt.getTime()<end||
         startAt.getTime()>instant+84*86400000)
         fail(400,'INVALID_MAKEUP_TIME','Choose a future time after the original lesson, within 12 weeks.');
+      if(independentId(schoolId)&&endAt.getTime()>millis(schoolDoc.data().termEndAt))
+        fail(400,'INVALID_MAKEUP_TIME','Choose a makeup within the independent class term.');
+      const makeupRoster=independentId(schoolId)?students({studentUids:schoolDoc.data().studentUids,lecturerUid:uid}):roster;
       const nearby=(await tx.get(canonical.where('startAt','>=',new Date(startAt.getTime()-12*3600000))
         .where('startAt','<',endAt).orderBy('startAt').limit(501))).docs;
       if(nearby.length>500)fail(409,'IMPORT_WINDOW_TOO_LARGE','Timetable is too dense for safe automatic validation.');
@@ -158,9 +164,9 @@ function createLessonChangesRepository(db,now=()=>new Date(),lookupNames=async()
       delete meta.periodStart;delete meta.periodEnd;delete meta.academicWeek;
       const fields={...meta,semester:String(source.semester||'').slice(0,80),courseCode:String(source.courseCode||'').slice(0,80),title:String(source.title||'').slice(0,180),
         room:data.room,startAt,endAt,status:'scheduled',makeupOf:data.lessonId};
-      const next={...fields,schoolId,lecturerUid:uid,studentUids:roster,source:cfg.mode,createdBy:uid,createdAt:stamp};
+      const next={...fields,schoolId,lecturerUid:uid,studentUids:makeupRoster,source:cfg.mode,createdBy:uid,createdAt:stamp};
       assertNoConflicts([{...next,sessionId:id}],existing);
-      const recipients=await activeRecipients(tx,db,schoolId,roster,'student');
+      const recipients=await activeRecipients(tx,db,schoolId,makeupRoster,'student');
       tx.create(canonical.doc(id),next);
       project(tx,id,next,fields,true);
       tx.update(sourceDoc.ref,{makeupLessonId:id});

@@ -44,6 +44,15 @@ exports.qrNotificationPush = onDocumentCreated({
   await deliverNotification(getFirestore(),message=>getMessaging().send(message),event.data.ref);
 });
 
+// Independent class push delivery uses the same durable event checks.
+exports.qrIndependentNotificationPush = onDocumentCreated({
+  document:'independent_classes/{schoolId}/notification_inboxes/{inboxId}/items/{notificationId}',
+  region:'asia-southeast1',maxInstances:3,retry:false,
+},async event=>{
+  if(local||!event.data)return;
+  await deliverNotification(getFirestore(),message=>getMessaging().send(message),event.data.ref);
+});
+
 // UTC schedule; actual lesson startAt is an absolute instant regardless of school zone.
 exports.qrLessonReminders = onSchedule({
   schedule:'every 2 minutes',timeZone:'UTC',region:'asia-southeast1',maxInstances:1,timeoutSeconds:120,

@@ -78,7 +78,7 @@ class _SchoolWeekScheduleState extends State<SchoolWeekSchedule> {
   }
 
   Widget? _attendanceAction(AuthPalette p, ApiScheduleSession row) {
-    if (row.cancelled || widget.schedule.role != 'lecturer' || widget.accountUid.isEmpty ||
+    if (widget.schedule.archived || row.cancelled || widget.schedule.role != 'lecturer' || widget.accountUid.isEmpty ||
         widget.schedule.serverNow == null || row.attendance == null) return null;
     final phase = row.attendance!.phase(_attendanceNow);
     final key = switch (phase) {
@@ -162,26 +162,34 @@ class _SchoolWeekScheduleState extends State<SchoolWeekSchedule> {
       final wide = constraints.maxWidth >= 650;
       final showGrid = wide && grid && !widget.todayOnly;
       return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        if (schedule.demo || schedule.source == 'manual')
+        if(schedule.termWeeks!=null)
+          _banner(p,(schedule.archived?'independentArchived':'independentDisclaimer').tr)
+        else if (schedule.demo || schedule.source == 'manual')
           _banner(p, (schedule.demo ? 'apiScheduleDemo' : 'ttManual').tr),
         if (!widget.todayOnly) _panel(p, Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          if(schedule.termWeeks!=null) Text('${'ttAcademicWeek'.tr} ${widget.weekOffset+1}/${schedule.termWeeks}',
+            style:TextStyle(color:p.muted,fontWeight:FontWeight.w700)),
           if (term.isNotEmpty) Text(term, style: TextStyle(color: p.muted, fontWeight: FontWeight.w600)),
           Row(children: [
             IconButton(key: const Key('tt-prev-week'), tooltip: 'ttPrevious'.tr,
-              onPressed: widget.weekOffset <= -12 ? null : () => widget.onWeekChanged(widget.weekOffset - 1),
+              onPressed: widget.weekOffset <= (schedule.termWeeks!=null?0:-12) ? null : () => widget.onWeekChanged(widget.weekOffset - 1),
               icon: Icon(Icons.chevron_left, color: p.accent)),
             Expanded(child: Text(
               '${DateFormat('dd/MM').format(monday)} – ${DateFormat('dd/MM/yyyy').format(days.last)}',
               textAlign: TextAlign.center, style: TextStyle(color: p.ink, fontWeight: FontWeight.w800))),
             IconButton(key: const Key('tt-next-week'), tooltip: 'ttNext'.tr,
-              onPressed: widget.weekOffset >= 12 ? null : () => widget.onWeekChanged(widget.weekOffset + 1),
+              onPressed: widget.weekOffset >= (schedule.termWeeks!=null?schedule.termWeeks!-1:12) ? null : () => widget.onWeekChanged(widget.weekOffset + 1),
               icon: Icon(Icons.chevron_right, color: p.accent)),
           ]),
           Wrap(alignment: WrapAlignment.center, crossAxisAlignment: WrapCrossAlignment.center, spacing: 8, children: [
             TextButton(key: const Key('tt-this-week'), onPressed: () {
               setState(() => selectedDay = null);
-              widget.onWeekChanged(0);
+              widget.onWeekChanged(schedule.currentTermWeek??0);
             }, style:TextButton.styleFrom(foregroundColor:p.accent),child: Text('ttThisWeek'.tr)),
+            if(schedule.termWeeks!=null) DropdownButton<int>(
+              value:widget.weekOffset,items:List.generate(schedule.termWeeks!, (i)=>DropdownMenuItem(
+                value:i,child:Text('${'ttAcademicWeek'.tr} ${i+1}'))),
+              onChanged:(i){if(i!=null)widget.onWeekChanged(i);}),
             if (wide) TextButton.icon(key: const Key('tt-toggle-grid'),
               onPressed: () => setState(() => grid = !grid),
               style:TextButton.styleFrom(foregroundColor:p.accent),
@@ -279,7 +287,7 @@ class _SchoolWeekScheduleState extends State<SchoolWeekSchedule> {
     final detail = InkWell(key: ValueKey('tt-session-${row.id}'),
         onTap: () async {
           await Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) =>
-            SchoolSessionDetail(session: row, schoolName: widget.schoolName, role: widget.schedule.role,
+            SchoolSessionDetail(session: row, archived:widget.schedule.archived, schoolName: widget.schoolName, role: widget.schedule.role,
               schoolId:widget.schedule.schoolId,accountUid:widget.accountUid,
               start: start, end: end, timeLabel: timeLabel,timeZone:widget.schedule.timeZone??'',
               serverNow: widget.schedule.serverNow == null ? null : _attendanceNow, now: widget.now,weekOffset:widget.weekOffset)));
@@ -377,9 +385,10 @@ class SchoolSessionDetail extends StatefulWidget {
   final DateTime start, end;
   final DateTime? serverNow, now;
   final int weekOffset;
+  final bool archived;
   const SchoolSessionDetail({super.key, required this.session, required this.schoolName,
     required this.role, required this.timeLabel, required this.start, required this.end,
-    this.schoolId = '', this.accountUid = '',this.timeZone='', this.serverNow, this.now,this.weekOffset=0});
+    this.schoolId = '', this.accountUid = '',this.timeZone='', this.serverNow, this.now,this.weekOffset=0,this.archived=false});
 
   @override
   State<SchoolSessionDetail> createState() => _SchoolSessionDetailState();
@@ -554,7 +563,7 @@ class _SchoolSessionDetailState extends State<SchoolSessionDetail> {
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(color: p.button, borderRadius: BorderRadius.circular(23)),
       child: LayoutBuilder(builder: (context, constraints) {
-        final action=_session.cancelled?Text('lessonNoAttendance'.tr,style:const TextStyle(color:Colors.white70)):
+        final action=widget.archived?Text('independentArchived'.tr,style:const TextStyle(color:Colors.white70)):_session.cancelled?Text('lessonNoAttendance'.tr,style:const TextStyle(color:Colors.white70)):
           _lecturer?_lecturerAction(p):_studentAction(p);
         if (constraints.maxWidth >= 510) {
           return Row(children: [
@@ -601,7 +610,7 @@ class _SchoolSessionDetailState extends State<SchoolSessionDetail> {
             if(_session.cancellationReason.isNotEmpty)_field(p,'lessonChangeReason'.tr,_session.cancellationReason),
             if(_session.makeupLessonId.isNotEmpty)Text('lessonMakeupAlready'.tr,style:TextStyle(color:p.accent,fontWeight:FontWeight.w700)),
           ],
-          if(_lecturer&&RestApiConfig.configured&&_hasScope&&!_loading)...[
+          if(!widget.archived&&_lecturer&&RestApiConfig.configured&&_hasScope&&!_loading)...[
             if(!_session.cancelled&&_now.isBefore(_session.endAt))...[
               const SizedBox(height:12),OutlinedButton.icon(key:const Key('lesson-cancel'),
                 icon:const Icon(Icons.event_busy_outlined),label:Text('lessonCancel'.tr),
@@ -616,7 +625,7 @@ class _SchoolSessionDetailState extends State<SchoolSessionDetail> {
           if(!_session.cancelled&&!_lecturer&&RestApiConfig.configured&&_hasScope)...[
             const SizedBox(height:10),_leaveAction(p),
           ],
-          if(!_session.cancelled&&RestApiConfig.configured&&_hasScope)...[
+          if(!widget.archived&&!_session.cancelled&&RestApiConfig.configured&&_hasScope)...[
             const SizedBox(height:12),
             LessonReminderTile(key:ValueKey('reminder:${widget.schoolId}:${widget.role}:${widget.accountUid}:${_session.id}'),
               lessonId:_session.id,service:SchoolInboxService(uid:widget.accountUid,schoolId:widget.schoolId,role:widget.role)),

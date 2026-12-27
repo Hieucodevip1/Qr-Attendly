@@ -1,3 +1,4 @@
+import 'package:qr_attendly/models/IndependentTerm.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
@@ -73,13 +74,14 @@ Widget _summary(AuthPalette p,AttendanceWeek data) {
 class AttendanceRecordsPanel extends StatefulWidget {
   final String uid,schoolId,role;
   final bool summaryOnly;
+  final IndependentTerm? independentTerm;
   const AttendanceRecordsPanel({super.key,required this.uid,required this.schoolId,
-    required this.role,this.summaryOnly=false});
+    required this.role,this.summaryOnly=false,this.independentTerm});
   @override
   State<AttendanceRecordsPanel> createState()=>_AttendanceRecordsPanelState();
 }
 class _AttendanceRecordsPanelState extends State<AttendanceRecordsPanel>{
-  int _offset=0;
+  late int _offset=widget.independentTerm?.currentWeek??0;
   late Future<AttendanceWeek> _future=_load();
   Future<AttendanceWeek> _load()async{
     final raw=await _request(widget.uid,widget.schoolId,'records-week',{'role':widget.role,'weekOffset':_offset});
@@ -90,7 +92,7 @@ class _AttendanceRecordsPanelState extends State<AttendanceRecordsPanel>{
   void didUpdateWidget(covariant AttendanceRecordsPanel oldWidget){
     super.didUpdateWidget(oldWidget);
     if(oldWidget.uid!=widget.uid||oldWidget.schoolId!=widget.schoolId||oldWidget.role!=widget.role){
-      _offset=0;_future=_load();
+      _offset=widget.independentTerm?.currentWeek??0;_future=_load();
     }
   }
   Future<void> _detail(AttendanceLesson lesson)async{
@@ -113,13 +115,16 @@ class _AttendanceRecordsPanelState extends State<AttendanceRecordsPanel>{
       final student=data.role=='student';
       return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
         if(!widget.summaryOnly) ...[
+          if(widget.independentTerm!=null) DropdownButton<int>(value:_offset,isExpanded:true,
+            items:List.generate(widget.independentTerm!.weeks,(i)=>DropdownMenuItem(value:i,child:Text('${'ttAcademicWeek'.tr} ${i+1}'))),
+            onChanged:(i){if(i!=null)_move(i);}),
           if(data.source=='demo')Padding(padding:const EdgeInsets.only(bottom:10),
             child:Text('apiScheduleDemo'.tr,style:TextStyle(color:p.accent,fontWeight:FontWeight.w700))),
           _panel(p,Row(children:[
-            IconButton(onPressed:_offset<=-12?null:()=>_move(_offset-1),tooltip:'ttPrevious'.tr,icon:const Icon(Icons.chevron_left)),
+            IconButton(onPressed:_offset<=(widget.independentTerm!=null?0:-12)?null:()=>_move(_offset-1),tooltip:'ttPrevious'.tr,icon:const Icon(Icons.chevron_left)),
             Expanded(child:Text('${DateFormat('dd/MM').format(DateTime.parse(data.weekStart))} – ${DateFormat('dd/MM/yyyy').format(DateTime.parse(data.weekEnd).subtract(const Duration(days:1)))}',textAlign:TextAlign.center,
               style:TextStyle(color:p.ink,fontWeight:FontWeight.w700))),
-            IconButton(onPressed:_offset>=12?null:()=>_move(_offset+1),tooltip:'ttNext'.tr,icon:const Icon(Icons.chevron_right)),
+            IconButton(onPressed:_offset>=(widget.independentTerm!=null?widget.independentTerm!.weeks-1:12)?null:()=>_move(_offset+1),tooltip:'ttNext'.tr,icon:const Icon(Icons.chevron_right)),
           ])),const SizedBox(height:12),
         ],
         _summary(p,data),

@@ -1,3 +1,4 @@
+import 'package:qr_attendly/views/shared/IndependentClassesPage.dart';
 import 'dart:async';
 import 'package:qr_attendly/services/WorkspaceSound.dart';
 import 'package:permission_handler/permission_handler.dart' show openAppSettings;
@@ -185,6 +186,8 @@ class _SchoolDashboardState extends State<SchoolDashboard> with WidgetsBindingOb
   }
 
   bool get _lecturer => widget.membership.lecturer;
+  bool get _archived=>widget.membership.independentTerm?.archived==true;
+  String get _scopeStatus=>widget.membership.independent?(_archived?'independentArchived':'independentDisclaimer').tr:'dashboardActive'.tr;
   String get _name => widget.displayName.trim().isNotEmpty
       ? widget.displayName.trim()
       : widget.email.trim().isNotEmpty ? widget.email.trim() : 'QR Attendly';
@@ -304,7 +307,8 @@ class _SchoolDashboardState extends State<SchoolDashboard> with WidgetsBindingOb
       case 2:
         return [
           ..._heading(p, _lecturer && RestApiConfig.configured ? 'attManage'.tr : _qrTitle),
-          if (RestApiConfig.configured && widget.accountUid.isNotEmpty) ...[
+          if(_archived)Text('independentArchived'.tr)
+          else if (RestApiConfig.configured && widget.accountUid.isNotEmpty) ...[
             if (_lecturer) ...[
               Text('attTodayLessons'.tr, style: _sectionTitle(p)),
               const SizedBox(height: 10),
@@ -330,7 +334,7 @@ class _SchoolDashboardState extends State<SchoolDashboard> with WidgetsBindingOb
               MaterialPageRoute(builder:(_)=>AttendanceAnalyticsPage(uid:widget.accountUid,
                 schoolId:widget.membership.schoolId,role:widget.membership.role,schoolName:widget.schoolName)))),
             const SizedBox(height:12),
-            AttendanceRecordsPanel(uid:widget.accountUid,schoolId:widget.membership.schoolId,role:widget.membership.role),
+            AttendanceRecordsPanel(uid:widget.accountUid,schoolId:widget.membership.schoolId,role:widget.membership.role,independentTerm:widget.membership.independentTerm),
           ] else ...[
             _summaryCard(p),
             const SizedBox(height:16),
@@ -352,6 +356,7 @@ class _SchoolDashboardState extends State<SchoolDashboard> with WidgetsBindingOb
     ]),
     const SizedBox(height: 9),
     Text(widget.schoolName, style: TextStyle(fontSize: 14, color: p.muted)),
+    if(widget.membership.independent)Text(_scopeStatus,style:TextStyle(fontSize:12,color:p.muted)),
     const SizedBox(height: 22),
   ];
 
@@ -385,7 +390,7 @@ class _SchoolDashboardState extends State<SchoolDashboard> with WidgetsBindingOb
             ]),
           ),
         ),
-        Text('${widget.membership.role.tr} · ${'dashboardActive'.tr}',
+        Text('${widget.membership.role.tr} · $_scopeStatus',
           style: TextStyle(color: p.muted, fontSize: 12)),
       ])),
       const SizedBox(width: 8),
@@ -401,7 +406,12 @@ class _SchoolDashboardState extends State<SchoolDashboard> with WidgetsBindingOb
       ),
     ]),
     const SizedBox(height: 20),
-    if(activeScan!=null)...[
+    if(widget.membership.independent&&_lecturer&&!_archived)...[
+      _actionTile(p,Icons.qr_code_2,'independentInvite'.tr,()=>Navigator.of(context).push<void>(MaterialPageRoute(
+        builder:(_)=>IndependentInvitePage(uid:widget.accountUid,classId:widget.membership.schoolId)))),
+      const SizedBox(height:12),
+    ],
+    if(activeScan!=null&&!_archived)...[
       _panel(p,child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
         Text('inboxType_attendance_open'.tr,style:TextStyle(color:p.ink,fontWeight:FontWeight.w800)),
         const SizedBox(height:6),
@@ -421,7 +431,7 @@ class _SchoolDashboardState extends State<SchoolDashboard> with WidgetsBindingOb
       const SizedBox(height:12),
     ],
     if (RestApiConfig.configured && widget.accountUid.isNotEmpty)
-      AttendanceRecordsPanel(uid:widget.accountUid,schoolId:widget.membership.schoolId,role:widget.membership.role,summaryOnly:true)
+      AttendanceRecordsPanel(uid:widget.accountUid,schoolId:widget.membership.schoolId,role:widget.membership.role,summaryOnly:true,independentTerm:widget.membership.independentTerm)
     else _summaryCard(p),
     const SizedBox(height: 22),
     Row(children: [
@@ -486,7 +496,7 @@ class _SchoolDashboardState extends State<SchoolDashboard> with WidgetsBindingOb
       const SizedBox(height: 10),
       Text(widget.schoolName, style: TextStyle(color: p.ink, fontWeight: FontWeight.w700)),
       const SizedBox(height: 5),
-      Text('${widget.membership.role.tr} · ${'dashboardActive'.tr}',
+      Text('${widget.membership.role.tr} · $_scopeStatus',
         style: TextStyle(color: p.muted)),
     ])),
     const SizedBox(height: 16),
@@ -552,7 +562,7 @@ class _SchoolDashboardState extends State<SchoolDashboard> with WidgetsBindingOb
   void _openLeave() {
     if (RestApiConfig.configured && widget.accountUid.isNotEmpty) {
       Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>LeaveRequestsPage(
-        uid:widget.accountUid,schoolId:widget.membership.schoolId,role:widget.membership.role,schoolName:widget.schoolName)));
+        uid:widget.accountUid,schoolId:widget.membership.schoolId,role:widget.membership.role,schoolName:widget.schoolName,independentTerm:widget.membership.independentTerm)));
     } else {
       _openDetail('dashboardLeave'.tr,Icons.event_busy_outlined,'dashboardLeaveUnavailable'.tr);
     }

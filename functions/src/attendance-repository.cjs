@@ -1,11 +1,12 @@
 'use strict';
+const {scopeRef,assertTermWritable,termArchived}=require('./class-scope.cjs');
 const {AttendanceError,newRound,roundView,active,verifyQr,verifyLocation,deviceKey,recordStatus,millis,graceMinutes,attendanceBounds}=require('./attendance.cjs');
 const {writeNotification,activeRecipients}=require('./notifications.cjs');
 const error=(status,code,message)=>{throw new AttendanceError(status,code,message);};
 
 function createAttendanceRepository(db,now=()=>new Date()) {
   return async (uid,schoolId,action,data)=>{
-    const school=db.collection('schools').doc(schoolId);
+    const school=scopeRef(db,schoolId);
     const role=action==='check-in'?'student':'lecturer';
     const membership=db.collection('users').doc(uid).collection('memberships').doc(role+'__'+schoolId);
     const lessons=school.collection('timetable_sessions');
@@ -20,6 +21,7 @@ function createAttendanceRepository(db,now=()=>new Date()) {
         error(404,'SCHOOL_UNAVAILABLE','School not available.');
       if(!member||member.status!=='active'||member.schoolId!==schoolId||member.role!==role)
         error(403,'MEMBERSHIP_REQUIRED','Active school membership required.');
+      if(action!=='status'&&action!=='close')assertTermWritable(schoolDoc.data(),now().getTime());
       if(action==='check-in'){
         const roundRef=rounds.doc(data.token.sessionId);
         const round=(await tx.get(roundRef)).data();
@@ -66,7 +68,7 @@ function createAttendanceRepository(db,now=()=>new Date()) {
       const instant=now().getTime();
       const view=(sessionId,round)=>({...roundView(schoolId,data.lessonId,sessionId,round,instant),...bounds,
         ...(active(round,instant)?{activeUntil:new Date(millis(round.expiresAt)).toISOString()}:{}),});
-      if(action==='status')return view(id,current);
+      if(action==='status')return view(id,termArchived(schoolDoc.data(),instant)&&current?{...current,state:'closed'}:current);
       if(action==='close'){
         if(!current||data.sessionId!==id)error(409,'SESSION_CHANGED','Reload the current attendance session.');
         if(active(current,instant)){
