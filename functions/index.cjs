@@ -75,7 +75,7 @@ exports.qrLessonReminders = onSchedule({
 // endpoints and credentials. Never expose the secret to clients or logs.
 exports.qrSchoolApiSync=onSchedule({
   schedule:'every 5 minutes',timeZone:'UTC',region:'asia-southeast1',
-  maxInstances:1,timeoutSeconds:540,memory:'512MiB',secrets:[schoolApiSecret],
+  maxInstances:1,timeoutSeconds:540,memory:'512MiB',secrets:local?[]:[schoolApiSecret],
 },async()=>{
   if(local)return;
   const db=getFirestore();

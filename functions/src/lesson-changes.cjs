@@ -1,7 +1,7 @@
 'use strict';
 const {assertAccountOpen}=require('./account-state.cjs');
 const {assertLecturerAvailability,readScheduleLock,touchScheduleLock}=require('./teaching-schedule.cjs');
-const {scopeRef,independentId,assertTermWritable}=require('./class-scope.cjs');
+const {scopeRef,independentId,fixedTermId,assertTermWritable}=require('./class-scope.cjs');
 const {randomBytes}=require('node:crypto');
 const {TimetableError,parseIso,assertNoConflicts,metadataDto}=require('./timetable.cjs');
 const {millis}=require('./attendance.cjs');
@@ -151,8 +151,8 @@ function createLessonChangesRepository(db,now=()=>new Date(),lookupNames=async()
       if(startAt.getTime()<=instant||startAt.getTime()<end||
         startAt.getTime()>instant+84*86400000)
         fail(400,'INVALID_MAKEUP_TIME','Choose a future time after the original lesson, within 12 weeks.');
-      if(independentId(schoolId)&&endAt.getTime()>millis(schoolDoc.data().termEndAt))
-        fail(400,'INVALID_MAKEUP_TIME','Choose a makeup within the independent class term.');
+      if(fixedTermId(schoolId)&&endAt.getTime()>millis(schoolDoc.data().termEndAt))
+        fail(400,'INVALID_MAKEUP_TIME','Choose a makeup within the academic term.');
       const makeupRoster=independentId(schoolId)?students({studentUids:schoolDoc.data().studentUids,lecturerUid:uid}):roster;
       const nearby=(await tx.get(canonical.where('startAt','>=',new Date(startAt.getTime()-12*3600000))
         .where('startAt','<',endAt).orderBy('startAt').limit(501))).docs;

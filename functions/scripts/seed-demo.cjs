@@ -1,86 +1,115 @@
 'use strict';
-const {initializeApp, getApps} = require('firebase-admin/app');
-const {getAuth} = require('firebase-admin/auth');
-const {getFirestore, Timestamp} = require('firebase-admin/firestore');
-const projectId = 'demo-qr-attendly';
-const users = [
-  {uid:'demo-api-student', email:'student.demo@example.test', role:'student'},
-  {uid:'demo-api-lecturer', email:'lecturer.demo@example.test', role:'lecturer'},
-  {uid:'demo-api-outsider', email:'outsider.demo@example.test', role:null},
-  {uid:'demo-api-admin', email:'admin.demo@example.test', role:null},
-];
-const password = 'DemoOnly123!';
+const fs=require('node:fs');
+const {projectId,password,users,buildSyntheticDemo,buildScheduleDemo}=require('./demo-plan.cjs');
 
-function assertLocal() {
-  for (const name of ['FIRESTORE_EMULATOR_HOST', 'FIREBASE_AUTH_EMULATOR_HOST']) {
-    if (!/^(127\.0\.0\.1|localhost):\d+$/.test(process.env[name] || '')) {
-      throw new Error('Refusing to seed: local emulator host required for ' + name);
-    }
+function assertLocal(env=process.env){
+  for(const name of ['FIRESTORE_EMULATOR_HOST','FIREBASE_AUTH_EMULATOR_HOST']){
+    if(!/^(127\.0\.0\.1|localhost):\d+$/.test(env[name]||''))throw Error('Refusing to seed: local emulator host required for '+name);
   }
-  for (const name of ['GCLOUD_PROJECT','GOOGLE_CLOUD_PROJECT']) {
-    if (process.env[name] && process.env[name] !== projectId) throw new Error('Refusing non-demo project.');
+  for(const name of ['GCLOUD_PROJECT','GOOGLE_CLOUD_PROJECT','GCLOUD_PROJECT_ID','FIREBASE_PROJECT_ID']){
+    if(env[name]&&env[name]!==projectId)throw Error('Refusing non-demo project.');
   }
 }
+function parseArgs(argv){
+  if(argv.length===0)return {};
+  if(argv.length===1&&argv[0]==='--reminder-demo')return {reminderDemo:true};
+  if(argv.length===2&&argv[0]==='--schedule-file'&&argv[1]&&!argv[1].startsWith('--'))return {scheduleFile:argv[1]};
+  throw Error('Usage: npm run demo:seed -- [--reminder-demo | --schedule-file <private JSON>]');
+}
+function readPrivateSchedule(path){
+  const stat=fs.statSync(path);
+  if(!stat.isFile()||stat.size>512*1024)throw Error('Private schedule must be a JSON file under 512 KiB.');
+  return JSON.parse(fs.readFileSync(path,'utf8'));
+}
 
-async function seed({reminderDemo=false}={}) {
-  assertLocal();
-  if (getApps().length === 0) initializeApp({projectId});
-  if (getApps()[0].options.projectId !== projectId) throw new Error('Refusing non-demo Firebase app.');
-  const db = getFirestore();
-  const auth = getAuth();
-  for (const user of users) {
-    const fields = {email:user.email, password, emailVerified:true, displayName:'Demo ' + (user.role || 'Outsider')};
-    try {
-      await auth.getUser(user.uid);
-      await auth.updateUser(user.uid, fields);
-    } catch (error) {
-      if (error.code !== 'auth/user-not-found') throw error;
-      await auth.createUser({uid:user.uid, ...fields});
-    }
-  }
-  const school = db.collection('schools').doc('demo-api-school');
-  await school.set({code:'DEMO-API', name:'QR Attendly Demo School', countryCode:'VN', status:'active'});
-  await school.collection('api_config').doc('schedule').set({mode:'demo',timeZone:'Asia/Ho_Chi_Minh'});
-  await db.collection('users').doc('demo-api-admin').collection('school_admins').doc('demo-api-school')
-    .set({role:'school_admin',status:'active',schoolId:'demo-api-school',approvedBy:'demo-seed',approvedAt:Timestamp.now()});
-  const day = new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Ho_Chi_Minh',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
-  const midnight = new Date(day+'T00:00:00+07:00');
-  // Keep two synthetic lessons, with one available for live attendance testing.
-  const current=new Date();
-  const liveStart=reminderDemo?new Date(current.getTime()-2*3600000):new Date(Math.max(midnight.getTime(),current.getTime()-5*60_000));
-  const liveEnd=reminderDemo?new Date(current.getTime()-3600000):new Date(current.getTime()+55*60_000);
-  let otherStart=new Date(midnight.getTime()+14*3600000);
-  if(otherStart<liveEnd&&new Date(otherStart.getTime()+2*3600000)>liveStart)
-    otherStart=new Date(midnight.getTime()+33*3600000);
-  if(reminderDemo)otherStart=new Date(current.getTime()+9*60_000);
-  for (const user of users.filter(v => v.role)) {
-    await db.collection('users').doc(user.uid).collection('memberships')
-        .doc(user.role + '__demo-api-school').set({schoolId:'demo-api-school', role:user.role,
-          status:'active', approvedBy:'demo-seed', approvedAt:Timestamp.now()});
-    const schedule = school.collection('schedule_views').doc(user.uid)
-        .collection('roles').doc(user.role).collection('sessions');
-    for (const [id, title, hour] of [
-      ['demo-01','Demo — Software Engineering',9], ['demo-02','Demo — Database Systems',14],
-    ]) {
-      const start = id==='demo-01'?liveStart:otherStart;
-      const end = id==='demo-01'?liveEnd:new Date(start.getTime()+2*3600000);
-      const record={title,room:'DEMO-A101',semester:'HK1',courseCode:id.toUpperCase(),
-        academicYear:'2026-2027',sectionCode:'DEMO-'+id.slice(-2),classCode:'DEMO-IT01',groupCode:'01',
-        lecturerName:'Demo Lecturer',credits:id==='demo-01'?3:4,
-        ...(id==='demo-02'?{periodStart:7,periodEnd:8}:{}),
-        startAt:Timestamp.fromDate(start), endAt:Timestamp.fromDate(end)};
-      await schedule.doc(id).set(record);
-      await school.collection('timetable_sessions').doc(id).set({...record,schoolId:'demo-api-school',
-        lecturerUid:'demo-api-lecturer',studentUids:['demo-api-student'],source:'demo',importedBy:'demo-seed'});
-    }
-  }
-  await db.collection('schools').doc('demo-api-other').set({
-    code:'DEMO-OTHER',name:'Other Demo School',countryCode:'SG',status:'active',
+// A semester can exceed Firestore's 500-write transaction limit. Reserve
+// only the isolated personal demo school, stage immutable lesson documents
+// in bounded transactions and publish membership/admin grants at the end.
+// Interrupted seeds resume using a fingerprint+cursor; changed input cannot
+// overwrite a previously seeded school or attendance history.
+async function writePersonalPlan(db,plan,provisionAccounts){
+  if(plan.kind!=='personal'||plan.schoolId!=='demo-personal-school'||typeof plan.fingerprint!=='string')
+    throw Error('Not a personal demo plan.');
+  const rootPath='schools/'+plan.schoolId,root=plan.documents.find(r=>r.path===rootPath);
+  const school=db.doc(rootPath);
+  if(!root)throw Error('Missing demo school.');
+  const staged=plan.documents.filter(r=>r.path.startsWith(rootPath+'/'));
+  const grants=plan.documents.filter(r=>r.path!==rootPath&&!r.path.startsWith(rootPath+'/'));
+  if(grants.length>100||grants.some(r=>!r.path.startsWith('users/demo-personal-')&&!r.path.startsWith('admins/demo-personal-')))
+    throw Error('Unexpected demo grant paths.');
+  const verify=state=>{
+    if(state?.demoSeedFingerprint!==plan.fingerprint)
+      throw Error('Different personal demo already exists. Start a fresh isolated emulator instead of erasing its history.');
+    if(state.status==='active')return null;
+    if(state.status!=='provisioning'||state.demoSeedState!=='seeding'||
+      !Number.isInteger(state.demoSeedNext)||state.demoSeedNext<0||state.demoSeedNext>staged.length)
+      throw Error('Personal demo initialization needs review.');
+    return state.demoSeedNext;
+  };
+  const initial=await db.runTransaction(async tx=>{
+    const snap=await tx.get(school);
+    if(snap.exists)return verify(snap.data());
+    tx.create(school,{...root.data,status:'provisioning',demoSeedState:'seeding',demoSeedNext:0});
+    return 0;
   });
-  console.log('Local demo records seeded. No cloud project was used.');
+  if(initial===null)return {alreadySeeded:true};
+  await provisionAccounts();
+  // A transaction creates its chunk and advances the cursor atomically. It
+  // will never create a second copy or overwrite prior lesson documents.
+  while(true){
+    const step=await db.runTransaction(async tx=>{
+      const next=verify((await tx.get(school)).data());
+      if(next===null)return 'complete';
+      if(next===staged.length){
+        for(const row of grants)tx.create(db.doc(row.path),row.data);
+        tx.set(school,{...root.data,demoSeedState:'complete'});
+        return 'complete';
+      }
+      const chunk=staged.slice(next,next+300);
+      for(const row of chunk)tx.create(db.doc(row.path),row.data);
+      tx.update(school,{demoSeedNext:next+chunk.length});
+      return 'continue';
+    });
+    if(step==='complete')return {alreadySeeded:false};
+  }
 }
-
-if (require.main === module) seed({reminderDemo:process.argv.includes('--reminder-demo')}).catch(error => {
-  console.error('Seed failed:', error.message); process.exitCode = 1;
+async function seed({reminderDemo=false,scheduleFile}={}){
+  assertLocal();
+  // Validate every occurrence and cross-batch conflict before touching Auth/DB.
+  const plan=scheduleFile?buildScheduleDemo(readPrivateSchedule(scheduleFile)):buildSyntheticDemo(new Date(),{reminderDemo});
+  const {initializeApp,getApps}=require('firebase-admin/app');
+  const {getAuth}=require('firebase-admin/auth');
+  const {getFirestore}=require('firebase-admin/firestore');
+  if(getApps().length===0)initializeApp({projectId});
+  if(getApps().some(app=>app.options.projectId!==projectId))throw Error('Refusing non-demo Firebase app.');
+  const db=getFirestore(),auth=getAuth();
+  async function provisionAccounts(){
+    for(const user of plan.users){
+      const fields={email:user.email,password,emailVerified:true,displayName:user.name};
+      try{
+        await auth.getUser(user.uid);
+        await auth.updateUser(user.uid,fields);
+      }catch(e){
+        if(e.code!=='auth/user-not-found')throw e;
+        await auth.createUser({uid:user.uid,...fields});
+      }
+    }
+  }
+  if(plan.kind==='personal'){
+    const result=await writePersonalPlan(db,plan,provisionAccounts);
+    if(result.alreadySeeded){console.log('Personal demo already seeded; history preserved.');return plan;}
+  }else{
+    await provisionAccounts();
+    const batch=db.batch();
+    for(const row of plan.documents)batch.set(db.doc(row.path),row.data);
+    await batch.commit();
+  }
+  console.log('Local demo seeded:',plan.kind,plan.sessions.length,'lessons,',plan.users.length,'accounts. No cloud project was used.');
+  return plan;
+}
+if(require.main===module)Promise.resolve().then(()=>seed(parseArgs(process.argv.slice(2)))).catch(e=>{
+  // Avoid printing source file paths, names, timetable content or tokens.
+  console.error('Demo seed failed:',e instanceof SyntaxError?'Invalid JSON.':e.message);
+  process.exitCode=1;
 });
-module.exports = {seed, users, password, projectId};
+module.exports={seed,users,password,projectId,assertLocal,parseArgs,writePersonalPlan};

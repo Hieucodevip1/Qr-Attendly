@@ -9,7 +9,7 @@ const {createLessonChangesRepository}=require('./lesson-changes.cjs');
 const {createAttendanceAnalyticsRepository,createPlatformAnalyticsRepository}=require('./attendance-analytics.cjs');
 
 const {createNotificationRepository,createPushDeviceRepository}=require('./notifications.cjs');
-const {scopeRef,independentId,scopeWeek,termArchived}=require('./class-scope.cjs');
+const {scopeRef,independentId,fixedTermId,scopeWeek,termArchived,assertTermWritable}=require('./class-scope.cjs');
 const {createIndependentRepository}=require('./independent-classes.cjs');
 const {createSmartTimetableRepository}=require('./smart-timetable-import.cjs');
 const {createSchoolApiAdmin,claimMemberships}=require('./school-api-integration.cjs');
@@ -99,6 +99,12 @@ function createFirestoreRepository(db, now = () => new Date(), lookupNames=async
         if(!schoolDoc.exists||(schoolDoc.data().status!=null&&schoolDoc.data().status!=='active')){
           throw new TimetableError(404,'SCHOOL_UNAVAILABLE','School not available.');
         }
+        if(schoolDoc.data().kind==='personal_demo'){
+          const term=schoolDoc.data(),from=millis(term.termStartAt),to=millis(term.termEndAt);
+          assertTermWritable(term,now().getTime());
+          if(!Number.isFinite(from)||!Number.isFinite(to)||sessions.some(row=>row.startAt.getTime()<from||row.endAt.getTime()>to))
+            throw new TimetableError(400,'INVALID_WEEK','Choose lessons within the demo academic term.');
+        }
         const conf=await tx.get(config);
         const current=conf.data()||{};
         if(current.provider==='school_api'||(current.mode && !['demo','manual','unconfigured'].includes(current.mode))){
@@ -184,7 +190,7 @@ function createFirestoreRepository(db, now = () => new Date(), lookupNames=async
       // trusted backend jobs will populate real timetable projections.
       const instant = now().getTime();
       const timeZone=validTimeZone(config.data().timeZone)?config.data().timeZone:'UTC';
-      const scope=independentId(schoolId)?(await school.get()).data():null;
+      const scope=fixedTermId(schoolId)?(await school.get()).data():null;
       const window=scope?scopeWeek(scope,now(),timeZone,weekOffset):weekOffset===undefined?null:weekWindow(now(),timeZone,weekOffset);
       const from = window?.from || new Date(instant - 24 * 60 * 60 * 1000);
       const to = window?.to || new Date(instant + 30 * 24 * 60 * 60 * 1000);

@@ -24,6 +24,25 @@ void main(){
     expect(SchoolMembership.tryFromMap('lecturer__actual',{...grant,'schoolId':'actual'}),isNull);
     expect(isIndependentClassId('actual'),false);
   });
+  test('personal demo remains a school workspace with selectable fixed-term history',(){
+    const id='demo-personal-school';
+    final demo=<String,dynamic>{
+      'schoolId':id,'role':'student','status':'active','kind':'personal_demo',
+      'className':'Demo University','schoolName':'Demo University','courseCode':'','sectionCode':'',
+      'academicYear':'2026-2027','semester':'HK01','termWeeks':19,
+      'termStartAt':'2026-08-23T17:00:00.000Z','termEndAt':'2027-01-03T17:00:00.000Z',
+    };
+    final m=SchoolMembership.tryFromMap('student__$id',demo)!;
+    expect(m.independent,false);
+    expect(m.independentTerm,isNull);
+    expect(m.academicTerm!.weeks,19);
+    expect(m.academicTerm!.weekAt(DateTime.utc(2026,12,27)),17);
+    expect(m.academicTerm!.weekAt(DateTime.utc(2030)),18);
+    expect(hasFixedTermCalendar(id),true);
+    expect(isIndependentClassId(id),false);
+    expect(SchoolMembership.tryFromMap('student__$id',{...demo,'termWeeks':25}),isNull);
+    expect(SchoolMembership.tryFromMap('student__actual',{...demo,'schoolId':'actual'}),isNull);
+  });
   test('term week metadata is parsed and out-of-bounds values fail closed',(){
     final raw={'schoolId':id,'role':'lecturer','source':'manual','items':[],
       'termWeeks':20,'termWeek':19,'currentTermWeek':19,'archived':true};

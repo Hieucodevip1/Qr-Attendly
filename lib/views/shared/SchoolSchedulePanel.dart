@@ -72,7 +72,7 @@ class _SchoolSchedulePanelState extends State<SchoolSchedulePanel> {
       return token;
     });
     final client=_client!,schoolId=widget.schoolId,role=widget.role;
-    var result = await client.schedule(schoolId:schoolId,role:role,weekOffset:isIndependentClassId(schoolId)&&(_focusPending||widget.todayOnly)?null:_weekOffset);
+    var result = await client.schedule(schoolId:schoolId,role:role,weekOffset:hasFixedTermCalendar(schoolId)&&(_focusPending||widget.todayOnly)?null:_weekOffset);
     if(mounted&&generation==_generation&&identical(client,_client)){
       if(result.termWeek!=null)_weekOffset=result.termWeek!;
       _archived=result.archived;_currentTermWeek=result.currentTermWeek;

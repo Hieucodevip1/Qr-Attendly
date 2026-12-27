@@ -7,7 +7,9 @@ class SchoolMembership {
   final String schoolId;
   final String role;
   final IndependentTerm? independentTerm;
-  const SchoolMembership._(this.id, this.schoolId, this.role, this.independentTerm);
+  final IndependentTerm? demoTerm;
+  const SchoolMembership._(this.id, this.schoolId, this.role, this.independentTerm,this.demoTerm);
+  IndependentTerm? get academicTerm=>independentTerm??demoTerm;
   bool get independent=>independentTerm!=null;
 
   bool get lecturer => role == SchoolMembershipRequest.lecturer;
@@ -24,6 +26,9 @@ class SchoolMembership {
     final independent=isIndependentClassId(school);
     final term=independent&&data['kind']=='independent'?IndependentTerm.tryFromMap(data):null;
     if(independent!=(term!=null)||(!independent&&data['kind']=='independent'))return null;
-    return SchoolMembership._(id, school, role, term);
+    final personalDemo=isPersonalDemoSchoolId(school)&&data['kind']=='personal_demo';
+    final demoTerm=personalDemo?IndependentTerm.tryFromMap(data):null;
+    if(personalDemo&&demoTerm==null||data['kind']=='personal_demo'&&!personalDemo)return null;
+    return SchoolMembership._(id, school, role, term,demoTerm);
   }
 }

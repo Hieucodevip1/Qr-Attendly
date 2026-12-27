@@ -162,10 +162,13 @@ class _SchoolWeekScheduleState extends State<SchoolWeekSchedule> {
       final wide = constraints.maxWidth >= 650;
       final showGrid = wide && grid && !widget.todayOnly;
       return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        if(schedule.termWeeks!=null)
+        if(schedule.demo) ...[
+          _banner(p,'apiScheduleDemo'.tr),
+          if(schedule.archived)_banner(p,'independentArchived'.tr),
+        ]else if(schedule.termWeeks!=null)
           _banner(p,(schedule.archived?'independentArchived':'independentDisclaimer').tr)
-        else if (schedule.demo || schedule.source == 'manual')
-          _banner(p, (schedule.demo ? 'apiScheduleDemo' : 'ttManual').tr),
+        else if (schedule.source == 'manual')
+          _banner(p,'ttManual'.tr),
         if (!widget.todayOnly) _panel(p, Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           if(schedule.termWeeks!=null) Text('${'ttAcademicWeek'.tr} ${widget.weekOffset+1}/${schedule.termWeeks}',
             style:TextStyle(color:p.muted,fontWeight:FontWeight.w700)),
@@ -290,7 +293,7 @@ class _SchoolWeekScheduleState extends State<SchoolWeekSchedule> {
             SchoolSessionDetail(session: row, archived:widget.schedule.archived, schoolName: widget.schoolName, role: widget.schedule.role,
               schoolId:widget.schedule.schoolId,accountUid:widget.accountUid,
               start: start, end: end, timeLabel: timeLabel,timeZone:widget.schedule.timeZone??'',
-              serverNow: widget.schedule.serverNow == null ? null : _attendanceNow, now: widget.now,weekOffset:widget.weekOffset)));
+              serverNow: widget.schedule.serverNow == null ? null : _attendanceNow, now: widget.now,weekOffset:widget.weekOffset,currentTermWeek:widget.schedule.currentTermWeek)));
           if (mounted) widget.onRefresh();
         },
         child: Padding(padding: EdgeInsets.all(compact ? 9 : 12),
@@ -385,10 +388,11 @@ class SchoolSessionDetail extends StatefulWidget {
   final DateTime start, end;
   final DateTime? serverNow, now;
   final int weekOffset;
+  final int? currentTermWeek;
   final bool archived;
   const SchoolSessionDetail({super.key, required this.session, required this.schoolName,
     required this.role, required this.timeLabel, required this.start, required this.end,
-    this.schoolId = '', this.accountUid = '',this.timeZone='', this.serverNow, this.now,this.weekOffset=0,this.archived=false});
+    this.schoolId = '', this.accountUid = '',this.timeZone='', this.serverNow, this.now,this.weekOffset=0,this.archived=false,this.currentTermWeek});
 
   @override
   State<SchoolSessionDetail> createState() => _SchoolSessionDetailState();
@@ -416,7 +420,7 @@ class _SchoolSessionDetailState extends State<SchoolSessionDetail> {
         if (!mounted) return;
         setState(() {});
         final interval=RestApiConfig.localDemo?2:6;
-        if(!_lecturer&&RestApiConfig.configured&&widget.weekOffset==0&&
+        if(!_lecturer&&!widget.archived&&RestApiConfig.configured&&widget.weekOffset==(widget.currentTermWeek??0)&&
           timer.tick%interval==0&&ModalRoute.of(context)?.isCurrent==true){
           _refreshStudent();
         }

@@ -1,6 +1,11 @@
 /// An independent class is its own academic scope, not a verified school.
 bool isIndependentClassId(String id)=>RegExp(r'^self-[a-f0-9]{32}$').hasMatch(id);
 
+/// The isolated personal demo is an official-role workspace with a fixed
+/// academic calendar, not an independent class.
+bool isPersonalDemoSchoolId(String id)=>id=='demo-personal-school';
+bool hasFixedTermCalendar(String id)=>isIndependentClassId(id)||isPersonalDemoSchoolId(id);
+
 class IndependentTerm {
   final String title,schoolName,courseCode,sectionCode,academicYear,semester;
   final DateTime startAt,endAt;

@@ -188,8 +188,8 @@ class _SchoolDashboardState extends State<SchoolDashboard> with WidgetsBindingOb
   }
 
   bool get _lecturer => widget.membership.lecturer;
-  bool get _archived=>widget.membership.independentTerm?.archived==true;
-  String get _scopeStatus=>widget.membership.independent?(_archived?'independentArchived':'independentDisclaimer').tr:'dashboardActive'.tr;
+  bool get _archived=>widget.membership.academicTerm?.archived==true;
+  String get _scopeStatus=>_archived?'independentArchived'.tr:widget.membership.independent?'independentDisclaimer'.tr:'dashboardActive'.tr;
   String get _name => widget.displayName.trim().isNotEmpty
       ? widget.displayName.trim()
       : widget.email.trim().isNotEmpty ? widget.email.trim() : 'QR Attendly';
@@ -336,7 +336,7 @@ class _SchoolDashboardState extends State<SchoolDashboard> with WidgetsBindingOb
               MaterialPageRoute(builder:(_)=>AttendanceAnalyticsPage(uid:widget.accountUid,
                 schoolId:widget.membership.schoolId,role:widget.membership.role,schoolName:widget.schoolName)))),
             const SizedBox(height:12),
-            AttendanceRecordsPanel(uid:widget.accountUid,schoolId:widget.membership.schoolId,role:widget.membership.role,independentTerm:widget.membership.independentTerm),
+            AttendanceRecordsPanel(uid:widget.accountUid,schoolId:widget.membership.schoolId,role:widget.membership.role,independentTerm:widget.membership.academicTerm),
           ] else ...[
             _summaryCard(p),
             const SizedBox(height:16),
@@ -442,7 +442,7 @@ class _SchoolDashboardState extends State<SchoolDashboard> with WidgetsBindingOb
       const SizedBox(height:12),
     ],
     if (RestApiConfig.configured && widget.accountUid.isNotEmpty)
-      AttendanceRecordsPanel(uid:widget.accountUid,schoolId:widget.membership.schoolId,role:widget.membership.role,summaryOnly:true,independentTerm:widget.membership.independentTerm)
+      AttendanceRecordsPanel(uid:widget.accountUid,schoolId:widget.membership.schoolId,role:widget.membership.role,summaryOnly:true,independentTerm:widget.membership.academicTerm)
     else _summaryCard(p),
     const SizedBox(height: 22),
     Row(children: [
@@ -573,7 +573,7 @@ class _SchoolDashboardState extends State<SchoolDashboard> with WidgetsBindingOb
   void _openLeave() {
     if (RestApiConfig.configured && widget.accountUid.isNotEmpty) {
       Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>LeaveRequestsPage(
-        uid:widget.accountUid,schoolId:widget.membership.schoolId,role:widget.membership.role,schoolName:widget.schoolName,independentTerm:widget.membership.independentTerm)));
+        uid:widget.accountUid,schoolId:widget.membership.schoolId,role:widget.membership.role,schoolName:widget.schoolName,independentTerm:widget.membership.academicTerm)));
     } else {
       _openDetail('dashboardLeave'.tr,Icons.event_busy_outlined,'dashboardLeaveUnavailable'.tr);
     }

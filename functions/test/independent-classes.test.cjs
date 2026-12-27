@@ -1,6 +1,7 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict');
 const {parseIndependent}=require('../src/independent-classes.cjs');
+const {createMemoryFirestore}=require('./helpers/memory-firestore.cjs');
 const {scopeWeek,validWeekOffset,independentId,zone}=require('../src/class-scope.cjs');
 const {createFirestoreRepository}=require('../src/firestore-repository.cjs');
 const {createApiHandler}=require('../src/api.cjs');
@@ -14,48 +15,9 @@ const code=name=>e=>e.code===name;
 function fixture(){
   let stamp=new Date('2027-01-03T00:00:00Z');
   const docs=new Map([['schools/actual',{status:'active',name:'Official'}]]);
-  // Date values mimic the Admin SDK Timestamp surface on snapshots only.
-  const sdkData=data=>data&&Object.fromEntries(Object.entries(data).map(([k,v])=>{
-    if(v instanceof Date){const copy=new Date(v);copy.toDate=()=>copy;return [k,copy];}
-    return [k,v];
-  }));
-  function ref(path){return {path,id:path.split('/').at(-1),collection:n=>query(path+'/'+n),
-    doc:n=>ref(path+'/'+n),get:async()=>get(ref(path))};}
-  function query(path,filters=[],sort=null,size=Infinity,after=null,group=false){
-    return {...ref(path),kind:'query',filters,sort,size,after,group,
-      where:(key,op,v)=>query(path,[...filters,[key,op,v]],sort,size,after,group),
-      orderBy:(key,dir='asc')=>query(path,filters,[key,dir],size,after,group),
-      limit:n=>query(path,filters,sort,n,after,group),get:async()=>get(query(path,filters,sort,size,after,group)),
-      startAfter:snap=>query(path,filters,sort,size,snap.ref.path,group)};
-  }
-  function snap(path){return {id:path.split('/').at(-1),ref:ref(path),exists:docs.has(path),data:()=>sdkData(docs.get(path))};}
-  function get(r){
-    if(r.kind!=='query')return snap(r.path);
-    let rows=[...docs.keys()].filter(p=>r.group?p.split('/').at(-2)===r.path:p.startsWith(r.path+'/')&&p.split('/').length===r.path.split('/').length+1)
-      .map(snap).filter(d=>r.filters.every(([k,op,v])=>{
-        const x=d.data()[k];
-        return op==='=='?x===v:op==='>'?x>v:op==='>='?x>=v:op==='<'?x<v:x<=v;
-      }));
-    if(r.sort){const [k,dir]=r.sort,val=d=>k==='__name__'?d.ref.path:d.data()[k];rows=rows.filter(d=>val(d)!==undefined);
-      rows.sort((a,b)=>((val(a)<val(b)?-1:val(a)>val(b)?1:0)||a.ref.path.localeCompare(b.ref.path))*(dir==='desc'?-1:1));}
-    else rows.sort((a,b)=>a.ref.path.localeCompare(b.ref.path));
-    if(r.after)rows=rows.slice(rows.findIndex(d=>d.ref.path===r.after)+1);
-    return {docs:rows.slice(0,r.size)};
-  }
-  let lastWrites=0;
-  const db={collection:query,collectionGroup:path=>query(path,[],null,Infinity,null,true),
-    recursiveDelete:async r=>{for(const k of [...docs.keys()])if(k===r.path||k.startsWith(r.path+'/'))docs.delete(k);},
-    getAll:async(...refs)=>refs.map(get),runTransaction:async fn=>{
-    const writes=[],read=async r=>{assert.equal(writes.length,0,'all reads must precede writes');return get(r);};
-    const result=await fn({get:read,getAll:async(...refs)=>Promise.all(refs.map(read)),
-      create:(r,d)=>{assert.ok(!docs.has(r.path),'duplicate '+r.path);writes.push(()=>docs.set(r.path,d));},
-      update:(r,d)=>{assert.ok(docs.has(r.path),'missing '+r.path);writes.push(()=>docs.set(r.path,{...docs.get(r.path),...d}));},
-      set:(r,d,opts)=>writes.push(()=>docs.set(r.path,opts?.merge?{...docs.get(r.path),...d}:d)),
-      delete:r=>writes.push(()=>docs.delete(r.path))});
-    assert.ok(writes.length<=500);lastWrites=writes.length;writes.forEach(w=>w());return result;
-  }};
+  const {db,lastWrites}=createMemoryFirestore(docs);
   const now=()=>stamp,repo=createFirestoreRepository(db,now),run=(uid,action,body)=>repo.independentClasses(uid,action,parseIndependent(action,body));
-  return {docs,db,repo,run,now,advance:s=>{stamp=new Date(s);},lastWrites:()=>lastWrites};
+  return {docs,db,repo,run,now,advance:s=>{stamp=new Date(s);},lastWrites};
 }
 async function setup(f){
   const result=await f.run('teacher','create',data),id=result.classId;
