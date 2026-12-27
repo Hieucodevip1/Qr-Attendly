@@ -251,3 +251,19 @@ test('batched school authorization preserves membership-first rejection and fail
   assert.equal(failed.status,500);
   assert.equal(failed.body.error.code,'INTERNAL');
 });
+
+test('phase timing is opt-in and exposes only fixed numeric duration labels',async()=>{
+  const repository={
+    membership:async()=>({schoolId:'demo-a',role:'student',status:'active'}),
+    school:async()=>({status:'active'}),
+    schedule:async()=>({source:'demo',items:[]}),
+  };
+  for(const performanceTiming of [false,true]){
+    const handler=createApiHandler({verifyToken:async()=>({uid:'private',email_verified:true}),repository,performanceTiming});
+    const result=await request(handler,'/v1/schools/demo-a/schedule',{token:'private',role:'student'});
+    assert.equal(result.status,200);
+    if(performanceTiming)assert.match(result.headers['Server-Timing'],
+      /^auth;dur=\d+\.\d{2}, access;dur=\d+\.\d{2}, repository;dur=\d+\.\d{2}, handler;dur=\d+\.\d{2}$/);
+    else assert.equal(result.headers['Server-Timing'],undefined);
+  }
+});

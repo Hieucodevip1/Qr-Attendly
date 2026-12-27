@@ -37,6 +37,8 @@ exports.qrApi = onRequest({
     }
     return names;
   }, {local,profileDemo:process.env.FUNCTIONS_EMULATOR==='true'&&process.env.GCLOUD_PROJECT==='demo-qr-attendly'&&/^(127\.0\.0\.1|localhost):\d+$/.test(process.env.FIRESTORE_EMULATOR_HOST||'')&&/^(127\.0\.0\.1|localhost):\d+$/.test(process.env.FIREBASE_AUTH_EMULATOR_HOST||''),documentId:FieldPath.documentId(),authDirectory:{getUser:uid=>getAuth().getUser(uid),listUsers:(size,cursor)=>getAuth().listUsers(size,cursor),updatePassword:(uid,password)=>getAuth().updateUser(uid,{password})}}),
+  performanceTiming:process.env.FUNCTIONS_EMULATOR==='true'&&process.env.GCLOUD_PROJECT==='demo-qr-attendly'&&
+    process.env.QR_PERF_TIMING==='1',
   onError: () => console.error('QR API request failed.'),
 }));
 

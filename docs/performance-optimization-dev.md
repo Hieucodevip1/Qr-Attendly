@@ -12,6 +12,11 @@ in-flight student operations. GitHub Actions run 52130891093, commit
 | Schedule read | 120 | 820.62 | 6477.51 | 6980.93 |
 | Inbox read | 120 | 852.85 | 1179.78 | 1278.36 |
 
+The first optimized run (52134594904) retained 120/120 reconciliation and
+reported p95 check-in 7784.88 ms and schedule 5282.37 ms (about 19% lower
+than the baseline for each). The second trial is intended to investigate
+the remaining long-tail latency.
+
 The 117 distinct check-ins exclude the three students exercised through the
 same-account and shared-installation race cases. Final reconciliation was
 120/120. This is a single emulator measurement, not a cloud SLA.
@@ -22,12 +27,16 @@ same-account and shared-installation race cases. Final reconciliation was
   batch, preserving the membership-first decision and the independent-class
   owner checks. There is no authorization cache.
 - Check-in previously made seven sequential document reads inside a read-write
-  transaction. Now it makes two batch reads: account/school/membership/round,
-  followed by the canonical lesson and the two unique attendance/device
-  documents. Transactional authorization, archived term, canonical assignment,
+  transaction. The first optimization made two transactional batches. A second
+  optimization trial reads an untrusted round locator outside the transaction
+  then batches account, school, membership, round, canonical lesson, and unique
+  record/device documents in one locked read. If the actual round's lesson or
+  secret differs, the transaction reads the correct paths instead.
+  Transactional authorization, archived term, canonical assignment,
   cancellation, QR freshness/signature, location, device uniqueness and atomic
   record/device creation remain enforced. A malformed or missing round fails
-  closed. The number of billable document reads is not reduced by batching.
+  closed. Batching itself does not reduce billable reads; the locator trial
+  adds one round read per check-in, so keep it only if measured benefits warrant it.
 - QR status, timetable evidence and attendance result/history display use
   read-only transactions with no past readTime. Firestore defaults to strong
   consistency when no readTime is set; these reads do not hold read-write locks.
@@ -54,3 +63,14 @@ the baseline; verify the regression suite as well. Compare across multiple
 runs before accepting a production latency target: hosted runner resources,
 emulator locks, cold starts and concurrent worker timing vary. Do not reduce
 the load, relax QR/account policy, or retry unexplained 5xx to improve numbers.
+
+### Opt-in timing
+
+For the synthetic CI run only, `QR_PERF_TIMING=1` enables the emulator's
+successful attendance/schedule response timing header: auth, school access,
+repository and total handler duration. The drill records those durations
+and end-to-end minus handler time separately under `backendTiming`.
+Outside-handler time can include function/runtime queuing, connection,
+transport, and JSON parsing; it is **not** necessarily Firestore latency.
+Production responses never enable this instrumentation. No raw identity,
+credential, QR or school information is logged by this feature.

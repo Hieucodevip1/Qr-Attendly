@@ -13,15 +13,24 @@ function createAttendanceRepository(db,now=()=>new Date()) {
     const lessons=school.collection('timetable_sessions');
     const rounds=school.collection('attendance_rounds');
     const locks=school.collection('attendance_locks');
+    const checkIn=action==='check-in';
+    const roundRef=checkIn&&data.token?.sessionId?rounds.doc(data.token.sessionId):null;
+    const targetRef=checkIn?roundRef:lessons.doc(data.lessonId);
+    // A non-transactional hint discovers the paths of dependent documents,
+    // not their authorization or validity. Re-read the round inside the
+    // write transaction and discard the hint if either locator changed.
+    // This trades one extra round read for a shorter locked critical section.
+    const hint=roundRef?(await roundRef.get()).data():null;
+    const hintValid=typeof hint?.lessonId==='string'&&/^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/.test(hint.lessonId)&&
+      typeof hint.secret==='string'&&!!hint.secret;
+    const hintRefs=hintValid?[lessons.doc(hint.lessonId),roundRef.collection('records').doc(uid),
+      roundRef.collection('devices').doc(deviceKey(hint.secret,data.deviceId))]:[];
     return db.runTransaction(async tx=>{
-      const checkIn=action==='check-in';
-      const roundRef=checkIn&&data.token?.sessionId?rounds.doc(data.token.sessionId):null;
-      const targetRef=checkIn?roundRef:lessons.doc(data.lessonId);
       // Batch the independent authoritative reads within the SAME transaction.
       // A membership/round/lesson change must still serialize with check-in;
       // never cache security decisions or use a previously issued QR as a grant.
-      const [control,schoolDoc,memberDoc,target]=await tx.getAll(
-        controlRef(db,uid),school,membership,...(targetRef?[targetRef]:[]));
+      const [control,schoolDoc,memberDoc,target,...hintDocs]=await tx.getAll(
+        controlRef(db,uid),school,membership,...(targetRef?[targetRef]:[]),...hintRefs);
       if(!accountOpen(control.data()))error(403,'ACCOUNT_RESTRICTED','Account access restricted.');
       const root=schoolDoc.data(),member=memberDoc.data();
       if(!schoolDoc.exists||(root.status!=null&&root.status!=='active'))
@@ -38,7 +47,9 @@ function createAttendanceRepository(db,now=()=>new Date()) {
         const recordRef=roundRef.collection('records').doc(uid);
         const deviceRef=typeof round.secret==='string'&&round.secret?
           roundRef.collection('devices').doc(deviceKey(round.secret,data.deviceId)):null;
-        const [lessonDoc,recordDoc,deviceDoc]=await tx.getAll(lessons.doc(round.lessonId),recordRef,...(deviceRef?[deviceRef]:[]));
+        const useHint=hintValid&&round.lessonId===hint.lessonId&&round.secret===hint.secret;
+        const [lessonDoc,recordDoc,deviceDoc]=useHint?hintDocs:
+          await tx.getAll(lessons.doc(round.lessonId),recordRef,...(deviceRef?[deviceRef]:[]));
         const lesson=lessonDoc.data();
         if(!lesson||lesson.schoolId!==schoolId||lesson.lecturerUid!==round.lecturerUid||
           !Array.isArray(lesson.studentUids)||!lesson.studentUids.includes(uid))

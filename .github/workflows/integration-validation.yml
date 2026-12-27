@@ -107,6 +107,7 @@ jobs:
       - name: Run isolated load and injected fault drill
         env:
           GCLOUD_PROJECT: demo-qr-attendly
+          QR_PERF_TIMING: '1'
           QR_LOAD_REPORT_PATH: ${{ runner.temp }}/qr-load-resilience-report.json
         run: >-
           firebase emulators:exec

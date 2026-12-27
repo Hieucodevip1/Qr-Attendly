@@ -48,7 +48,10 @@ function fixture(){
     ...[a,b,'outsider'].map(uid=>['users/'+uid+'/memberships/student__'+schoolId,{schoolId,role:'student',status:'active'}]),
     ['users/other-teacher/memberships/lecturer__'+schoolId,{schoolId,role:'lecturer',status:'active'}],
   ]);
-  function ref(path){return {path,collection(n){return ref(path+'/'+n);},doc(n){return ref(path+'/'+n);}};}
+  const preReads=[];
+  let onPreRead;
+  function ref(path){return {path,collection(n){return ref(path+'/'+n);},doc(n){return ref(path+'/'+n);},
+    async get(){const value=docs.get(path);preReads.push(path);onPreRead?.(path);return {data:()=>value};}};}
   const transactions=[];
   const db={collection:n=>ref(n),runTransaction:async (fn,options)=>{
     const writes=[],trace={options,batches:[],single:[],writes};
@@ -63,7 +66,8 @@ function fixture(){
     return val;
   }};
   let stamp=time;
-  return {docs,transactions,run:createAttendanceRepository(db,()=>new Date(stamp)),advance:ms=>stamp+=ms};
+  return {docs,transactions,preReads,setPreRead:fn=>{onPreRead=fn;},
+    run:createAttendanceRepository(db,()=>new Date(stamp)),advance:ms=>stamp+=ms};
 }
 test('assigned lecturer, authorized student, one installation per round, repeat and close/reopen',async()=>{
   const {run,docs,advance}=fixture();
@@ -153,8 +157,8 @@ test('school may disable extension or cap it, and a round cannot exceed the boun
   assert.throws(()=>parseAttendance('open',{...settings,reason:'x'.repeat(201)}),code('INVALID_ATTENDANCE'));
 });
 
-test('check-in uses two batched authoritative reads and atomic writes; status is read-only',async()=>{
-  const {run,docs,transactions}=fixture();
+test('check-in uses one authoritative locked batch and atomic writes; status is read-only',async()=>{
+  const {run,docs,transactions,preReads}=fixture();
   const root='schools/'+schoolId;
   const opened=await run(teacher,schoolId,'open',openData());
   const qr=opened.qr,round=root+'/attendance_rounds/'+opened.sessionId;
@@ -165,11 +169,11 @@ test('check-in uses two batched authoritative reads and atomic writes; status is
   const trace=transactions.at(-1);
   assert.equal(trace.options,undefined,'check-in must remain a read-write transaction');
   assert.deepEqual(trace.single,[]);
-  assert.deepEqual(trace.batches[0],['account_controls/'+a,root,
-    'users/'+a+'/memberships/student__'+schoolId,round]);
-  assert.equal(trace.batches.length,2);
-  assert.deepEqual(trace.batches[1].slice(0,2),[root+'/timetable_sessions/'+lessonId,round+'/records/'+a]);
-  assert.match(trace.batches[1][2],/\/devices\/[a-f0-9]{64}$/);
+  assert.deepEqual(preReads,[round]);
+  assert.equal(trace.batches.length,1);
+  assert.deepEqual(trace.batches[0].slice(0,6),['account_controls/'+a,root,
+    'users/'+a+'/memberships/student__'+schoolId,round,root+'/timetable_sessions/'+lessonId,round+'/records/'+a]);
+  assert.match(trace.batches[0][6],/\/devices\/[a-f0-9]{64}$/);
   assert.equal(trace.writes.length,2);
   // No cached authorization: even an earlier valid QR/record cannot bypass
   // account suspension, membership changes, cancellation or revocation.
@@ -183,5 +187,20 @@ test('check-in uses two batched authoritative reads and atomic writes; status is
   docs.set(member,{schoolId,role:'student',status:'active'});
   docs.set(root+'/timetable_sessions/'+lessonId,{...lesson,studentUids:[b]});
   await assert.rejects(run(a,schoolId,'check-in',check(qr)),code('NOT_ASSIGNED'));
+  assert.equal(transactions.at(-1).writes.length,0);
+});
+
+test('stale round hint cannot authorize a closed round or use obsolete secret/device evidence',async()=>{
+  const {run,docs,transactions,setPreRead}=fixture();
+  const opened=await run(teacher,schoolId,'open',openData());
+  const path='schools/'+schoolId+'/attendance_rounds/'+opened.sessionId;
+  const original=docs.get(path);
+  setPreRead(key=>{if(key===path)docs.set(path,{...original,state:'closed'});});
+  await assert.rejects(run(a,schoolId,'check-in',check(opened.qr)),code('SESSION_CLOSED'));
+  assert.equal(transactions.at(-1).writes.length,0);
+  docs.set(path,original);
+  setPreRead(key=>{if(key===path)docs.set(path,{...original,secret:'f'.repeat(64)});});
+  await assert.rejects(run(a,schoolId,'check-in',check(opened.qr)),code('INVALID_QR'));
+  assert.equal(transactions.at(-1).batches.length,2,'changed locator must be re-read in transaction');
   assert.equal(transactions.at(-1).writes.length,0);
 });

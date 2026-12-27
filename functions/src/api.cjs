@@ -1,5 +1,6 @@
 'use strict';
 const {TimetableError, parseImport} = require('./timetable.cjs');
+const {performance}=require('node:perf_hooks');
 const {AttendanceError,parseAttendance}=require('./attendance.cjs');
 const {parseRecords}=require('./attendance-records.cjs');
 const {parseLeave,leaveRole}=require('./leave-requests.cjs');
@@ -27,7 +28,7 @@ const unauthorized = () => new ApiError(401, 'UNAUTHENTICATED', 'Sign in again.'
 const forbidden = () => new ApiError(403, 'MEMBERSHIP_REQUIRED', 'Active school membership required.');
 const roles = new Set(['student', 'lecturer']);
 
-function createApiHandler({verifyToken, repository, onError = () => {}}) {
+function createApiHandler({verifyToken, repository, onError = () => {}, performanceTiming=false}) {
   async function authenticate(req,withIdentity=false,allowRestricted=false,allowPasswordChange=false) {
     const authorization = req.get('authorization') || '';
     const token = /^Bearer (\S{1,8192})$/i.exec(authorization)?.[1];
@@ -72,6 +73,22 @@ function createApiHandler({verifyToken, repository, onError = () => {}}) {
   return async (req, res) => {
     res.set('Cache-Control', 'no-store');
     res.set('X-Content-Type-Options', 'nosniff');
+    // Opt-in emulator diagnostics: durations only, never identities, paths,
+    // tokens, secret data or production headers.
+    const timings=performanceTiming?{}:null;
+    const start=timings?performance.now():0;
+    const timed=async (phase,work)=>{
+      if(!timings)return work();
+      const before=performance.now();
+      try{return await work();}finally{timings[phase]=performance.now()-before;}
+    };
+    const measuredSuccess=value=>{
+      if(timings){
+        timings.handler=performance.now()-start;
+        res.set('Server-Timing',Object.entries(timings).map(([k,v])=>k+';dur='+v.toFixed(2)).join(', '));
+      }
+      return res.status(200).json(value);
+    };
     try {
       const path = req.path;
       if(path==='/v1/demo-school/resolve-id'){
@@ -208,15 +225,15 @@ function createApiHandler({verifyToken, repository, onError = () => {}}) {
           throw new ApiError(405,'METHOD_NOT_ALLOWED','Only POST is supported.');
         }
         const [,schoolId,action]=attendanceMatch;
-        const uid=await authenticate(req);
+        const uid=await timed('auth',()=>authenticate(req));
         if(action.startsWith('records-')){
           const data=parseRecords(action,req.body,schoolId);
-          await authorizeSchool(uid,schoolId,action==='records-week'?data.role:'lecturer');
-          return res.status(200).json(await repository.attendanceRecords(uid,schoolId,action,data));
+          await timed('access',()=>authorizeSchool(uid,schoolId,action==='records-week'?data.role:'lecturer'));
+          return measuredSuccess(await timed('repository',()=>repository.attendanceRecords(uid,schoolId,action,data)));
         }
-        await authorizeSchool(uid,schoolId,action==='check-in'?'student':'lecturer');
+        await timed('access',()=>authorizeSchool(uid,schoolId,action==='check-in'?'student':'lecturer'));
         const data=parseAttendance(action,req.body);
-        return res.status(200).json(await repository.attendance(uid,schoolId,action,data));
+        return measuredSuccess(await timed('repository',()=>repository.attendance(uid,schoolId,action,data)));
       }
       if(path==='/v1/admin/analytics'){
         if(req.method!=='POST'){
@@ -299,10 +316,10 @@ function createApiHandler({verifyToken, repository, onError = () => {}}) {
       }
       const match = /^\/v1\/schools\/([a-z0-9][a-z0-9-]{0,39})\/(workspace|schedule)$/.exec(path);
       if (!match) throw new ApiError(404, 'NOT_FOUND', 'Endpoint not found.');
-      const uid = await authenticate(req);
+      const uid = await timed('auth',()=>authenticate(req));
       const [, schoolId, action] = match;
       const role = req.query.role;
-      const school = await authorizeSchool(uid, schoolId, role);
+      const school = await timed('access',()=>authorizeSchool(uid,schoolId,role));
       if (action === 'workspace') {
         return res.status(200).json({
           school: {id:schoolId, name: String(school.name || schoolId),
@@ -315,8 +332,8 @@ function createApiHandler({verifyToken, repository, onError = () => {}}) {
         !validWeekOffset(Number(rawOffset),schoolId))){
         throw new ApiError(400,'INVALID_WEEK','Invalid week for this workspace.');
       }
-      const schedule = await repository.schedule(uid, schoolId, role, rawOffset===undefined?undefined:Number(rawOffset));
-      return res.status(200).json({schoolId, role, source:schedule.source, items:schedule.items,
+      const schedule = await timed('repository',()=>repository.schedule(uid,schoolId,role,rawOffset===undefined?undefined:Number(rawOffset)));
+      return measuredSuccess({schoolId, role, source:schedule.source, items:schedule.items,
         ...(schedule.timeZone ? {timeZone:schedule.timeZone,weekStart:schedule.weekStart,weekEnd:schedule.weekEnd} : {}),
         ...(schedule.truncated ? {truncated:true} : {}),
         ...(schedule.serverNow ? {serverNow:schedule.serverNow} : {}),

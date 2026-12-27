@@ -15,7 +15,7 @@ const {monitorWorker}=require('../src/operations.cjs');
 const {runSchoolSync,runSchoolSyncs}=require('../src/school-api-integration.cjs');
 
 const report={environment:'Firebase Emulator, synthetic only',result:'failed',stages:[],faults:{},checks:{}};
-const meter=new LoadMeter();
+const meter=new LoadMeter(),backendTiming=new LoadMeter();
 const location={latitude:13,longitude:109,accuracy:5,mocked:false};
 const deviceFor=uid=>createHash('sha256').update('synthetic-load:'+uid).digest('hex');
 const round=n=>Math.round(n*100)/100;
@@ -69,8 +69,17 @@ async function main(){
       r=await fetch(url,{method:body===undefined?'GET':'POST',
         headers:{...(token?{authorization:'Bearer '+token}:{}),...(body!==undefined?{'content-type':'application/json'}:{})},
         ...(body!==undefined?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(35000)});
-      const data=await r.json();
-      meter.record(label,performance.now()-start,r.status);
+      const data=await r.json(),elapsed=performance.now()-start;
+      meter.record(label,elapsed,r.status);
+      if(r.status===200){
+        const phases={};
+        for(const part of (r.headers.get('server-timing')||'').split(',')){
+          const match=/^\s*(auth|access|repository|handler);dur=([0-9]+(?:\.[0-9]+)?)\s*$/.exec(part);
+          if(match)phases[match[1]]=Number(match[2]);
+        }
+        for(const [phase,ms] of Object.entries(phases))backendTiming.record(label+':'+phase,ms,r.status);
+        if(phases.handler!==undefined)backendTiming.record(label+':outside-handler',Math.max(0,elapsed-phases.handler),r.status);
+      }
       return {status:r.status,body:data};
     }catch(_){
       meter.record(label,performance.now()-start,r?.status??'network-error');
@@ -291,6 +300,14 @@ async function main(){
   report.checks.rosterRows=roster.students.length;
   report.checks.qrRotationRetries=qrExpired;
   report.checks.postCloseRejected=true;
+  if(process.env.QR_PERF_TIMING==='1'){
+    const endToEnd=meter.summary(),phases=backendTiming.summary();
+    for(const label of ['check-in','schedule-read']){
+      for(const phase of ['auth','access','repository','handler','outside-handler'])
+        assert.equal(phases[label+':'+phase]?.requests,endToEnd[label]?.statuses['200'],
+          label+':'+phase+' opt-in emulator phase timing was missing');
+    }
+  }
   report.result='passed';
   console.log('PASS reconciliation:',JSON.stringify(report.checks));
 }
@@ -301,6 +318,7 @@ main().catch(e=>{
   process.exitCode=1;
 }).finally(()=>{
   report.http=meter.summary();
+  report.backendTiming=backendTiming.summary();
   console.log('LOAD_RESILIENCE_REPORT '+JSON.stringify(report));
   if(process.env.QR_LOAD_REPORT_PATH)fs.writeFileSync(process.env.QR_LOAD_REPORT_PATH,JSON.stringify(report,null,2)+'\n',{mode:0o600});
 });
