@@ -5,6 +5,7 @@ on:
     branches:
       - dev
       - feature/integration-validation
+      - feature/security-hardening
 
 permissions:
   contents: read
@@ -55,6 +56,28 @@ jobs:
           --only auth,firestore,functions
           "npm --prefix functions run test:profile-emulator"
 
+      - name: Test four roles with strict Account V2 rules
+        run: >-
+          firebase emulators:exec
+          --project demo-qr-attendly
+          --config firebase.account-v2-dev.json
+          --only auth,firestore,functions
+          "npm --prefix functions run test:emulator"
+      - name: Test initial password and profiles with strict Account V2 rules
+        run: >-
+          firebase emulators:exec
+          --project demo-qr-attendly
+          --config firebase.account-v2-dev.json
+          --only auth,firestore,functions
+          "npm --prefix functions run test:profile-emulator"
+      - name: Test strict authorization and atomic approvals
+        run: >-
+          firebase emulators:exec
+          --project demo-qr-attendly
+          --config firebase.account-v2-dev.json
+          --only auth,firestore,functions
+          "node functions/test/security-emulator-smoke.cjs"
+
   flutter:
     name: Flutter analysis and tests
     runs-on: ubuntu-24.04
@@ -90,5 +113,8 @@ jobs:
       - name: Run Flutter unit and widget tests
         if: ${{ !cancelled() && steps.flutter-deps.outcome == 'success' }}
         run: flutter test
-      - name: Build web app for local emulator demo
-        run: flutter build web --dart-define=QR_ACCOUNT_V2=true --dart-define=QR_LOCAL_API_DEMO=true
+      - name: Verify strict Account V2 sign-in UI
+        if: ${{ !cancelled() && steps.flutter-deps.outcome == 'success' }}
+        run: flutter test --dart-define=QR_STRICT_ACCOUNT_V2=true test/strict_account_mode_test.dart
+      - name: Build strict Account V2 web app for local emulator demo
+        run: flutter build web --dart-define=QR_ACCOUNT_V2=true --dart-define=QR_LOCAL_API_DEMO=true --dart-define=QR_STRICT_ACCOUNT_V2=true

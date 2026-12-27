@@ -1,3 +1,4 @@
+import 'package:qr_attendly/config/account_v2.dart';
 import 'package:qr_attendly/views/shared/TimetableReviewPage.dart';
 import 'package:qr_attendly/views/shared/SchoolAccountSignIn.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -46,7 +47,7 @@ class _ReviewEntryState extends State<ReviewEntry> {
     final platform = data?['role'] == 'platform_admin';
     final school = data?['schoolId'];
     final schools = <String>{
-      if (data?['role'] == 'admin' && school is String && school.isNotEmpty) school,
+      if (!AccountV2.strict && data?['role'] == 'admin' && school is String && school.isNotEmpty) school,
       for (final doc in grants.docs)
         if (doc.data()['role'] == 'school_admin' && doc.data()['status'] == 'active'
             && doc.data()['schoolId'] == doc.id) doc.id,

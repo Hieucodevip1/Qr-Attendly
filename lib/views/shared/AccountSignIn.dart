@@ -223,7 +223,8 @@ class _AccountSignInState extends State<AccountSignIn> {
               const SizedBox(height: 18),
               Divider(color: p.border),
               const SizedBox(height: 8),
-              OutlinedButton.icon(
+              if (!AccountV2.strict) OutlinedButton.icon(
+                key: const Key('legacy-account-sign-in'),
                 onPressed: _busy ? null : () => Get.toNamed('/Role', arguments: {'mode': 'Sign In'}),
                 icon: const Icon(Icons.badge_outlined),
                 label: Text('authLegacySignIn'.tr),

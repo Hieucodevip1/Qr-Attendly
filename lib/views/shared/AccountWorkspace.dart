@@ -1,3 +1,4 @@
+import 'package:qr_attendly/config/account_v2.dart';
 import 'package:qr_attendly/views/shared/UserProfilePage.dart';
 import 'package:qr_attendly/views/shared/SchoolAccountSignIn.dart';
 import 'package:qr_attendly/views/shared/InitialDemoPasswordPage.dart';
@@ -207,7 +208,7 @@ class _AccountWorkspaceState extends State<AccountWorkspace> {
   }
 
   Future<void> _activateLegacy(LegacyAccountAccess expected) async {
-    if (_busy) return;
+    if (AccountV2.strict || _busy) return;
     setState(() => _busy = true);
     try {
       final uid = _user?.uid;
@@ -269,7 +270,7 @@ class _AccountWorkspaceState extends State<AccountWorkspace> {
     final request = SchoolMembershipRequest(schoolId: _school, requestedRole: _role);
     if (_requests.any((r) => r.id == request.id) ||
         _memberships.any((m) => m.id == request.id) ||
-        (_legacy?.access?.schoolId == _school &&
+        (!AccountV2.strict && _legacy?.access?.schoolId == _school &&
          _role == (_legacy!.access!.lecturer ? SchoolMembershipRequest.lecturer
              : SchoolMembershipRequest.student))) {
       showAlert('errorTitle'.tr, 'workspaceAlreadyRequested'.tr, Colors.orange);
@@ -320,7 +321,7 @@ class _AccountWorkspaceState extends State<AccountWorkspace> {
   Widget build(BuildContext context) {
     final p = AuthPalette.of(context);
     final verified = _user?.emailVerified == true;
-    final access = _legacy?.access;
+    final access = AccountV2.strict ? null : _legacy?.access;
     final official=_memberships.where((m)=>!m.independent).toList();
     final independent=_memberships.where((m)=>m.independent).toList()
       ..sort((a,b)=>b.independentTerm!.startAt.compareTo(a.independentTerm!.startAt));
@@ -481,6 +482,10 @@ class _AccountWorkspaceState extends State<AccountWorkspace> {
             const SizedBox(height:16),
           ],
           if (_profileError) _notice(p, 'workspaceProfileLoadFailed'.tr, Icons.warning_amber_rounded),
+          if (AccountV2.strict && _legacy?.access != null)
+            _notice(p, profileText('Hồ sơ cũ cần được chuyển sang tài khoản trường mới. Bạn có thể gửi yêu cầu tham gia trường bên dưới.',
+              'Your legacy profile needs migration to the new school workspace. You can request school membership below.'),
+              Icons.info_outline),
           if (access != null) ...[
             Text('workspaceExistingSchool'.tr, style: TextStyle(color: p.ink,
               fontSize: 17, fontWeight: FontWeight.w700)),
@@ -496,7 +501,7 @@ class _AccountWorkspaceState extends State<AccountWorkspace> {
                 trailing: Icon(Icons.chevron_right, color: p.accent),
               )),
             const SizedBox(height: 20),
-          ] else if (!_profileError && _requests.isEmpty && _memberships.isEmpty && !_membershipError) _notice(p,
+          ] else if (!(AccountV2.strict && _legacy?.access != null) && !_profileError && _requests.isEmpty && _memberships.isEmpty && !_membershipError) _notice(p,
             _legacy?.hasLegacyDocuments == true ? 'authProfileUnavailable'.tr : 'workspaceNoSchool'.tr,
             Icons.school_outlined),
           if (!verified) ...[

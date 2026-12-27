@@ -1,0 +1,235 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Account V2 release candidate. Use ONLY with the isolated Account V2
+    // environment until all legacy profiles and attendance are migrated.
+    // New operational data is read/written through authenticated REST only.
+    function accountOpen(uid) {
+      let path = /databases/$(database)/documents/account_controls/$(uid);
+      return !exists(path) || get(path).data.status == 'active';
+    }
+    function passwordReady(uid) {
+      let path = /databases/$(database)/documents/demo_credentials/$(uid);
+      return !exists(path) || get(path).data.get('mustChange', true) == false;
+    }
+    function isSignedIn() {
+      return request.auth != null && accountOpen(request.auth.uid) && passwordReady(request.auth.uid);
+    }
+    function verifiedEmail() {
+      return isSignedIn() && request.auth.token.get('email_verified', false) == true;
+    }
+    function adminPath() {
+      return /databases/$(database)/documents/admins/$(request.auth.uid);
+    }
+    function isPlatformAdmin() {
+      return isSignedIn() && exists(adminPath()) &&
+        get(adminPath()).data.get('role', '') == 'platform_admin';
+    }
+    function verifiedPlatform() {
+      return verifiedEmail() && isPlatformAdmin();
+    }
+    function schoolActive(school) {
+      let path = /databases/$(database)/documents/schools/$(school);
+      return school is string && exists(path) && get(path).data.get('status', 'active') == 'active';
+    }
+    function activeSchoolAdministrator(school) {
+      let path = /databases/$(database)/documents/users/$(request.auth.uid)/school_admins/$(school);
+      return exists(path) && get(path).data.get('role', '') == 'school_admin'
+        && get(path).data.get('status', '') == 'active' && get(path).data.schoolId == school;
+    }
+    function reviewer(school) {
+      return verifiedEmail() && schoolActive(school)
+        && (isPlatformAdmin() || activeSchoolAdministrator(school));
+    }
+    // Public catalogues intentionally contain public metadata only: names,
+    // identifiers and provider identifiers. Roster/config/keys are subcollections
+    // and are never public. Clients cannot create arbitrary catalogue fields.
+    function validNewSchool(id, data) {
+      return id.matches('^[a-z0-9][a-z0-9-]{1,39}$') && !id.matches('^self-[a-f0-9]{32}$')
+        && data.keys().hasAll(['code','name','countryCode','createdAt'])
+        && data.keys().hasOnly(['code','name','countryCode','website','status','createdAt'])
+        && data.code is string && data.code.size() > 0 && data.code.size() <= 40
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 120
+        && data.countryCode is string && data.countryCode.matches('^[A-Z]{2}$')
+        && data.get('website', '') is string
+        && data.get('website', '').size() <= 250
+        && (data.get('website', '') == '' || data.get('website', '').matches('^https://[^ ]+$'))
+        && data.get('status', 'active') == 'active'
+        && data.createdAt == request.time;
+    }
+    match /schools/{id} {
+      allow read: if true;
+      allow create: if verifiedPlatform() && validNewSchool(id, request.resource.data);
+      allow update, delete: if false;
+    }
+    match /departments/{id} { allow read: if true; allow write: if false; }
+    match /faculties/{id} { allow read: if true; allow write: if false; }
+    match /classes/{id} { allow read: if true; allow write: if false; }
+    match /admins/{uid} {
+      allow get: if isSignedIn() && request.auth.uid == uid;
+      allow list, write: if false;
+    }
+
+    match /{parent=**}/school_registration_requests/{id} {
+      allow list: if verifiedPlatform();
+    }
+
+    match /{parent=**}/membership_requests/{id} {
+      allow list: if (isPlatformAdmin() && request.auth.token.get('email_verified', false) == true)
+        || reviewer(resource.data.schoolId);
+    }
+
+    // New identity-to-school onboarding (development only)
+    // Requests do not grant access or modify a legacy profile.
+    match /users/{uid} {
+      allow read, write: if false;
+
+      // School registrations are private to their applicant and verified
+      // platform reviewers. Only approval creates a public catalogue record.
+      match /school_registration_requests/{schoolId} {
+        allow read: if (isSignedIn() && request.auth.uid == uid) || verifiedPlatform();
+
+        function validRegistration(data) {
+          return data.keys().hasAll([
+              'schoolId','name','countryCode','website','representativeName','contactEmail','status','createdAt'
+            ]) && data.keys().hasOnly([
+              'schoolId','name','countryCode','website','representativeName','contactEmail','status','createdAt'
+            ])
+            && data.schoolId == schoolId && !schoolId.matches('^self-[a-f0-9]{32}$') && schoolId.matches('^[a-z0-9][a-z0-9-]{1,39}$')
+            && data.name is string && data.name.size() >= 2 && data.name.size() <= 120
+            && data.countryCode is string && data.countryCode.matches('^(AD|AE|AF|AG|AI|AL|AM|AO|AQ|AR|AS|AT|AU|AW|AX|AZ|BA|BB|BD|BE|BF|BG|BH|BI|BJ|BL|BM|BN|BO|BQ|BR|BS|BT|BV|BW|BY|BZ|CA|CC|CD|CF|CG|CH|CI|CK|CL|CM|CN|CO|CR|CU|CV|CW|CX|CY|CZ|DE|DJ|DK|DM|DO|DZ|EC|EE|EG|EH|ER|ES|ET|FI|FJ|FK|FM|FO|FR|GA|GB|GD|GE|GF|GG|GH|GI|GL|GM|GN|GP|GQ|GR|GS|GT|GU|GW|GY|HK|HM|HN|HR|HT|HU|ID|IE|IL|IM|IN|IO|IQ|IR|IS|IT|JE|JM|JO|JP|KE|KG|KH|KI|KM|KN|KP|KR|KW|KY|KZ|LA|LB|LC|LI|LK|LR|LS|LT|LU|LV|LY|MA|MC|MD|ME|MF|MG|MH|MK|ML|MM|MN|MO|MP|MQ|MR|MS|MT|MU|MV|MW|MX|MY|MZ|NA|NC|NE|NF|NG|NI|NL|NO|NP|NR|NU|NZ|OM|PA|PE|PF|PG|PH|PK|PL|PM|PN|PR|PS|PT|PW|PY|QA|RE|RO|RS|RU|RW|SA|SB|SC|SD|SE|SG|SH|SI|SJ|SK|SL|SM|SN|SO|SR|SS|ST|SV|SX|SY|SZ|TC|TD|TF|TG|TH|TJ|TK|TL|TM|TN|TO|TR|TT|TV|TW|TZ|UA|UG|UM|US|UY|UZ|VA|VC|VE|VG|VI|VN|VU|WF|WS|YE|YT|ZA|ZM|ZW)$')
+            && data.website is string && data.website.size() <= 250 && data.website.matches('^https://[^ ]+$')
+            && data.representativeName is string && data.representativeName.size() >= 2
+            && data.representativeName.size() <= 120
+            && data.contactEmail is string && data.contactEmail.size() <= 254
+            && data.contactEmail == request.auth.token.get('email', '')
+            && data.contactEmail.size() > 0
+            && data.status == 'pending' && data.createdAt == request.time;
+        }
+
+        function approvalCreatesSchoolAndGrant() {
+          let schoolPath = /databases/$(database)/documents/schools/$(schoolId);
+          let grantPath = /databases/$(database)/documents/users/$(uid)/school_admins/$(schoolId);
+          let school = getAfter(schoolPath).data;
+          let grant = getAfter(grantPath).data;
+          return !exists(schoolPath) && !exists(grantPath)
+            && school.keys().hasOnly(['code','name','countryCode','website','status','createdAt'])
+            && school.code == schoolId && school.name == resource.data.name
+            && school.countryCode == resource.data.countryCode && school.website == resource.data.website
+            && school.status == 'active' && school.createdAt == request.time
+            && grant.schoolId == schoolId && grant.role == 'school_admin'
+            && grant.status == 'active' && grant.approvedBy == request.auth.uid;
+        }
+
+        allow create: if verifiedEmail() && request.auth.uid == uid
+          && validRegistration(request.resource.data)
+          && !exists(/databases/$(database)/documents/schools/$(schoolId));
+        allow update: if verifiedPlatform() && request.auth.uid != uid
+          && resource.data.status == 'pending'
+          && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['status','reviewedBy','reviewedAt'])
+          && request.resource.data.reviewedBy == request.auth.uid
+          && request.resource.data.reviewedAt == request.time
+          && (request.resource.data.status == 'rejected' ||
+            (request.resource.data.status == 'approved' && approvalCreatesSchoolAndGrant()));
+        allow delete: if false;
+      }
+
+      match /school_admins/{schoolId} {
+        allow read: if (isSignedIn() && request.auth.uid == uid) || verifiedPlatform();
+
+        function pairedSchoolApproval() {
+          let path = /databases/$(database)/documents/users/$(uid)/school_registration_requests/$(schoolId);
+          let old = get(path).data;
+          let decision = getAfter(path).data;
+          let grant = request.resource.data;
+          return old.status == 'pending' && old.schoolId == schoolId
+            && decision.status == 'approved' && decision.reviewedBy == request.auth.uid
+            && decision.reviewedAt == request.time
+            && grant.keys().hasOnly(['schoolId','role','status','approvedBy','approvedAt'])
+            && grant.schoolId == schoolId && grant.role == 'school_admin'
+            && grant.status == 'active' && grant.approvedBy == request.auth.uid
+            && grant.approvedAt == request.time;
+        }
+
+        allow create: if verifiedPlatform() && request.auth.uid != uid && accountOpen(uid) && pairedSchoolApproval();
+        allow update, delete: if false;
+      }
+
+      match /membership_requests/{requestId} {
+        allow read: if isSignedIn() && request.auth.uid == uid;
+        allow create: if isSignedIn() && request.auth.uid == uid
+          && request.auth.token.get('email_verified', false) == true
+          && request.resource.data.keys().hasOnly([
+            'schoolId', 'requestedRole', 'status', 'createdAt'
+          ])
+          && request.resource.data.keys().hasAll([
+            'schoolId', 'requestedRole', 'status', 'createdAt'
+          ])
+          && request.resource.data.schoolId is string
+          && request.resource.data.schoolId.size() > 0
+          && !request.resource.data.schoolId.matches('^self-[a-f0-9]{32}$')
+          && request.resource.data.requestedRole in ['student', 'lecturer']
+          && requestId == request.resource.data.requestedRole + '__' + request.resource.data.schoolId
+          && request.resource.data.status == 'pending'
+          && request.resource.data.createdAt == request.time
+          && schoolActive(request.resource.data.schoolId);
+        allow get: if reviewer(resource.data.schoolId);
+        allow update: if reviewer(resource.data.schoolId) && request.auth.uid != uid
+          && resource.data.status == 'pending'
+          && resource.data.requestedRole in ['student', 'lecturer']
+          && requestId == resource.data.requestedRole + '__' + resource.data.schoolId
+          && schoolActive(resource.data.schoolId)
+          && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['status','reviewedBy','reviewedAt'])
+          && request.resource.data.reviewedBy == request.auth.uid
+          && request.resource.data.reviewedAt == request.time
+          && (request.resource.data.status == 'rejected' ||
+            (request.resource.data.status == 'approved' &&
+              !exists(/databases/$(database)/documents/users/$(uid)/memberships/$(requestId)) &&
+              getAfter(/databases/$(database)/documents/users/$(uid)/memberships/$(requestId)).data.status == 'active'));
+        allow delete: if false;
+      }
+
+      match /memberships/{membershipId} {
+        allow read: if isSignedIn() && request.auth.uid == uid;
+        function pairedApproval() {
+          let path = /databases/$(database)/documents/users/$(uid)/membership_requests/$(membershipId);
+          let old = get(path).data;
+          let decision = getAfter(path).data;
+          let grant = request.resource.data;
+          return old.status == 'pending' && decision.status == 'approved'
+            && old.schoolId == decision.schoolId && old.requestedRole == decision.requestedRole
+            && membershipId == old.requestedRole + '__' + old.schoolId
+            && decision.reviewedBy == request.auth.uid && decision.reviewedAt == request.time
+            && grant.keys().hasOnly(['schoolId','role','status','approvedBy','approvedAt'])
+            && grant.schoolId == old.schoolId && grant.role == old.requestedRole
+            && grant.role in ['student','lecturer'] && grant.status == 'active'
+            && grant.approvedBy == request.auth.uid && grant.approvedAt == request.time;
+        }
+        allow create: if reviewer(request.resource.data.schoolId)
+          && request.auth.uid != uid && accountOpen(uid) && pairedApproval();
+        allow update, delete: if false;
+      }
+    }
+
+    // Owner-only point reads allow existing accounts to be identified for
+    // migration. No public ID/email lookup, collection scan or client mutation.
+    match /students/{uid} {
+      allow get: if isSignedIn() && request.auth.uid == uid;
+      allow list, write: if false;
+    }
+    match /lectures/{uid} {
+      allow get: if isSignedIn() && request.auth.uid == uid;
+      allow list, write: if false;
+    }
+
+    // Deny everything not explicitly granted above, including both old and
+    // new operational records: attendance, QR secrets, timetable projections,
+    // notifications, private profile, push tokens, review rows, school
+    // integrations, identity indexes, account controls and worker state.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
