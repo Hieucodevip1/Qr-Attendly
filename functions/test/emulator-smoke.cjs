@@ -75,6 +75,26 @@ async function main() {
     return fetch(base+prefix+'/attendance/'+action,{method:'POST',
       headers:{Authorization:'Bearer '+idToken,'Content-Type':'application/json'},body:JSON.stringify(body)});
   }
+  async function notification(action,idToken,body){
+    return fetch(base+prefix+'/notifications/'+action,{method:'POST',
+      headers:{Authorization:'Bearer '+idToken,'Content-Type':'application/json'},body:JSON.stringify(body)});
+  }
+  const studentRole={role:'student'};
+  const prefs=await notification('preferences',student,{...studentRole,remindersEnabled:true,reminderMinutes:15});
+  assert.equal(prefs.status,200);
+  assert.equal((await prefs.json()).reminderMinutes,15);
+  const personal=await notification('lesson-settings',student,{...studentRole,lessonId:id,enabled:false});
+  assert.equal(personal.status,200);
+  const personalData=await personal.json();
+  assert.equal(personalData.classScoped,true);
+  assert.equal(personalData.classEnabled,false);
+  const teaching=await notification('lesson-settings',lecturer,{role:'lecturer',lessonId:id});
+  assert.equal(teaching.status,200);
+  assert.equal((await teaching.json()).classEnabled,true);
+  assert.equal((await notification('lesson-settings',student,{role:'lecturer',lessonId:id})).status,403);
+  await notification('preferences',student,{...studentRole,remindersEnabled:false});
+  const persisted=await notification('lesson-settings',student,{...studentRole,lessonId:id});
+  assert.equal((await persisted.json()).classEnabled,false);
   const loc={latitude:13,longitude:109,accuracy:5,mocked:false};
   const settings={lessonId:'demo-01',radius:50,durationMinutes:5,lateAfterMinutes:2,...loc};
   assert.equal((await attendance('open',student,settings)).status,403);

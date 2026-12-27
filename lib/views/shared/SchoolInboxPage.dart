@@ -10,6 +10,7 @@ import 'package:qr_attendly/services/WorkspacePush.dart';
 import 'package:qr_attendly/views/shared/AuthShell.dart';
 import 'package:qr_attendly/views/shared/AttendancePages.dart';
 import 'package:qr_attendly/views/shared/LeaveRequestsPage.dart';
+import 'package:qr_attendly/views/shared/SchoolSchedulePanel.dart';
 
 class SchoolInboxPage extends StatefulWidget {
   final String uid,schoolId,role,schoolName;
@@ -148,6 +149,12 @@ class _SchoolInboxPageState extends State<SchoolInboxPage> with WidgetsBindingOb
   Future<void> _setReminder(bool value)async{
     if(await _change(()=>_service.reminders(value)))await _load();
   }
+  Future<void> _setLead(int? value)async{
+    if(value!=null&&await _change(()=>_service.reminderMinutes(value)))await _load();
+  }
+  Future<void> _setOpenReminder(bool value)async{
+    if(await _change(()=>_service.openReminder(value)))await _load();
+  }
   Future<void> _setPush(bool value)async{
     if(_busy||_loading)return;
     setState((){_busy=true;_error=null;});
@@ -169,6 +176,11 @@ class _SchoolInboxPageState extends State<SchoolInboxPage> with WidgetsBindingOb
       }else if(item.type.startsWith('leave_')){
         page=LeaveLessonPage(uid:widget.uid,schoolId:widget.schoolId,role:widget.role,
           lessonId:item.lessonId,lessonTitle:item.lessonTitle);
+      }else if(item.type=='schedule_reminder'){
+        final p=AuthPalette.of(context);
+        page=Scaffold(backgroundColor:p.background,appBar:AppBar(title:Text('inboxViewTimetable'.tr)),
+          body:SafeArea(child:SingleChildScrollView(padding:const EdgeInsets.all(16),child:SchoolSchedulePanel(
+            uid:widget.uid,schoolId:widget.schoolId,role:widget.role,schoolName:widget.schoolName))));
       }else if(item.type=='lesson_reminder'){
         page=AttendanceLecturerPage(uid:widget.uid,schoolId:widget.schoolId,lessonId:item.lessonId,lessonTitle:item.lessonTitle);
       }
@@ -228,14 +240,32 @@ class _SchoolInboxPageState extends State<SchoolInboxPage> with WidgetsBindingOb
           if(_loading||_busy)const Padding(padding:EdgeInsets.symmetric(vertical:8),child:LinearProgressIndicator()),
           if(_error!=null)Padding(padding:const EdgeInsets.symmetric(vertical:8),child:AuthInlineFeedback(message:_error!)),
           if(_notice!=null)Padding(padding:const EdgeInsets.only(top:8),child:AuthInlineFeedback(message:_notice!,success:true)),
-          if(widget.role=='lecturer'&&data!=null)...[
+          if(data!=null)...[
             const SizedBox(height:10),
-            _panel(p,SwitchListTile(contentPadding:EdgeInsets.zero,
-              title:Text('inboxReminders'.tr,style:TextStyle(color:p.ink,fontWeight:FontWeight.w700)),
-              subtitle:Text((data.schoolRemindersEnabled?'inboxReminderHint':'inboxReminderSchoolOff').tr,
-                style:TextStyle(color:p.muted)),
-              value:data.remindersEnabled&&data.schoolRemindersEnabled,
-              onChanged:disabled||!data.schoolRemindersEnabled?null:_setReminder)),
+            _panel(p,Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+              SwitchListTile(key:const Key('inbox-reminders'),contentPadding:EdgeInsets.zero,
+                title:Text((widget.role=='lecturer'?'inboxReminders':'inboxStudentReminders').tr,
+                  style:TextStyle(color:p.ink,fontWeight:FontWeight.w700)),
+                subtitle:Text((data.schoolRemindersEnabled?'inboxReminderHint':'inboxReminderSchoolOff').tr,
+                  style:TextStyle(color:p.muted)),
+                value:data.remindersEnabled&&data.schoolRemindersEnabled,
+                onChanged:disabled||!data.schoolRemindersEnabled?null:_setReminder),
+              if(data.remindersEnabled&&data.schoolRemindersEnabled)...[
+                const SizedBox(height:8),
+                Text('inboxReminderLead'.tr,style:TextStyle(color:p.ink,fontWeight:FontWeight.w600)),
+                DropdownButton<int>(key:const Key('inbox-reminder-lead'),isExpanded:true,
+                  value:data.reminderMinutes,dropdownColor:p.panel,style:TextStyle(color:p.ink),
+                  items:reminderLeadOptions.map((minutes)=>DropdownMenuItem(value:minutes,
+                    child:Text('inboxReminderMinutes'.trArgs([minutes.toString()])))).toList(),
+                  onChanged:disabled?null:_setLead),
+                if(widget.role=='lecturer')SwitchListTile(key:const Key('inbox-open-reminder'),
+                  contentPadding:EdgeInsets.zero,
+                  title:Text('inboxOpenReminder'.tr,style:TextStyle(color:p.ink,fontWeight:FontWeight.w600)),
+                  subtitle:Text('inboxOpenReminderHint'.tr,style:TextStyle(color:p.muted)),
+                  value:data.openReminderEnabled,onChanged:disabled?null:_setOpenReminder),
+                Text('inboxClassReminderHint'.tr,style:TextStyle(color:p.muted,fontSize:13)),
+              ],
+            ])),
           ],
           const SizedBox(height:10),
           if(WorkspacePush.supported)
@@ -267,6 +297,7 @@ class _SchoolInboxPageState extends State<SchoolInboxPage> with WidgetsBindingOb
     final icon=switch(item.type){
       'attendance_open'=>Icons.qr_code_scanner_rounded,
       'lesson_reminder'=>Icons.alarm_rounded,
+      'schedule_reminder'=>Icons.alarm_rounded,
       'leave_approved'=>Icons.check_circle_outline,
       'leave_rejected'=>Icons.cancel_outlined,
       _=>Icons.event_note_outlined,
@@ -278,9 +309,14 @@ class _SchoolInboxPageState extends State<SchoolInboxPage> with WidgetsBindingOb
           child:Icon(icon,color:p.accent)),
         const SizedBox(width:12),
         Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-          Text(('inboxType_'+item.type).tr,style:TextStyle(color:p.ink,fontWeight:FontWeight.w800,fontSize:16)),
+          Text((item.type=='schedule_reminder'&&widget.role=='lecturer'?'inboxType_teaching_reminder':'inboxType_'+item.type).tr,style:TextStyle(color:p.ink,fontWeight:FontWeight.w800,fontSize:16)),
           const SizedBox(height:4),
           Text(item.lessonTitle,style:TextStyle(color:p.ink)),
+          if(item.lessonSectionCode.isNotEmpty)
+            Text(item.lessonSectionCode,style:TextStyle(color:p.muted)),
+          if(item.lessonStartAt!=null)
+            Text('inboxLessonStarts'.trArgs([DateFormat('dd/MM/yyyy HH:mm').format(item.lessonStartAt!.toLocal())]),
+              style:TextStyle(color:p.ink)),
           const SizedBox(height:4),
           Text(DateFormat('dd/MM/yyyy HH:mm').format(item.createdAt.toLocal()),style:TextStyle(color:p.muted,fontSize:12)),
         ])),
@@ -298,7 +334,7 @@ class _SchoolInboxPageState extends State<SchoolInboxPage> with WidgetsBindingOb
         Wrap(spacing:8,runSpacing:6,children:[
           if(actionable)FilledButton(onPressed:disabled?null:()=>_open(item),
             style:FilledButton.styleFrom(backgroundColor:p.button,foregroundColor:Colors.white),
-            child:Text((scan?'dashboardScan':item.type=='lesson_reminder'?'attOpen':'inboxView').tr)),
+            child:Text((scan?'dashboardScan':item.type=='lesson_reminder'?'attOpen':item.type=='schedule_reminder'?'inboxViewTimetable':'inboxView').tr)),
           if(!item.read)OutlinedButton(onPressed:disabled?null:()=>_open(item,markOnly:true),
             style:OutlinedButton.styleFrom(foregroundColor:p.accent,side:BorderSide(color:p.accent),
               textStyle:const TextStyle(fontWeight:FontWeight.w700)),

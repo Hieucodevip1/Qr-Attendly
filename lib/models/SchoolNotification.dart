@@ -1,26 +1,31 @@
 class SchoolNotification {
-  static const types={'attendance_open','leave_submitted','leave_approved','leave_rejected','lesson_reminder'};
+  static const types={'attendance_open','leave_submitted','leave_approved','leave_rejected','lesson_reminder','schedule_reminder'};
   final String id,type,lessonId,lessonTitle;
   final DateTime createdAt;
-  final DateTime? expiresAt;
+  final DateTime? expiresAt,lessonStartAt;
+  final String lessonSectionCode;
   final bool read,canScan;
 
   const SchoolNotification({required this.id,required this.type,required this.lessonId,
-    required this.lessonTitle,required this.createdAt,required this.read,required this.canScan,this.expiresAt});
+    required this.lessonTitle,required this.createdAt,required this.read,required this.canScan,this.expiresAt,this.lessonStartAt,this.lessonSectionCode=''});
 
   factory SchoolNotification.fromJson(Map<String,dynamic> json){
     final id=json['id'],type=json['type'],lessonId=json['lessonId'],title=json['lessonTitle'];
     final created=DateTime.tryParse(json['createdAt']?.toString()??'');
     final expires=DateTime.tryParse(json['expiresAt']?.toString()??'');
+    final start=DateTime.tryParse(json['lessonStartAt']?.toString()??'');
+    final section=json['lessonSectionCode'];
     if(id is! String||!RegExp(r'^[a-f0-9]{64}$').hasMatch(id)||type is! String||!types.contains(type)||
       lessonId is! String||!RegExp(r'^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$').hasMatch(lessonId)||
       title is! String||title.length>180||created==null||!created.isUtc||
       json['read'] is! bool||json['canScan'] is! bool||
-      (type=='attendance_open'&&(expires==null||!expires.isUtc))){
+      (type=='attendance_open'&&(expires==null||!expires.isUtc))||
+      (type=='schedule_reminder'&&(start==null||!start.isUtc))){
       throw const FormatException('Invalid notification.');
     }
     return SchoolNotification(id:id,type:type,lessonId:lessonId,lessonTitle:title,createdAt:created,
-      read:json['read'] as bool,canScan:type=='attendance_open'&&json['canScan']==true,expiresAt:expires);
+      read:json['read'] as bool,canScan:type=='attendance_open'&&json['canScan']==true,expiresAt:expires,
+      lessonStartAt:start?.isUtc==true?start:null,lessonSectionCode:section is String&&section.length<=80?section:'');
   }
 
   bool scanAvailable(DateTime now)=>canScan&&expiresAt!=null&&now.isBefore(expiresAt!);
@@ -29,9 +34,11 @@ class SchoolNotification {
 class SchoolInbox {
   final List<SchoolNotification> items;
   final bool remindersEnabled,schoolRemindersEnabled,truncated;
-  final int unread;
+  final int unread,reminderMinutes;
+  final bool openReminderEnabled;
   const SchoolInbox({required this.items,required this.remindersEnabled,
-    required this.schoolRemindersEnabled,required this.truncated,required this.unread});
+    required this.schoolRemindersEnabled,required this.truncated,required this.unread,
+    this.reminderMinutes=10,this.openReminderEnabled=true});
   factory SchoolInbox.fromJson(Map<String,dynamic> json,{required String schoolId,required String role}){
     final rows=json['items'];
     if(json['schoolId']!=schoolId||json['role']!=role||rows is! List||rows.length>50||
@@ -41,15 +48,35 @@ class SchoolInbox {
     final items=rows.map((r){
       if(r is! Map<String,dynamic>)throw const FormatException('Invalid inbox row.');
       final n=SchoolNotification.fromJson(r);
-      if(role=='lecturer'&&!['leave_submitted','lesson_reminder'].contains(n.type)||
-        role=='student'&&!['leave_approved','leave_rejected','attendance_open'].contains(n.type)){
+      if(role=='lecturer'&&!['leave_submitted','lesson_reminder','schedule_reminder'].contains(n.type)||
+        role=='student'&&!['leave_approved','leave_rejected','attendance_open','schedule_reminder'].contains(n.type)){
         throw const FormatException('Invalid inbox role.');
       }
       return n;
     }).toList(growable:false);
     return SchoolInbox(items:List.unmodifiable(items),remindersEnabled:json['remindersEnabled'] as bool,
       schoolRemindersEnabled:json['schoolRemindersEnabled'] as bool,truncated:json['truncated']==true,
-      unread:items.where((n)=>!n.read).length);
+      unread:items.where((n)=>!n.read).length,
+      reminderMinutes:reminderLead(json['reminderMinutes']),openReminderEnabled:json['openReminderEnabled']!=false);
+  }
+}
+
+const reminderLeadOptions=[5,10,15,30];
+int reminderLead(Object? value)=>value is int&&reminderLeadOptions.contains(value)?value:10;
+
+/// Server-derived class/occurrence scope, never inferred by the client.
+class LessonReminderSettings {
+  final bool classScoped,classEnabled,remindersEnabled,schoolRemindersEnabled;
+  final int reminderMinutes;
+  const LessonReminderSettings({required this.classScoped,required this.classEnabled,
+    required this.remindersEnabled,required this.schoolRemindersEnabled,required this.reminderMinutes});
+  factory LessonReminderSettings.fromJson(Map<String,dynamic> json,{required String lessonId}){
+    if(json['lessonId']!=lessonId||
+      ['classScoped','classEnabled','remindersEnabled','schoolRemindersEnabled'].any((key)=>json[key] is! bool)||
+      !reminderLeadOptions.contains(json['reminderMinutes']))throw const FormatException('Invalid lesson reminder settings.');
+    return LessonReminderSettings(classScoped:json['classScoped'] as bool,classEnabled:json['classEnabled'] as bool,
+      remindersEnabled:json['remindersEnabled'] as bool,schoolRemindersEnabled:json['schoolRemindersEnabled'] as bool,
+      reminderMinutes:reminderLead(json['reminderMinutes']));
   }
 }
 

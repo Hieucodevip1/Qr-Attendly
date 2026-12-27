@@ -6,6 +6,7 @@ import 'package:qr_attendly/models/SchoolNotification.dart';
 import 'package:qr_attendly/services/SchoolInboxService.dart';
 import 'package:qr_attendly/translations/AppTranslations.dart';
 import 'package:qr_attendly/views/shared/SchoolInboxPage.dart';
+import 'package:qr_attendly/views/shared/LessonReminderTile.dart';
 
 class FakeInbox extends SchoolInboxService {
   FakeInbox(String role) : super(uid: 'test-user', schoolId: 'demo-school', role: role) {
@@ -20,9 +21,23 @@ class FakeInbox extends SchoolInboxService {
   }
   final items=<SchoolNotification>[];
   final hidden=<String,SchoolNotification>{};
+  bool master=false,open=true,personal=true;
+  int minutes=10;
+  @override
+  Future<void> reminders(bool enabled)async{master=enabled;}
+  @override
+  Future<void> reminderMinutes(int value)async{minutes=value;}
+  @override
+  Future<void> openReminder(bool enabled)async{open=enabled;}
+  @override
+  Future<LessonReminderSettings> lessonSettings(String lessonId,{bool? enabled})async{
+    if(enabled!=null)personal=enabled;
+    return LessonReminderSettings(classScoped:true,classEnabled:personal,remindersEnabled:master,
+      schoolRemindersEnabled:true,reminderMinutes:minutes);
+  }
   @override
   Future<SchoolInbox> list() async=>SchoolInbox(
-    items: List.unmodifiable(items), remindersEnabled: false,
+    items: List.unmodifiable(items), remindersEnabled: master,reminderMinutes:minutes,openReminderEnabled:open,
     schoolRemindersEnabled: true, truncated: false,
     unread: items.where((item)=>!item.read).length,
   );
@@ -62,6 +77,59 @@ class FakeInbox extends SchoolInboxService {
   }
 }
 void main(){
+  testWidgets('student master and lead settings, per-class setting survives master off', (tester)async{
+    final service=FakeInbox('student');
+    await tester.pumpWidget(GetMaterialApp(translations:AppTranslations(),locale:const Locale('en','US'),
+      home:SchoolInboxPage(uid:service.uid,schoolId:service.schoolId,role:service.role,
+        schoolName:'Demo school',service:service)));
+    await tester.pumpAndSettle();
+    final master=find.byKey(const Key('inbox-reminders'));
+    expect(tester.widget<SwitchListTile>(master).value,isFalse);
+    await tester.tap(master);
+    await tester.pumpAndSettle();
+    expect(service.master,isTrue);
+    final lead=find.byKey(const Key('inbox-reminder-lead'));
+    await tester.tap(lead);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('15 minutes').last);
+    await tester.pumpAndSettle();
+    expect(service.minutes,15);
+    expect(find.byKey(const Key('inbox-open-reminder')),findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+    await tester.pumpWidget(GetMaterialApp(translations:AppTranslations(),locale:const Locale('en','US'),
+      home:Scaffold(body:LessonReminderTile(lessonId:'demo-01',service:service))));
+    await tester.pumpAndSettle();
+    final lesson=find.byKey(const Key('lesson-reminder-switch'));
+    await tester.tap(lesson);
+    await tester.pumpAndSettle();
+    expect(service.personal,isFalse);
+    service.master=false;
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+    await tester.pumpWidget(GetMaterialApp(translations:AppTranslations(),locale:const Locale('en','US'),
+      home:Scaffold(body:LessonReminderTile(lessonId:'demo-01',service:service))));
+    await tester.pumpAndSettle();
+    expect(tester.widget<SwitchListTile>(lesson).value,isFalse);
+    expect(tester.widget<SwitchListTile>(lesson).onChanged,isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+  testWidgets('lecturer can turn off attendance-open reminder without turning off teaching reminders',(tester)async{
+    final service=FakeInbox('lecturer')..master=true;
+    await tester.pumpWidget(GetMaterialApp(translations:AppTranslations(),locale:const Locale('en','US'),
+      home:SchoolInboxPage(uid:service.uid,schoolId:service.schoolId,role:service.role,
+        schoolName:'Demo school',service:service)));
+    await tester.pumpAndSettle();
+    final open=find.byKey(const Key('inbox-open-reminder'));
+    await tester.ensureVisible(open);
+    await tester.pumpAndSettle();
+    await tester.tap(open);
+    await tester.pumpAndSettle();
+    expect(service.open,isFalse);
+    expect(service.master,isTrue);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   for(final role in ['student','lecturer']){
     testWidgets('personal inbox $role filters, deletes, undoes and confirms bulk actions', (tester)async{
       tester.view.physicalSize=const Size(320,700);

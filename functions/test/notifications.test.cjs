@@ -1,7 +1,7 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict');
 const {parseNotifications,parsePushDevice,writeNotification,createReminder,createNotificationRepository,
-  createPushDeviceRepository,deliverNotification,pushMessage,reminderDue}=require('../src/notifications.cjs');
+  createPushDeviceRepository,deliverNotification,pushMessage,reminderDue,createDueReminders,scheduleDue,reminderScope,runReminders}=require('../src/notifications.cjs');
 const {createApiHandler}=require('../src/api.cjs');
 const schoolId='school-a',base='schools/'+schoolId,teacher='teacher',student='student',lessonId='lesson-1';
 const when=Date.parse('2026-12-27T02:00:00Z'),clock=()=>new Date(when);
@@ -13,21 +13,21 @@ function fixture(){
     member(teacher,'lecturer'),member(student,'student'),member('outsider','student')]);
   function ref(path){return {path,id:path.split('/').at(-1),
     collection:n=>query(path+'/'+n),doc:n=>ref(path+'/'+n),get:async()=>get(ref(path))};}
-  function query(path,filters=[],sort=null,size=Infinity){
-    return {...ref(path),kind:'query',filters,sort,size,
-      where:(key,op,v)=>query(path,[...filters,[key,op,v]],sort,size),
-      orderBy:(key,dir='asc')=>query(path,filters,[key,dir],size),
-      limit:n=>query(path,filters,sort,n),get:async()=>get(query(path,filters,sort,size))};
+  function query(path,filters=[],sort=null,size=Infinity,group=false){
+    return {...ref(path),kind:'query',filters,sort,size,group,
+      where:(key,op,v)=>query(path,[...filters,[key,op,v]],sort,size,group),
+      orderBy:(key,dir='asc')=>query(path,filters,[key,dir],size,group),
+      limit:n=>query(path,filters,sort,n,group),get:async()=>get(query(path,filters,sort,size,group))};
   }
   function snap(path){return {id:path.split('/').at(-1),ref:ref(path),exists:docs.has(path),data:()=>docs.get(path)};}
   function get(r){
     if(r.kind!=='query')return snap(r.path);
-    let rows=[...docs.keys()].filter(p=>p.startsWith(r.path+'/')&&p.split('/').length===r.path.split('/').length+1)
+    let rows=[...docs.keys()].filter(p=>r.group?p.split('/').at(-2)===r.path:p.startsWith(r.path+'/')&&p.split('/').length===r.path.split('/').length+1)
       .map(snap).filter(d=>r.filters.every(([k,op,v])=>op==='=='?d.data()[k]===v:d.data()[k]!=null&&(op==='>='?d.data()[k]>=v:d.data()[k]<=v)));
     if(r.sort){const [k,dir]=r.sort;rows=rows.filter(d=>d.data()[k]!==undefined);rows.sort((a,b)=>(a.data()[k]-b.data()[k])*(dir==='desc'?-1:1));}
     return {docs:rows.slice(0,r.size)};
   }
-  const db={collection:query,runTransaction:async fn=>{
+  const db={collection:query,collectionGroup:n=>query(n,[],null,Infinity,true),runTransaction:async fn=>{
     const changes=[];
     const result=await fn({get:async r=>get(r),
       create:(r,d)=>{assert.equal(docs.has(r.path),false);changes.push(()=>docs.set(r.path,d));},
@@ -45,7 +45,12 @@ function fixture(){
 test('strict client input rejects forged recipient, role, type and arbitrary push payload',()=>{
   assert.throws(()=>parseNotifications('list',{role:'student',uid:student}));
   assert.throws(()=>parseNotifications('read',{role:'student',id:'../private'}));
-  assert.throws(()=>parseNotifications('preferences',{role:'student',remindersEnabled:true}));
+  assert.deepEqual(parseNotifications('preferences',{role:'student',remindersEnabled:true}),{role:'student',remindersEnabled:true});
+  assert.throws(()=>parseNotifications('preferences',{role:'student',openReminderEnabled:true}));
+  assert.throws(()=>parseNotifications('preferences',{role:'lecturer',reminderMinutes:7}));
+  assert.throws(()=>parseNotifications('preferences',{role:'student'}));
+  assert.throws(()=>parseNotifications('lesson-settings',{role:'student',lessonId:'../wrong'}));
+  assert.throws(()=>parseNotifications('lesson-settings',{role:'student',lessonId,enabled:true,classKey:'forged'}));
   assert.throws(()=>parsePushDevice({action:'register',token,language:'vi',uid:teacher}));
   assert.throws(()=>parsePushDevice({action:'register',token,language:'other'}));
 });
@@ -147,6 +152,12 @@ test('notification REST uses verified identity, role and tenant; token endpoint 
   assert.equal(calls.at(-1)[2],'hide');
   assert.equal((await send(student,bulk,{role:'student'})).status,200);
   assert.equal(calls.at(-1)[2],'hide-read');
+  const settings=path.replace('/list','/lesson-settings');
+  assert.equal((await send(student,settings,{role:'student',lessonId,enabled:false})).status,200);
+  assert.equal(calls.at(-1)[2],'lesson-settings');
+  assert.equal((await send(student,settings,{role:'lecturer',lessonId,enabled:true})).status,403);
+  assert.equal((await send(student,settings,{role:'student',lessonId,uid:teacher})).status,400);
+  assert.equal((await send(student,path.replace('/list','/preferences'),{role:'student',reminderMinutes:30})).status,200);
 });
 
 test('personal soft delete, no hidden push, safe undo and no cross-role or cross-user changes',async()=>{
@@ -235,4 +246,145 @@ test('hidden teaching reminder stays deduplicated and malformed mutation inputs 
   assert.throws(()=>parseNotifications('read-all',{...scope,schoolId}));
   assert.deepEqual(parseNotifications('restore',{...scope,ids:[id],operationId:removed.operationId}),
     {...scope,ids:[id],operationId:removed.operationId});
+});
+
+const upcoming={...lesson,academicYear:'2026-2027',semester:'HK1',courseCode:'CS101',sectionCode:'CS101-01',
+  startAt:new Date(when+9*60000),endAt:new Date(when+69*60000)};
+const lessonPath=id=>base+'/timetable_sessions/'+id;
+test('role scoped preferences preserve legacy lecturer setting, default off for students and partial updates',async()=>{
+  const {docs,run}=fixture();
+  docs.set(...member(teacher,'student'));
+  docs.set(base+'/notification_preferences/'+teacher,{remindersEnabled:true});
+  const lecturer=await run(teacher,schoolId,'list',{role:'lecturer'});
+  assert.equal(lecturer.remindersEnabled,true);
+  assert.equal(lecturer.openReminderEnabled,true);
+  assert.equal((await run(teacher,schoolId,'list',{role:'student'})).remindersEnabled,false);
+  await run(teacher,schoolId,'preferences',{role:'lecturer',reminderMinutes:15,openReminderEnabled:false});
+  await run(teacher,schoolId,'preferences',{role:'student',remindersEnabled:true,reminderMinutes:5});
+  const l=await run(teacher,schoolId,'list',{role:'lecturer'});
+  assert.equal(l.remindersEnabled,true);
+  assert.equal(l.reminderMinutes,15);
+  assert.equal(l.openReminderEnabled,false);
+  assert.equal((await run(teacher,schoolId,'list',{role:'student'})).reminderMinutes,5);
+  await run(teacher,schoolId,'preferences',{role:'lecturer',remindersEnabled:false});
+  assert.equal((await run(teacher,schoolId,'list',{role:'lecturer'})).remindersEnabled,false);
+  assert.equal((await run(teacher,schoolId,'list',{role:'student'})).remindersEnabled,true);
+});
+test('class setting uses canonical assigned section across occurrences, never title or another school/role',async()=>{
+  const {run,docs}=fixture();
+  docs.set(lessonPath(lessonId),upcoming);
+  docs.set(lessonPath('same-section'),{...upcoming,title:'Renamed course'});
+  docs.set(lessonPath('different-section'),{...upcoming,sectionCode:'CS101-02'});
+  docs.set(lessonPath('next-year'),{...upcoming,academicYear:'2027-2028'});
+  docs.set(lessonPath('old-1'),lesson);
+  docs.set(lessonPath('old-2'),lesson);
+  const set=(uid,role,id,enabled)=>run(uid,schoolId,'lesson-settings',{role,lessonId:id,...(enabled===undefined?{}:{enabled})});
+  assert.equal((await set(student,'student',lessonId,false)).classScoped,true);
+  assert.equal((await set(student,'student','same-section')).classEnabled,false);
+  assert.equal((await set(student,'student','different-section')).classEnabled,true);
+  assert.equal((await set(student,'student','next-year')).classEnabled,true);
+  assert.equal((await set(teacher,'lecturer',lessonId)).classEnabled,true);
+  await assert.rejects(set('outsider','student',lessonId,false),e=>e.code==='LESSON_NOT_FOUND');
+  await assert.rejects(run(student,'school-b','lesson-settings',{role:'student',lessonId,enabled:false}),e=>e.code==='MEMBERSHIP_REQUIRED');
+  assert.equal((await set(student,'student','old-1',false)).classScoped,false);
+  assert.equal((await set(student,'student','old-2')).classEnabled,true);
+  await run(student,schoolId,'preferences',{role:'student',remindersEnabled:true});
+  await run(student,schoolId,'preferences',{role:'student',remindersEnabled:false});
+  await run(student,schoolId,'preferences',{role:'student',remindersEnabled:true});
+  assert.equal((await set(student,'student','same-section')).classEnabled,false);
+  assert.notEqual(reminderScope(upcoming,lessonId).key,reminderScope({...upcoming,sectionCode:'CS101-02'},lessonId).key);
+});
+test('due reminders check master, class, lead, roster and membership; one event per role and occurrence',async()=>{
+  const {db,docs,events,run}=fixture();
+  docs.set(lessonPath(lessonId),{...upcoming,studentUids:[student,'revoked',student]});
+  docs.set('users/revoked/memberships/student__'+schoolId,{schoolId,role:'student',status:'revoked'});
+  await run(student,schoolId,'preferences',{role:'student',remindersEnabled:true});
+  await run(teacher,schoolId,'preferences',{role:'lecturer',remindersEnabled:true,reminderMinutes:5});
+  assert.equal(scheduleDue(upcoming,when,10),true);
+  assert.equal(scheduleDue(upcoming,when,5),false);
+  assert.equal(scheduleDue(upcoming,when+9*60000,10),false);
+  assert.equal(await createDueReminders(db,schoolId,lessonId,clock),1);
+  assert.equal(await createDueReminders(db,schoolId,lessonId,clock),0);
+  assert.equal(events()[0][1].role,'student');
+  assert.equal(events()[0][1].type,'schedule_reminder');
+  const row=(await run(student,schoolId,'list',{role:'student'})).items[0];
+  assert.equal(row.lessonStartAt,upcoming.startAt.toISOString());
+  assert.equal(row.lessonSectionCode,'CS101-01');
+  const later=()=>new Date(when+4*60000);
+  assert.equal(await createDueReminders(db,schoolId,lessonId,later),1);
+  assert.equal(events().length,2);
+  // Next lesson same section is muted for student; teaching remains on.
+  docs.set(lessonPath('other'),upcoming);
+  await run(student,schoolId,'lesson-settings',{role:'student',lessonId,enabled:false});
+  await run(teacher,schoolId,'preferences',{role:'lecturer',reminderMinutes:10});
+  assert.equal(await createDueReminders(db,schoolId,'other',clock),1);
+  assert.equal(events().filter(([,d])=>d.role==='student').length,1);
+  docs.set(base+'/api_config/notifications',{remindersEnabled:false});
+  docs.set(lessonPath('blocked'),upcoming);
+  assert.equal(await createDueReminders(db,schoolId,'blocked',clock),0);
+});
+test('scheduler processes upcoming classes and isolated failed lessons; no QR writes',async()=>{
+  const {db,docs,events,run}=fixture();
+  docs.set(lessonPath(lessonId),upcoming);
+  docs.set(lessonPath('broken'),upcoming);
+  await run(student,schoolId,'preferences',{role:'student',remindersEnabled:true});
+  const original=db.runTransaction;
+  db.runTransaction=async fn=>original(tx=>fn({...tx,get:async r=>{
+    if(r.path===lessonPath('broken'))throw new Error('temporary read failure');
+    return tx.get(r);
+  }}));
+  const result=await runReminders(db,clock);
+  assert.deepEqual(result,{processed:2,created:1,failed:1,truncated:false});
+  assert.equal(events().length,1);
+  assert.equal([...docs.keys()].some(p=>p.includes('/attendance_rounds/')),false);
+});
+test('switching off a class or master suppresses queued push without touching other event types',async()=>{
+  const {db,docs,device,add,events,ref,run}=fixture();
+  docs.set(lessonPath(lessonId),upcoming);
+  await device(student,{action:'register',token,language:'vi'});
+  await run(student,schoolId,'preferences',{role:'student',remindersEnabled:true});
+  assert.equal(await createDueReminders(db,schoolId,lessonId,clock),1);
+  const reminder=ref(events()[0][0]);
+  await run(student,schoolId,'lesson-settings',{role:'student',lessonId,enabled:false});
+  const sent=[];
+  await deliverNotification(db,m=>sent.push(m),reminder,{now:clock});
+  assert.equal(sent.length,0);
+  await run(student,schoolId,'preferences',{role:'student',remindersEnabled:false});
+  await add('leave_approved',student,'student');
+  const leave=ref(events().find(([,d])=>d.type==='leave_approved')[0]);
+  await deliverNotification(db,m=>sent.push(m),leave,{now:clock});
+  assert.equal(sent.length,1);
+  assert.equal(events().length,2);
+});
+test('lecturer can disable opening reminder independently; rescheduled or started lesson suppresses stale pre-class push',async()=>{
+  const {db,docs,device,events,ref,run}=fixture();
+  docs.set(lessonPath(lessonId),upcoming);
+  await device(teacher,{action:'register',token,language:'en'});
+  await run(teacher,schoolId,'preferences',{role:'lecturer',remindersEnabled:true,openReminderEnabled:false});
+  assert.equal(await createDueReminders(db,schoolId,lessonId,clock),1);
+  let sent=0;
+  const target=ref(events()[0][0]);
+  docs.set(lessonPath(lessonId),{...upcoming,startAt:new Date(when+8*60000)});
+  await deliverNotification(db,async()=>sent++,target,{now:clock});
+  assert.equal(sent,0);
+  docs.set(lessonPath(lessonId),upcoming);
+  await deliverNotification(db,async()=>sent++,target,{now:()=>new Date(when+9*60000)});
+  assert.equal(sent,0);
+  assert.equal(await createReminder(db,schoolId,lessonId,()=>new Date(when+9*60000)),false);
+  await run(teacher,schoolId,'preferences',{role:'lecturer',openReminderEnabled:true});
+  assert.equal(await createReminder(db,schoolId,lessonId,()=>new Date(when+9*60000)),true);
+});
+test('due schedule push is useful but does not expose class details and is sent at most once',async()=>{
+  const {db,docs,device,events,ref,run}=fixture();
+  docs.set(lessonPath(lessonId),upcoming);
+  await device(student,{action:'register',token,language:'en'});
+  await run(student,schoolId,'preferences',{role:'student',remindersEnabled:true});
+  assert.equal(await createDueReminders(db,schoolId,lessonId,clock),1);
+  const target=ref(events()[0][0]),sent=[];
+  await deliverNotification(db,async message=>sent.push(message),target,{now:clock});
+  await deliverNotification(db,async message=>sent.push(message),target,{now:clock});
+  assert.equal(sent.length,1);
+  assert.match(sent[0].notification.body,/upcoming lesson/);
+  assert.equal(JSON.stringify(sent[0]).includes(upcoming.sectionCode),false);
+  assert.equal(JSON.stringify(sent[0]).includes(upcoming.title),false);
 });

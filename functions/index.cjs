@@ -51,4 +51,5 @@ exports.qrLessonReminders = onSchedule({
   if(local)return;
   const result=await runReminders(getFirestore());
   if(result.truncated)console.warn('Lesson reminder batch limit reached.');
+  if(result.failed)console.warn('Lesson reminder processing failures:',result.failed);
 });

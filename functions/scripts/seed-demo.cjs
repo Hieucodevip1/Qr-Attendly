@@ -22,7 +22,7 @@ function assertLocal() {
   }
 }
 
-async function seed() {
+async function seed({reminderDemo=false}={}) {
   assertLocal();
   if (getApps().length === 0) initializeApp({projectId});
   if (getApps()[0].options.projectId !== projectId) throw new Error('Refusing non-demo Firebase app.');
@@ -47,11 +47,12 @@ async function seed() {
   const midnight = new Date(day+'T00:00:00+07:00');
   // Keep two synthetic lessons, with one available for live attendance testing.
   const current=new Date();
-  const liveStart=new Date(Math.max(midnight.getTime(),current.getTime()-5*60_000));
-  const liveEnd=new Date(current.getTime()+55*60_000);
+  const liveStart=reminderDemo?new Date(current.getTime()-2*3600000):new Date(Math.max(midnight.getTime(),current.getTime()-5*60_000));
+  const liveEnd=reminderDemo?new Date(current.getTime()-3600000):new Date(current.getTime()+55*60_000);
   let otherStart=new Date(midnight.getTime()+14*3600000);
   if(otherStart<liveEnd&&new Date(otherStart.getTime()+2*3600000)>liveStart)
     otherStart=new Date(midnight.getTime()+33*3600000);
+  if(reminderDemo)otherStart=new Date(current.getTime()+9*60_000);
   for (const user of users.filter(v => v.role)) {
     await db.collection('users').doc(user.uid).collection('memberships')
         .doc(user.role + '__demo-api-school').set({schoolId:'demo-api-school', role:user.role,
@@ -79,7 +80,7 @@ async function seed() {
   console.log('Local demo records seeded. No cloud project was used.');
 }
 
-if (require.main === module) seed().catch(error => {
+if (require.main === module) seed({reminderDemo:process.argv.includes('--reminder-demo')}).catch(error => {
   console.error('Seed failed:', error.message); process.exitCode = 1;
 });
 module.exports = {seed, users, password, projectId};

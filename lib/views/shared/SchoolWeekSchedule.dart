@@ -12,6 +12,8 @@ import 'package:qr_attendly/views/shared/AttendancePages.dart';
 import 'package:qr_attendly/views/shared/AttendanceRecordsPage.dart';
 import 'package:qr_attendly/views/shared/LeaveRequestsPage.dart';
 import 'package:qr_attendly/services/AttendanceContext.dart';
+import 'package:qr_attendly/services/SchoolInboxService.dart';
+import 'package:qr_attendly/views/shared/LessonReminderTile.dart';
 
 /// Renders only the timetable returned by the authorized REST endpoint.
 /// This widget has no Firestore or Auth dependency, so navigation and layout
@@ -573,6 +575,11 @@ class _SchoolSessionDetailState extends State<SchoolSessionDetail> {
           _header(p),
           if(!_lecturer&&RestApiConfig.configured&&_hasScope)...[
             const SizedBox(height:10),_leaveAction(p),
+          ],
+          if(RestApiConfig.configured&&_hasScope)...[
+            const SizedBox(height:12),
+            LessonReminderTile(key:ValueKey('reminder:${widget.schoolId}:${widget.role}:${widget.accountUid}:${widget.session.id}'),
+              lessonId:widget.session.id,service:SchoolInboxService(uid:widget.accountUid,schoolId:widget.schoolId,role:widget.role)),
           ],
           const SizedBox(height: 12),
           Container(padding: const EdgeInsets.all(17), decoration: BoxDecoration(color: p.panel,

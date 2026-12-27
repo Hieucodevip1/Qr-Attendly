@@ -22,4 +22,9 @@ class SchoolInboxService {
   Future<InboxMutation> restore(InboxDeletion receipt)async=>InboxMutation.fromJson(
     await _call('restore',{'ids':receipt.ids,'operationId':receipt.operationId}));
   Future<void> reminders(bool enabled)async{await _call('preferences',{'remindersEnabled':enabled});}
+  Future<void> reminderMinutes(int minutes)async{await _call('preferences',{'reminderMinutes':minutes});}
+  Future<void> openReminder(bool enabled)async{await _call('preferences',{'openReminderEnabled':enabled});}
+  Future<LessonReminderSettings> lessonSettings(String lessonId,{bool? enabled})async=>
+    LessonReminderSettings.fromJson(await _call('lesson-settings',{'lessonId':lessonId,if(enabled!=null)'enabled':enabled}),
+      lessonId:lessonId);
 }

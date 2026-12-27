@@ -25,6 +25,27 @@ void main(){
     expect(()=>SchoolNotification.fromJson({...row(),'expiresAt':null}),throwsFormatException);
     expect(SchoolNotification.fromJson(row(type:'leave_approved')).canScan,isFalse);
   });
+  test('schedule reminder is permitted for both roles without a scan action',(){
+    final notice={...row(type:'schedule_reminder'),
+      'lessonStartAt':'2026-12-27T02:10:00Z','lessonSectionCode':'CS101-01'};
+    for(final role in ['student','lecturer']){
+      final data=SchoolInbox.fromJson({...inbox(notice,role:role),'reminderMinutes':15,
+        'openReminderEnabled':false},schoolId:'demo-api-school',role:role);
+      expect(data.reminderMinutes,15);
+      expect(data.openReminderEnabled,isFalse);
+      expect(data.items.single.canScan,isFalse);
+      expect(data.items.single.lessonSectionCode,'CS101-01');
+      expect(data.items.single.lessonStartAt,DateTime.utc(2026,12,27,2,10));
+    }
+    expect(()=>SchoolNotification.fromJson(row(type:'schedule_reminder')),throwsFormatException);
+  });
+  test('lesson reminder settings validate exact occurrence and booleans',(){
+    final data=<String,dynamic>{'lessonId':'demo-01','classScoped':true,'classEnabled':false,
+      'remindersEnabled':true,'schoolRemindersEnabled':true,'reminderMinutes':10};
+    expect(LessonReminderSettings.fromJson(data,lessonId:'demo-01').classEnabled,isFalse);
+    expect(()=>LessonReminderSettings.fromJson(data,lessonId:'other'),throwsFormatException);
+    expect(()=>LessonReminderSettings.fromJson({...data,'reminderMinutes':7},lessonId:'demo-01'),throwsFormatException);
+  });
   test('bulk responses and exact undo receipts reject invalid counts and identifiers',(){
     final id=List.filled(64,'a').join(),operationId=List.filled(32,'b').join();
     final valid=<String,dynamic>{'count':1,'hasMore':false,'operationId':operationId,'ids':[id]};
