@@ -12,11 +12,12 @@ const clean=(v,max,min=1)=>typeof v==='string'&&v.length<=max&&v.trim().length>=
 function parseIndependent(action,body){
   if(!body||typeof body!=='object'||Array.isArray(body))bad();
   const allowed={create:['requestId','schoolName','title','courseCode','sectionCode','academicYear','semester','weeks','meetings'],
-    join:['code'],invite:['classId'],rotate:['classId']}[action];
+    join:['code','expectedClassId'],'join-preview':['code'],invite:['classId'],rotate:['classId']}[action];
   if(!allowed||Object.keys(body).some(k=>!allowed.includes(k)))bad();
-  if(action==='join'){
+  if(action==='join'||action==='join-preview'){
     if(typeof body.code!=='string'||!codePattern.test(body.code.trim().toLowerCase()))bad();
-    return {code:body.code.trim().toLowerCase()};
+    if(body.expectedClassId!==undefined&&!independentId(body.expectedClassId))bad();
+    return {code:body.code.trim().toLowerCase(),...(body.expectedClassId?{expectedClassId:body.expectedClassId}:{})};
   }
   if(action!=='create'){
     if(!independentId(body.classId))bad();
@@ -64,19 +65,21 @@ function occurrences(data,uid,schoolId){
     return {id:'week-'+(week+1)+'-'+(i+1),fields,canonical:{...fields,schoolId,lecturerUid:uid,studentUids:[],source:'manual'}};
   })).flat();
 }
+function issueIndependentInvite(tx,db,scope,stamp,termEnd,previous){
+  const invites=db.collection('independent_invites');
+  const code='qrc1.'+randomBytes(16).toString('hex'),digest=hash(code);
+  const expiresAt=new Date(Math.min(termEnd,stamp.getTime()+7*day));
+  if(previous?.digest)tx.delete(invites.doc(previous.digest));
+  tx.create(invites.doc(digest),{classId:scope.id,expiresAt});
+  tx.set(scope.collection('private').doc('invite'),{code,digest,expiresAt});
+  return {code,expiresAt:expiresAt.toISOString()};
+}
 function createIndependentRepository(db,now=()=>new Date()){
   const membership=(uid,id,role)=>db.collection('users').doc(uid).collection('memberships').doc(role+'__'+id);
   const invites=db.collection('independent_invites');
   const view=(scope,uid,role,id)=>scope.collection('schedule_views').doc(uid).collection('roles').doc(role).collection('sessions').doc(id);
   const privateInvite=scope=>scope.collection('private').doc('invite');
-  function issue(tx,scope,stamp,termEnd,previous){
-    const code='qrc1.'+randomBytes(16).toString('hex'),digest=hash(code);
-    const expiresAt=new Date(Math.min(termEnd,stamp.getTime()+7*day));
-    if(previous?.digest)tx.delete(invites.doc(previous.digest));
-    tx.create(invites.doc(digest),{classId:scope.id,expiresAt});
-    tx.set(privateInvite(scope),{code,digest,expiresAt});
-    return {code,expiresAt:expiresAt.toISOString()};
-  }
+  const issue=(tx,scope,stamp,termEnd,previous)=>issueIndependentInvite(tx,db,scope,stamp,termEnd,previous);
   return async(uid,action,data)=>{
     const stamp=now();
     if(action==='create'){
@@ -109,13 +112,14 @@ function createIndependentRepository(db,now=()=>new Date()){
         return classDto(id,record,stamp);
       });
     }
-    if(action==='join'){
+    if(action==='join'||action==='join-preview'){
       const digest=hash(data.code);
       return db.runTransaction(async tx=>{
         const invite=(await tx.get(invites.doc(digest))).data();
         if(!invite||!independentId(invite.classId)||millis(invite.expiresAt)<=stamp.getTime())
           fail(404,'INVITE_UNAVAILABLE','Invalid or expired class invite.');
         const id=invite.classId,scope=scopeRef(db,id);
+        if(data.expectedClassId&&data.expectedClassId!==id)fail(409,'INVITE_CHANGED','The invitation does not match the confirmed class.');
         const [s,g,secret]=await tx.getAll(scope,membership(uid,id,'student'),privateInvite(scope));
         const record=s.data();
         if(record?.kind!=='independent'||record.status!=='active'||secret.data()?.digest!==digest)
@@ -132,6 +136,9 @@ function createIndependentRepository(db,now=()=>new Date()){
         if(sessions.length>150)fail(409,'CLASS_LIMIT','Too many future lessons.');
         const future=sessions.filter(d=>d.data().status!=='cancelled');
         if(!future.length)fail(409,'CLASS_ENDED','No future lessons remain.');
+        if(action==='join-preview')return {...classDto(id,record,stamp),alreadyJoined:false,
+          upcomingCount:future.length,upcoming:future.slice(0,6).map(d=>({startAt:new Date(millis(d.data().startAt)).toISOString(),
+            endAt:new Date(millis(d.data().endAt)).toISOString(),room:String(d.data().room||'').slice(0,120)}))};
         for(const doc of future){
           const lesson=doc.data(),{studentUids,lecturerUid,schoolId,source,...fields}=lesson;
           if(schoolId!==id||lecturerUid!==record.ownerUid||!Array.isArray(studentUids)||studentUids.length>=cap||studentUids.includes(uid))
@@ -168,4 +175,4 @@ function createIndependentRepository(db,now=()=>new Date()){
     });
   };
 }
-module.exports={parseIndependent,createIndependentRepository,occurrences,classDto};
+module.exports={parseIndependent,createIndependentRepository,occurrences,classDto,grantFor,issueIndependentInvite};

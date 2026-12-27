@@ -1,3 +1,4 @@
+import 'package:qr_attendly/views/shared/SmartTimetableImportPage.dart';
 import 'package:qr_attendly/views/shared/IndependentClassesPage.dart';
 import 'dart:async';
 import 'package:qr_attendly/services/WorkspaceSound.dart';
@@ -407,6 +408,10 @@ class _SchoolDashboardState extends State<SchoolDashboard> with WidgetsBindingOb
     ]),
     const SizedBox(height: 20),
     if(widget.membership.independent&&_lecturer&&!_archived)...[
+      _actionTile(p,Icons.calendar_month_outlined,'smartAppendLessons'.tr,()=>Navigator.of(context).push<bool>(MaterialPageRoute(
+        builder:(_)=>SmartTimetableImportPage(uid:widget.accountUid,initialSchool:widget.membership.independentTerm!.schoolName,
+          initialTerm:widget.membership.independentTerm)))),
+      const SizedBox(height:12),
       _actionTile(p,Icons.qr_code_2,'independentInvite'.tr,()=>Navigator.of(context).push<void>(MaterialPageRoute(
         builder:(_)=>IndependentInvitePage(uid:widget.accountUid,classId:widget.membership.schoolId)))),
       const SizedBox(height:12),

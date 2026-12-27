@@ -82,7 +82,7 @@ function parseIso(value) {
 
 // CSV exported by Excel and tab-separated clipboard data. Quoted commas and
 // escaped double quotes are supported. No spreadsheet expressions are executed.
-function parseTable(raw) {
+function parseDelimitedRows(raw) {
   if (typeof raw !== 'string' || Buffer.byteLength(raw,'utf8') > 128*1024) throw invalid('CSV must be at most 128 KiB.');
   const text = raw.replace(/^\uFEFF/,'').replace(/\r\n/g,'\n').replace(/\r/g,'\n');
   const delimiter = text.split('\n',1)[0].includes('\t') ? '\t' : ',';
@@ -102,6 +102,10 @@ function parseTable(raw) {
   }
   if(quoted) throw invalid('Unclosed CSV quotation.');
   endRow();
+  return rows;
+}
+function parseTable(raw) {
+  const rows=parseDelimitedRows(raw);
   const selectedHeader=[header,extendedHeader].find(h=>rows.length&&rows[0].length===h.length&&rows[0].every((v,i)=>v===h[i]));
   if(!selectedHeader) {
     throw invalid('Incorrect CSV header. Use the supplied template.');
@@ -178,4 +182,4 @@ function parseImport(body) {
   }
   return {timeZone:body.timeZone,sessions:parseTable(body.csv)};
 }
-module.exports={TimetableError,parseImport,parseTable,parseIso,assertNoConflicts,validTimeZone,weekWindow,header,extendedHeader,metadataDto};
+module.exports={TimetableError,parseImport,parseTable,parseDelimitedRows,parseIso,assertNoConflicts,validTimeZone,weekWindow,header,extendedHeader,metadataDto};

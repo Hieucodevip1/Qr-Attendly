@@ -20,7 +20,7 @@ Future<Map<String,dynamic>> _call(String uid,String action,Map<String,dynamic> d
 }
 String _error(Object e){
   const known={'INVALID_CLASS','INVALID_CLASS_TIME','CLASS_FULL','CLASS_LIMIT','CLASS_ENDED',
-    'OWN_CLASS','INVITE_UNAVAILABLE','TERM_ARCHIVED','CLASS_UNAVAILABLE'};
+    'OWN_CLASS','INVITE_UNAVAILABLE','INVITE_CHANGED','TERM_ARCHIVED','CLASS_UNAVAILABLE'};
   return e is QrApiException&&known.contains(e.code)?('independentErr_'+e.code).tr:'workspaceActionFailed'.tr;
 }
 DateTime _vnNow()=>DateTime.now().toUtc().add(const Duration(hours:7));
@@ -159,6 +159,8 @@ class _JoinIndependentClassPageState extends State<JoinIndependentClassPage>{
   final _code=TextEditingController();
   bool _busy=false;
   String? _errorMessage;
+  Map<String,dynamic>? _preview;
+  String? _previewCode;
   @override
   void dispose(){_code.dispose();super.dispose();}
   Future<void> _join()async{
@@ -168,14 +170,20 @@ class _JoinIndependentClassPageState extends State<JoinIndependentClassPage>{
     }
     setState((){_busy=true;_errorMessage=null;});
     try{
-      await _call(widget.uid,'join',{'code':_code.text.trim()});
-      if(mounted)Navigator.pop(context,true);
+      final code=_code.text.trim().toLowerCase();
+      if(_preview==null||_previewCode!=code){
+        final result=await _call(widget.uid,'join-preview',{'code':code});
+        if(mounted)setState((){_preview=result;_previewCode=code;});
+      }else{
+        await _call(widget.uid,'join',{'code':code,'expectedClassId':_preview!['classId']});
+        if(mounted)Navigator.pop(context,true);
+      }
     }catch(e){if(mounted)setState(()=>_errorMessage=_error(e));}
     finally{if(mounted)setState(()=>_busy=false);}
   }
   Future<void> _scan()async{
     final code=await Navigator.push<String>(context,MaterialPageRoute(builder:(_)=>const _ClassInviteScanner()));
-    if(mounted&&code!=null)setState(()=>_code.text=code);
+    if(mounted&&code!=null)setState((){_code.text=code;_preview=null;_previewCode=null;});
   }
   @override
   Widget build(BuildContext context)=>PopScope(canPop:!_busy,child:Scaffold(
@@ -183,12 +191,29 @@ class _JoinIndependentClassPageState extends State<JoinIndependentClassPage>{
       padding:const EdgeInsets.all(20),children:[
         Text('independentJoinHint'.tr),const SizedBox(height:16),
         TextField(controller:_code,enabled:!_busy,autocorrect:false,enableSuggestions:false,
+          onChanged:(_)=>setState((){_preview=null;_previewCode=null;_errorMessage=null;}),
           decoration:InputDecoration(labelText:'independentCode'.tr,border:const OutlineInputBorder())),
         const SizedBox(height:12),
         OutlinedButton.icon(onPressed:_busy?null:_scan,icon:const Icon(Icons.qr_code_scanner),label:Text('independentScan'.tr)),
         if(_errorMessage!=null)Text(_errorMessage!,style:TextStyle(color:Theme.of(context).colorScheme.error)),
         const SizedBox(height:12),
-        FilledButton(onPressed:_busy?null:_join,child:Text(_busy?'independentWorking'.tr:'independentJoin'.tr)),
+        if(_preview!=null)Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(
+          crossAxisAlignment:CrossAxisAlignment.start,children:[
+            Text('smartConfirmClass'.tr,style:Theme.of(context).textTheme.titleLarge),
+            Text(_preview!['title'].toString()),
+            Text('${_preview!['schoolName']} · ${'independentDisclaimer'.tr}'),
+            Text('${'ttCourseCode'.tr}: ${_preview!['courseCode']}'),
+            Text('${'ttSectionCode'.tr}: ${_preview!['sectionCode']}'),
+            Text('${_preview!['academicYear']} · ${'ttSemester'.tr} ${_preview!['semester']}'),
+            if(_preview!['alreadyJoined']==true)Text('smartAlreadyJoined'.tr)
+            else ...[
+              Text('${'smartUpcoming'.tr}: ${_preview!['upcomingCount']}'),
+              for(final raw in (_preview!['upcoming'] as List? ?? []))
+                Text('${DateFormat('EEE dd/MM HH:mm').format(DateTime.parse(raw['startAt'] as String).toUtc().add(const Duration(hours:7)))} · ${raw['room']}'),
+            ],
+          ]))),
+        FilledButton(onPressed:_busy?null:_join,child:Text(_busy?'independentWorking'.tr:
+          (_preview==null?'smartCheckInvite':'smartConfirmJoin').tr)),
       ]))));
 }
 

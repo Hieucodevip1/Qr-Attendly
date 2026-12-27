@@ -11,6 +11,7 @@ const {createAttendanceAnalyticsRepository,createPlatformAnalyticsRepository}=re
 const {createNotificationRepository,createPushDeviceRepository}=require('./notifications.cjs');
 const {scopeRef,independentId,scopeWeek,termArchived}=require('./class-scope.cjs');
 const {createIndependentRepository}=require('./independent-classes.cjs');
+const {createSmartTimetableRepository}=require('./smart-timetable-import.cjs');
 
 function isoDate(value) {
   const date = value && typeof value.toDate === 'function' ? value.toDate() : null;
@@ -46,6 +47,7 @@ function createFirestoreRepository(db, now = () => new Date(), lookupNames, {loc
   const forbidden = () => new TimetableError(403,'SCHOOL_ADMIN_REQUIRED','School administrator required.');
   return {
     independentClasses:createIndependentRepository(db,now),
+    smartTimetable:createSmartTimetableRepository(db,now),
     notifications:createNotificationRepository(db,now,{local}),
     pushDevice:createPushDeviceRepository(db,now),
     attendance:createAttendanceRepository(db,now),

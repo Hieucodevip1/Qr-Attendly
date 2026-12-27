@@ -84,12 +84,22 @@ class QrApiClient {
   }
 
   Future<Map<String,dynamic>> independentClass(String action,Map<String,dynamic> data)async{
-    if(!['create','join','invite','rotate'].contains(action))throw const QrApiException('INVALID_SCOPE');
+    if(!['create','join','join-preview','invite','rotate'].contains(action))throw const QrApiException('INVALID_SCOPE');
     final result=await _notificationPost('/v1/independent-classes/$action',data);
     final id=result['classId'];
     if(id is! String||!RegExp(r'^self-[a-f0-9]{32}$').hasMatch(id)||
       (data.containsKey('classId')&&id!=data['classId']))throw const FormatException('Invalid independent class scope.');
     return result;
+  }
+
+  Future<Map<String,dynamic>> smartTimetable({required String action,required String csv,String? previewHash})async{
+    if(!['preview','publish'].contains(action)||(action=='publish'&&previewHash==null))
+      throw const QrApiException('INVALID_SCOPE');
+    final data=await _notificationPost('/v1/independent-timetable/$action',{'csv':csv,if(previewHash!=null)'previewHash':previewHash},
+      exposeValidationMessage:true);
+    if(data['published']!=(action=='publish')||data['previewHash'] is! String||data['classes'] is! List)
+      throw const FormatException('Invalid timetable response.');
+    return data;
   }
 
   Future<Map<String, dynamic>> timetable({
@@ -203,14 +213,15 @@ class QrApiClient {
     if(result['registered']!=register)throw const FormatException('Invalid push registration result.');
   }
 
-  Future<Map<String,dynamic>> _notificationPost(String path,Map<String,dynamic> data) async {
+  Future<Map<String,dynamic>> _notificationPost(String path,Map<String,dynamic> data,{bool exposeValidationMessage=false}) async {
     final response=await _send(_uri(path,{}),false,method:'POST',data:data);
     final decoded=jsonDecode(utf8.decode(response.bodyBytes));
     if(decoded is! Map<String,dynamic>)throw const FormatException('Invalid notification response.');
     if(response.statusCode!=200){
       final err=decoded['error'];
       final code=err is Map?err['code']:null;
-      throw QrApiException(code is String?code:'REQUEST_FAILED',status:response.statusCode);
+      throw QrApiException(code is String?code:'REQUEST_FAILED',status:response.statusCode,
+        message:exposeValidationMessage&&[400,409,429].contains(response.statusCode)&&err is Map&&err['message'] is String?err['message'] as String:null);
     }
     return decoded;
   }

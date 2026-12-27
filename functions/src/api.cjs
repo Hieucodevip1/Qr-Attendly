@@ -8,6 +8,7 @@ const {parseNotifications,parsePushDevice}=require('./notifications.cjs');
 const {parseLessonChange}=require('./lesson-changes.cjs');
 const {parseAnalytics}=require('./attendance-analytics.cjs');
 const {parseIndependent}=require('./independent-classes.cjs');
+const {parseSmartImport}=require('./smart-timetable-import.cjs');
 const {independentId,validWeekOffset}=require('./class-scope.cjs');
 
 // Pure HTTP contract; Firebase and the source adapter are injected.
@@ -63,7 +64,7 @@ function createApiHandler({verifyToken, repository, onError = () => {}}) {
     res.set('X-Content-Type-Options', 'nosniff');
     try {
       const path = req.path;
-      const independentMatch=/^\/v1\/independent-classes\/(create|join|invite|rotate)$/.exec(path);
+      const independentMatch=/^\/v1\/independent-classes\/(create|join|join-preview|invite|rotate)$/.exec(path);
       if(independentMatch){
         if(req.method!=='POST'){
           res.set('Allow','POST');
@@ -72,6 +73,15 @@ function createApiHandler({verifyToken, repository, onError = () => {}}) {
         const uid=await authenticate(req);
         const action=independentMatch[1];
         return res.status(200).json(await repository.independentClasses(uid,action,parseIndependent(action,req.body)));
+      }
+      const smartMatch=/^\/v1\/independent-timetable\/(preview|publish)$/.exec(path);
+      if(smartMatch){
+        if(req.method!=='POST'){
+          res.set('Allow','POST');
+          throw new ApiError(405,'METHOD_NOT_ALLOWED','Only POST is supported.');
+        }
+        const uid=await authenticate(req),action=smartMatch[1];
+        return res.status(200).json(await repository.smartTimetable(uid,action,parseSmartImport(action,req.body)));
       }
       if(path==='/v1/me/push-device'){
         if(req.method!=='POST'){

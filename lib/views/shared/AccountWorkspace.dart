@@ -1,3 +1,4 @@
+import 'package:qr_attendly/views/shared/SmartTimetableImportPage.dart';
 import 'package:qr_attendly/views/shared/IndependentClassesPage.dart';
 import 'package:qr_attendly/config/rest_api.dart';
 import 'package:qr_attendly/views/shared/ReviewSchools.dart';
@@ -373,6 +374,11 @@ class _AccountWorkspaceState extends State<AccountWorkspace> {
                 uid:_user!.uid,initialSchool:_school.isEmpty?'':_schoolName(_school))));
               if(mounted)await _load();
             },icon:const Icon(Icons.add),label:Text('independentCreate'.tr)),
+            OutlinedButton.icon(onPressed:_busy?null:()async{
+              await Navigator.of(context).push<bool>(MaterialPageRoute(builder:(_)=>SmartTimetableImportPage(
+                uid:_user!.uid,initialSchool:_school.isEmpty?'':_schoolName(_school))));
+              if(mounted)await _load();
+            },icon:const Icon(Icons.upload_file),label:Text('smartImportTitle'.tr)),
             OutlinedButton.icon(onPressed:_busy?null:()async{
               await Navigator.of(context).push<bool>(MaterialPageRoute(builder:(_)=>JoinIndependentClassPage(uid:_user!.uid)));
               if(mounted)await _load();

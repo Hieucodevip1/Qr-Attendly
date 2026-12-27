@@ -195,3 +195,40 @@ test('QR attendance and schedule reminders work in independent scope; completed 
   const history=await f.repo.schedule('student',id,'student',0);
   assert.equal(history.items[0].studentAttendance.status,'present');
 });
+
+const {header:smartHeader,parseSmartImport}=require('../src/smart-timetable-import.cjs');
+const smartRow=(changes={})=>Object.values({...{schoolName:'Independent university',academicYear:'2026-2027',semester:'2',courseCode:'STAT',sectionCode:'S01',title:'Statistics',termStart:'2027-01-04',termWeeks:'15',firstDate:'2027-01-07',startTime:'08:00',endTime:'10:00',room:'R1',repeats:'15',interval:'1'},...changes}).join(',');
+const smartCsv=(...rows)=>[smartHeader.join(','),...rows].join('\n');
+const smart=(f,action,csv,previewHash)=>f.repo.smartTimetable('teacher',action,parseSmartImport(action,{csv,...(previewHash?{previewHash}:{})}));
+test('smart timetable groups recurring sections and rejects overlapping or invalid rows',()=>{
+  const csv=smartCsv(smartRow(),smartRow({firstDate:'2027-01-08'}));
+  const parsed=parseSmartImport('preview',{csv});
+  assert.equal(parsed.classes.length,1);assert.equal(parsed.classes[0].lessons.length,30);
+  assert.equal(parsed.classes[0].lessons.at(-1).academicWeek,15);
+  assert.equal(parseSmartImport('preview',{csv:smartCsv(smartRow(),smartRow({schoolName:'Other university',firstDate:'2027-01-08'}))}).classes.length,2);
+  for(const other of [smartRow(),smartRow({firstDate:'2027-01-06',termStart:'2027-01-05'}),smartRow({startTime:'25:00'}),smartRow({interval:'2'})])
+    assert.throws(()=>parseSmartImport('preview',{csv:smartCsv(smartRow(),other)}),code('INVALID_SMART_IMPORT'));
+});
+test('smart preview, publish, invite confirmation, append to roster and repeat are atomic',async()=>{
+  const f=fixture(),csv=smartCsv(smartRow()),before=f.docs.size;
+  const preview=await smart(f,'preview',csv);assert.equal(f.docs.size,before);assert.equal(preview.additions,15);
+  await assert.rejects(smart(f,'publish',smartCsv(smartRow({room:'R2'})),preview.previewHash),code('PREVIEW_CHANGED'));
+  const result=await smart(f,'publish',csv,preview.previewHash),id=result.classes[0].classId,root='independent_classes/'+id;
+  assert.equal(result.newClasses,1);assert.deepEqual(await smart(f,'publish',csv,preview.previewHash),result);
+  assert.equal((await smart(f,'preview',csv)).additions,0);
+  const invite=(await f.run('teacher','invite',{classId:id})).code;
+  const size=f.docs.size,check=await f.run('student','join-preview',{code:invite});
+  assert.equal(check.classId,id);assert.equal(f.docs.size,size);
+  await assert.rejects(f.run('student','join',{code:invite,expectedClassId:'self-'+'a'.repeat(32)}),code('INVITE_CHANGED'));
+  await f.run('student','join',{code:invite,expectedClassId:id});
+  const extra=smartCsv(smartRow({firstDate:'2027-01-08',repeats:'1'}));
+  const p=await smart(f,'preview',extra);assert.equal(p.classes[0].action,'append');
+  const r=await smart(f,'publish',extra,p.previewHash);assert.equal(r.newClasses,0);assert.equal(r.additions,1);
+  assert.equal([...f.docs.keys()].filter(k=>k.startsWith(root+'/schedule_views/student/roles/student/sessions/')).length,16);
+  const conflict=smartCsv(smartRow({sectionCode:'S02'}));
+  await assert.rejects(smart(f,'preview',conflict),code('TIMETABLE_CONFLICT'));
+});
+test('smart import skips past lessons without inventing history',async()=>{
+  const f=fixture();f.advance('2027-01-08T00:00:00Z');
+  const p=await smart(f,'preview',smartCsv(smartRow()));assert.equal(p.pastSkipped,1);assert.equal(p.additions,14);
+});
