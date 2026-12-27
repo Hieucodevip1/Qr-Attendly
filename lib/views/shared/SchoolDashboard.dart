@@ -1,3 +1,6 @@
+import 'package:qr_attendly/views/shared/UserProfilePage.dart';
+import 'package:qr_attendly/views/shared/TimetableReviewPage.dart';
+import 'package:qr_attendly/views/shared/SchoolAccountSignIn.dart';
 import 'package:qr_attendly/views/shared/SmartTimetableImportPage.dart';
 import 'package:qr_attendly/views/shared/TeachingSchedulePage.dart';
 import 'package:qr_attendly/views/shared/IndependentClassesPage.dart';
@@ -511,6 +514,12 @@ class _SchoolDashboardState extends State<SchoolDashboard> with WidgetsBindingOb
         style: TextStyle(color: p.muted)),
     ])),
     const SizedBox(height: 16),
+    if(RestApiConfig.configured)...[
+      _actionTile(p,Icons.person_outline,profileText('Thông tin cá nhân','Personal profile'),()=>Navigator.of(context).push<void>(
+        MaterialPageRoute(builder:(_)=>UserProfilePage(uid:widget.accountUid)))),
+      _actionTile(p,Icons.warning_amber,profileText('Lịch cần kiểm tra','Schedule review'),()=>Navigator.of(context).push<void>(
+        MaterialPageRoute(builder:(_)=>TimetableReviewPage(uid:widget.accountUid,schoolId:widget.membership.schoolId,role:widget.membership.role)))),
+    ],
     _actionTile(p, Icons.swap_horiz_rounded, 'dashboardSwitchSchool'.tr, widget.onSwitchSchool,
       key: const Key('account-switch-school')),
     const SizedBox(height: 12),

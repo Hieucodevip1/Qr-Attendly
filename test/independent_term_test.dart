@@ -43,6 +43,18 @@ void main(){
     expect(SchoolMembership.tryFromMap('student__$id',{...demo,'termWeeks':25}),isNull);
     expect(SchoolMembership.tryFromMap('student__actual',{...demo,'schoolId':'actual'}),isNull);
   });
+  test('multi-cohort demo remains an official school with a fixed nineteen-week calendar',(){
+    const school='demo-k46-school';
+    final m=SchoolMembership.tryFromMap('student__'+school,<String,dynamic>{
+      'schoolId':school,'role':'student','status':'active','kind':'personal_demo',
+      'className':'Synthetic School','schoolName':'Synthetic School','courseCode':'','sectionCode':'',
+      'academicYear':'2026-2027','semester':'HK01','termWeeks':19,
+      'termStartAt':'2026-08-23T17:00:00.000Z','termEndAt':'2027-01-03T17:00:00.000Z',
+    })!;
+    expect(m.independent,isFalse);
+    expect(m.academicTerm!.weeks,19);
+    expect(hasFixedTermCalendar(school),isTrue);
+  });
   test('term week metadata is parsed and out-of-bounds values fail closed',(){
     final raw={'schoolId':id,'role':'lecturer','source':'manual','items':[],
       'termWeeks':20,'termWeek':19,'currentTermWeek':19,'archived':true};

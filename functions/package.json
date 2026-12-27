@@ -7,11 +7,13 @@
     "node": "22"
   },
   "scripts": {
-    "test": "node --test test/api.test.cjs test/timetable.test.cjs test/attendance.test.cjs test/attendance-records.test.cjs test/leave-requests.test.cjs test/notifications.test.cjs test/lesson-changes.test.cjs test/attendance-analytics.test.cjs test/independent-classes.test.cjs test/operations.test.cjs test/integration-workflows.test.cjs",
+    "test": "node --test test/api.test.cjs test/timetable.test.cjs test/attendance.test.cjs test/attendance-records.test.cjs test/leave-requests.test.cjs test/notifications.test.cjs test/lesson-changes.test.cjs test/attendance-analytics.test.cjs test/independent-classes.test.cjs test/operations.test.cjs test/integration-workflows.test.cjs test/user-profiles.test.cjs",
     "firestore:recovery": "node scripts/firestore-recovery.cjs",
     "test:integration": "node --test test/integration-workflows.test.cjs",
     "test:emulator": "node test/emulator-smoke.cjs",
-    "demo:seed": "node scripts/seed-demo.cjs"
+    "demo:seed": "node scripts/seed-demo.cjs",
+    "demo:validate-bundle": "node scripts/validate-demo-bundle.cjs",
+    "test:profile-emulator": "node test/profile-emulator-smoke.cjs"
   },
   "dependencies": {
     "firebase-admin": "^13.4.0",

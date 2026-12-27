@@ -28,7 +28,7 @@ const forbidden = () => new ApiError(403, 'MEMBERSHIP_REQUIRED', 'Active school 
 const roles = new Set(['student', 'lecturer']);
 
 function createApiHandler({verifyToken, repository, onError = () => {}}) {
-  async function authenticate(req,withIdentity=false,allowRestricted=false) {
+  async function authenticate(req,withIdentity=false,allowRestricted=false,allowPasswordChange=false) {
     const authorization = req.get('authorization') || '';
     const token = /^Bearer (\S{1,8192})$/i.exec(authorization)?.[1];
     if (!token) throw unauthorized();
@@ -44,6 +44,8 @@ function createApiHandler({verifyToken, repository, onError = () => {}}) {
     }
     if(!allowRestricted&&repository.accountState&&!accountOpen(await repository.accountState(identity.uid)))
       throw new ApiError(403,'ACCOUNT_RESTRICTED','Account access restricted.');
+    if(!allowPasswordChange&&repository.credentialRequired&&await repository.credentialRequired(identity.uid))
+      throw new ApiError(403,'PASSWORD_CHANGE_REQUIRED','Change the initial demo password first.');
     return withIdentity?identity:identity.uid;
   }
 
@@ -69,11 +71,26 @@ function createApiHandler({verifyToken, repository, onError = () => {}}) {
     res.set('X-Content-Type-Options', 'nosniff');
     try {
       const path = req.path;
+      if(path==='/v1/demo-school/resolve-id'){
+        if(req.method!=='POST'||Object.keys(req.query||{}).length)throw new ApiError(400,'INVALID_REQUEST','Invalid request.');
+        return res.status(200).json(await repository.resolveDemoLogin(req.body));
+      }
+      if(path==='/v1/me/profile'){
+        if(!['GET','POST'].includes(req.method)){res.set('Allow','GET, POST');throw new ApiError(405,'METHOD_NOT_ALLOWED','Unsupported method.');}
+        if(Object.keys(req.query||{}).length)throw new ApiError(400,'INVALID_REQUEST','Invalid query.');
+        const identity=await authenticate(req,true,false,req.method==='GET');
+        return res.status(200).json(req.method==='GET'?await repository.getProfile(identity):await repository.updateProfile(identity,req.body));
+      }
+      if(path==='/v1/me/demo-password/change'){
+        if(req.method!=='POST'||Object.keys(req.query||{}).length)throw new ApiError(400,'INVALID_REQUEST','Invalid request.');
+        const identity=await authenticate(req,true,false,true);
+        return res.status(200).json(await repository.changeDemoPassword(identity,req.body));
+      }
       const selfAccount=/^\/v1\/me\/account\/(status|request-deletion|cancel-deletion)$/.exec(path);
       if(selfAccount){
         const action=selfAccount[1],method=action==='status'?'GET':'POST';
         if(req.method!==method){res.set('Allow',method);throw new ApiError(405,'METHOD_NOT_ALLOWED','Unsupported method.');}
-        const identity=await authenticate(req,true,true);
+        const identity=await authenticate(req,true,true,action==='status');
         if(method==='POST'&&Object.keys(req.query||{}).length)throw new ApiError(400,'INVALID_REQUEST','Invalid query.');
         parseAccountRequest('self',action,method==='GET'?req.query||{}:req.body);
         return res.status(200).json(await repository.accountSelf(identity.uid,action,identity.auth_time));
@@ -124,6 +141,13 @@ function createApiHandler({verifyToken, repository, onError = () => {}}) {
         if(req.method!=='GET'){res.set('Allow','GET');throw new ApiError(405,'METHOD_NOT_ALLOWED','Only GET is supported.');}
         const uid=await authenticate(req);
         return res.status(200).json(await repository.teachingSchedule(uid,parseTeachingWeek(req.query||{})));
+      }
+      const schoolLink=/^\/v1\/me\/school-link\/([a-z0-9][a-z0-9-]{0,39})$/.exec(path);
+      if(schoolLink){
+        if(req.method!=='POST'||Object.keys(req.query||{}).length||!req.body||typeof req.body!=='object'||Array.isArray(req.body)||Object.keys(req.body).length)
+          throw new ApiError(400,'INVALID_REQUEST','No identity fields may be supplied.');
+        const identity=await authenticate(req,true);
+        return res.status(200).json(await repository.claimSchoolProvider(identity,schoolLink[1]));
       }
       if(path==='/v1/me/school-api/claim'){
         if(req.method!=='POST'){res.set('Allow','POST');throw new ApiError(405,'METHOD_NOT_ALLOWED','Only POST is supported.');}
@@ -229,6 +253,16 @@ function createApiHandler({verifyToken, repository, onError = () => {}}) {
             throw new ApiError(403,'SCHOOL_ADMIN_REQUIRED','School administrator required.');
         }else await authorizeSchool(uid,schoolId,'lecturer');
         return res.status(200).json(await repository.lessonChanges(uid,schoolId,action,data));
+      }
+      const timetableReview=/^\/v1\/schools\/([a-z0-9][a-z0-9-]{0,39})\/timetable\/review$/.exec(path);
+      if(timetableReview){
+        if(req.method!=='GET'){res.set('Allow','GET');throw new ApiError(405,'METHOD_NOT_ALLOWED','Only GET is supported.');}
+        const uid=await authenticate(req),id=timetableReview[1],role=req.query.role;
+        if(Object.keys(req.query||{}).some(k=>k!=='role'))throw new ApiError(400,'INVALID_REQUEST','Invalid query.');
+        if(role==='school_admin'){
+          if(independentId(id)||!await repository.schoolAdmin(uid,id))throw new ApiError(403,'SCHOOL_ADMIN_REQUIRED','School administrator required.');
+        }else await authorizeSchool(uid,id,role);
+        return res.status(200).json(await repository.timetableReview(uid,id,role));
       }
       const adminMatch = /^\/v1\/schools\/([a-z0-9][a-z0-9-]{0,39})\/timetable\/(roster|preview|import)$/.exec(path);
       if (adminMatch) {

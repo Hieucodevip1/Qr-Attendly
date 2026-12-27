@@ -12,10 +12,11 @@ const {createNotificationRepository,createPushDeviceRepository}=require('./notif
 const {scopeRef,independentId,fixedTermId,scopeWeek,termArchived,assertTermWritable}=require('./class-scope.cjs');
 const {createIndependentRepository}=require('./independent-classes.cjs');
 const {createSmartTimetableRepository}=require('./smart-timetable-import.cjs');
-const {createSchoolApiAdmin,claimMemberships}=require('./school-api-integration.cjs');
+const {createSchoolApiAdmin,claimMemberships,claimSchoolProvider}=require('./school-api-integration.cjs');
 const {createSchoolMembers,createAccountSelf,createPlatformAccounts}=require('./account-lifecycle.cjs');
 const {controlRef}=require('./account-state.cjs');
 const {createOperationsRepository}=require('./operations.cjs');
+const {createProfileRepository}=require('./user-profiles.cjs');
 const {createTeachingScheduleRepository,assertLecturerAvailability,readScheduleLock,touchScheduleLock}=require('./teaching-schedule.cjs');
 
 function isoDate(value) {
@@ -39,7 +40,7 @@ function sessionDto(id, data) {
     ...(typeof data.makeupLessonId==='string'?{makeupLessonId:data.makeupLessonId}:{})};
 }
 
-function createFirestoreRepository(db, now = () => new Date(), lookupNames=async()=>new Map(), {local=false,authDirectory,documentId}={}) {
+function createFirestoreRepository(db, now = () => new Date(), lookupNames=async()=>new Map(), {local=false,profileDemo=local,authDirectory,documentId}={}) {
   const schoolRef = id => scopeRef(db,id);
   const userRef = uid => db.collection('users').doc(uid);
   const memberRef = (uid,schoolId,role) => userRef(uid).collection('memberships').doc(role+'__'+schoolId);
@@ -50,7 +51,9 @@ function createFirestoreRepository(db, now = () => new Date(), lookupNames=async
       (legacy?.role==='admin' && legacy.schoolId===schoolId);
   }
   const forbidden = () => new TimetableError(403,'SCHOOL_ADMIN_REQUIRED','School administrator required.');
+  const profiles=createProfileRepository(db,now,{local:profileDemo,authDirectory});
   return {
+    ...profiles,
     accountState:async uid=>(await controlRef(db,uid).get()).data(),
     accountSelf:createAccountSelf(db,now),
     operationsStatus:createOperationsRepository(db,now),
@@ -59,6 +62,7 @@ function createFirestoreRepository(db, now = () => new Date(), lookupNames=async
     independentClasses:createIndependentRepository(db,now),
     schoolApiAdmin:createSchoolApiAdmin(db,now),
     claimSchoolApi:(uid,email)=>claimMemberships(db,uid,email,now),
+    claimSchoolProvider:(identity,id)=>claimSchoolProvider(db,identity,id,now),
     smartTimetable:createSmartTimetableRepository(db,now),
     teachingSchedule:createTeachingScheduleRepository(db,now,sessionDto),
     notifications:createNotificationRepository(db,now,{local}),
@@ -73,6 +77,20 @@ function createFirestoreRepository(db, now = () => new Date(), lookupNames=async
       if(independentId(schoolId))return false;
       const [grant,legacy]=await Promise.all([adminRef(uid,schoolId).get(),overrideRef(uid).get()]);
       return isAdmin(grant.data(),legacy.data(),schoolId);
+    },
+    async timetableReview(uid,schoolId,role) {
+      const school=schoolRef(schoolId),root=(await school.get()).data();
+      if(!root||root.status&&root.status!=='active')throw new TimetableError(404,'SCHOOL_UNAVAILABLE','School not available.');
+      const query=role==='school_admin'?school.collection('review_sessions'):
+        school.collection('review_views').doc(uid).collection('roles').doc(role).collection('sessions');
+      const held=await query.orderBy('startAt').limit(101).get();
+      const unassigned=role==='school_admin'?await school.collection('unassigned_courses').limit(101).get():null;
+      return {schoolId,role,items:held.docs.slice(0,100).flatMap(doc=>{
+        const item=sessionDto(doc.id,doc.data());
+        return item?[{...item,status:'pending_review',reason:'TIMETABLE_CONFLICT'}]:[];
+      }),unassigned:unassigned?unassigned.docs.slice(0,100).map(doc=>{
+        const c=doc.data();return {sectionCode:c.sectionCode,title:c.title,classCode:c.classCode,status:'not_scheduled'};
+      }):[],truncated:held.docs.length>100||(unassigned?.docs.length||0)>100};
     },
     async roster(schoolId) {
       const snap=await db.collectionGroup('memberships').where('schoolId','==',schoolId).limit(201).get();

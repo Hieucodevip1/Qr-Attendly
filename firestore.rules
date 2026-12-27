@@ -10,8 +10,12 @@ service cloud.firestore {
       return !exists(path) || get(path).data.status == 'active';
     }
 
+    function passwordReady(uid) {
+      let path = /databases/$(database)/documents/demo_credentials/$(uid);
+      return !exists(path) || get(path).data.get('mustChange', true) == false;
+    }
     function isSignedIn() {
-      return request.auth != null && accountOpen(request.auth.uid);
+      return request.auth != null && accountOpen(request.auth.uid) && passwordReady(request.auth.uid);
     }
 
     // Legacy paths retain their original public catalog reads. A role that
@@ -111,6 +115,8 @@ service cloud.firestore {
         && data.name.size() <= 100;
     }
 
+    match /demo_credentials/{uid} { allow read, write: if false; }
+    match /demo_login_index/{key} { allow read, write: if false; }
     match /schools/{doc} {
       allow read: if true;
       allow write: if isPlatformAdmin() && !doc.matches('^self-[a-f0-9]{32}$');

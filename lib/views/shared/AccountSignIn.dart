@@ -1,3 +1,5 @@
+import 'package:qr_attendly/views/shared/PhoneAccountRecovery.dart';
+import 'package:qr_attendly/views/shared/SchoolAccountSignIn.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -208,6 +210,15 @@ class _AccountSignInState extends State<AccountSignIn> {
                     side: BorderSide(color: p.border),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13))),
                 ),
+              ],
+              if(AccountV2.enabled&&RestApiConfig.configured)...[
+                const SizedBox(height:8),
+                OutlinedButton.icon(onPressed:_busy?null:()=>Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>const SchoolAccountSignIn())),
+                  icon:const Icon(Icons.school_outlined),label:Text(profileText('Đăng nhập tài khoản trường','School account sign-in'))),
+                TextButton(onPressed:_busy?null:()async{
+                  final recovered=await Navigator.of(context).push<bool>(MaterialPageRoute(builder:(_)=>const PhoneAccountRecovery()));
+                  if(recovered==true&&mounted)_feedback('authResetIfExists',success:true);
+                },child:Text(profileText('Khôi phục qua số điện thoại','Recover via phone'))),
               ],
               const SizedBox(height: 18),
               Divider(color: p.border),

@@ -13,9 +13,10 @@ class SchoolInfo {
   final String name;
 
   final String countryCode;
+  final String authProviderId, authMode;
 
   const SchoolInfo({required this.id, required this.code, required this.name,
-    this.countryCode = ''});
+    this.countryCode = '', this.authProviderId='',this.authMode=''});
 }
 
 class FacultyInfo {
@@ -62,12 +63,13 @@ class OrgService {
 
   static Stream<List<SchoolInfo>> watchSchools() {
     return _firestore.collection(schoolsCol).snapshots().map((snap) {
-      final list = snap.docs.map((doc) {
+      final list = snap.docs.where((doc)=>doc.data()['status']!= 'provisioning').map((doc) {
         final data = doc.data();
         return SchoolInfo(
           id: doc.id,
           code: (data['code'] ?? doc.id).toString(),
           name: (data['name'] ?? doc.id).toString(),
+          authProviderId: (data['authProviderId']??'').toString(),authMode:(data['authMode']??'').toString(),
           countryCode: SchoolCountries.normalize(data['countryCode'] ??
             (doc.id == defaultSchoolId ? 'VN' : '')),
         );

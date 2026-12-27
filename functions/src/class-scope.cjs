@@ -4,7 +4,7 @@ const {millis}=require('./attendance.cjs');
 const independentId=id=>typeof id==='string'&&/^self-[a-f0-9]{32}$/.test(id);
 // The personal timetable demo models an entire fixed term while retaining
 // the normal official-school roles. The ID is reserved by the local seed.
-const personalDemoId=id=>id==='demo-personal-school';
+const personalDemoId=id=>['demo-personal-school','demo-k46-school'].includes(id);
 const fixedTermId=id=>independentId(id)||personalDemoId(id);
 const fixedTermScope=scope=>scope?.kind==='independent'||(scope?.kind==='personal_demo'&&typeof scope.demoSeedFingerprint==='string');
 const scopeCollection=id=>independentId(id)?'independent_classes':'schools';

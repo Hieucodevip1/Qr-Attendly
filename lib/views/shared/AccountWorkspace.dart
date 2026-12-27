@@ -1,3 +1,6 @@
+import 'package:qr_attendly/views/shared/UserProfilePage.dart';
+import 'package:qr_attendly/views/shared/SchoolAccountSignIn.dart';
+import 'package:qr_attendly/views/shared/InitialDemoPasswordPage.dart';
 import 'package:qr_attendly/views/shared/SmartTimetableImportPage.dart';
 import 'package:qr_attendly/views/shared/AccountManagementPages.dart';
 import 'package:qr_attendly/views/shared/TeachingSchedulePage.dart';
@@ -38,6 +41,7 @@ class AccountWorkspace extends StatefulWidget {
 
 class _AccountWorkspaceState extends State<AccountWorkspace> {
   final _form = GlobalKey<FormState>();
+  bool _needsPasswordChange=false,_profileGateUnavailable=false,_onboardingComplete=false;
   bool _loading = true, _busy = false, _profileError = false, _requestError = false;
   bool _membershipError = false, _schoolApiWarning = false;
   String _accountStatus='active';
@@ -60,6 +64,7 @@ class _AccountWorkspaceState extends State<AccountWorkspace> {
     if (!mounted) return;
     setState(() {
       _loading = true;
+      _needsPasswordChange=false;_profileGateUnavailable=false;_onboardingComplete=false;
       _profileError = false;
       _membershipError = false;
       _schoolApiWarning = false;
@@ -81,6 +86,7 @@ class _AccountWorkspaceState extends State<AccountWorkspace> {
     var membershipError = false, schoolApiWarning = false;
     String accountStatus='active';
     var memberships = <SchoolMembership>[];
+    var needsPasswordChange=false,profileGateUnavailable=false,onboardingComplete=false;
     try {
       if (uid != null) {
         user = auth.currentUser;
@@ -98,6 +104,20 @@ class _AccountWorkspaceState extends State<AccountWorkspace> {
               }finally{client.close();}
             }catch(_){/* API and rules still enforce restrictions. */}
           }
+          if(accountStatus=='active'&&user?.emailVerified==true&&RestApiConfig.configured){
+            final client=attendanceClient(uid);
+            try{
+              final profile=await client.profile();requireAttendanceAccount(uid);
+              needsPasswordChange=profile['mustChangePassword']==true;
+              final personal=profile['personal'];
+              onboardingComplete=personal is Map&&personal['onboardingComplete']==true;
+            }catch(_){
+              // A K46 account must not bypass its initial password gate when
+              // the API is unavailable. Existing non-demo users stay usable.
+              profileGateUnavailable=RestApiConfig.localDemo&&uid.startsWith('demo-k46-');
+            }finally{client.close();}
+          }
+          if(needsPasswordChange||profileGateUnavailable)return;
           if(accountStatus=='active')legacy = await LegacyAccountService.inspectCurrentUser();
         } catch (_) {
           profileError = true;
@@ -143,6 +163,7 @@ class _AccountWorkspaceState extends State<AccountWorkspace> {
             _membershipError = membershipError;
             _schoolApiWarning = schoolApiWarning;
             _accountStatus=accountStatus;
+            _needsPasswordChange=needsPasswordChange;_profileGateUnavailable=profileGateUnavailable;_onboardingComplete=onboardingComplete;
             _profileError = profileError;
             _requestError = requestError;
             _loading = false;
@@ -324,6 +345,12 @@ class _AccountWorkspaceState extends State<AccountWorkspace> {
           Text('workspaceSignInFirst'.tr, style: TextStyle(color: p.muted)),
           const SizedBox(height: 12),
           FilledButton(onPressed: () => Get.offAllNamed('/AccountSignIn'), child: Text('signIn'.tr)),
+        ] else if(_needsPasswordChange||_profileGateUnavailable)...[
+          Text(_needsPasswordChange?profileText('Bạn cần đổi mật khẩu ban đầu trước khi tiếp tục.','Change the initial password before continuing.'):
+            profileText('Chưa kiểm tra được trạng thái mật khẩu.','Unable to verify password status.')),
+          if(_needsPasswordChange)FilledButton(onPressed:_busy?null:()=>Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>InitialDemoPasswordPage(uid:_user!.uid))),
+            child:Text(profileText('Đổi mật khẩu','Change password'))),
+          OutlinedButton(onPressed:_busy?null:_load,child:Text(profileText('Thử lại','Retry'))),
         ] else if(_accountStatus!='active')...[
           Text('accountRestricted'.tr,style:TextStyle(color:p.ink,fontSize:18,fontWeight:FontWeight.w700)),
           const SizedBox(height:10),
@@ -337,6 +364,21 @@ class _AccountWorkspaceState extends State<AccountWorkspace> {
           Text(_user!.email ?? '', style: TextStyle(color: p.muted)),
           const SizedBox(height: 20),
           if (verified) ...[
+            if(RestApiConfig.configured)...[
+              OutlinedButton.icon(onPressed:_busy?null:()async{
+                await Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>UserProfilePage(uid:_user!.uid)));
+                if(mounted)await _load();
+              },icon:const Icon(Icons.person_outline),label:Text(profileText('Thông tin cá nhân','Personal profile'))),
+              if(!_onboardingComplete)...[
+                Text(profileText('Bạn có thể thiết lập hồ sơ trường hoặc bỏ qua và sử dụng độc lập.','Set up your school profile or skip and use the app independently.')),
+                TextButton(onPressed:_busy?null:()async{
+                  final client=attendanceClient(_user!.uid);
+                  try{await client.profile(changes:{'onboardingComplete':true});if(mounted)await _load();}
+                  catch(_){if(mounted)showAlert('errorTitle'.tr,'workspaceActionFailed'.tr,Colors.red);}
+                  finally{client.close();}
+                },child:Text(profileText('Bỏ qua, thiết lập sau','Skip for now'))),
+              ],
+            ],
             if(RestApiConfig.configured)OutlinedButton.icon(onPressed:_busy?null:()async{
               await Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>AccountLifecyclePage(uid:_user!.uid)));
               if(mounted)await _load();

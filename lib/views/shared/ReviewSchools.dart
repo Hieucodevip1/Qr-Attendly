@@ -1,3 +1,5 @@
+import 'package:qr_attendly/views/shared/TimetableReviewPage.dart';
+import 'package:qr_attendly/views/shared/SchoolAccountSignIn.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
@@ -111,6 +113,8 @@ class _ReviewEntryState extends State<ReviewEntry> {
             if(RestApiConfig.configured)_action(context,Icons.sync_rounded,'schoolApiTitle'.tr,
               ()=>Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>SchoolApiSyncPage(
                 uid:widget.uid,schoolId:school,schoolName:widget.schoolNames[school]??school)))),
+            if(RestApiConfig.configured)_action(context,Icons.warning_amber,profileText('Lịch cần kiểm tra','Schedule review'),
+              ()=>Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>TimetableReviewPage(uid:widget.uid,schoolId:school,role:'school_admin')))),
             _action(context, Icons.calendar_month_outlined, 'ttAdmin'.tr,
               () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) =>
                 SchoolTimetableAdmin(uid: widget.uid, schoolId: school, schoolName: widget.schoolNames[school] ?? school)))),

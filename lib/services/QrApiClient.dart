@@ -106,6 +106,41 @@ class QrApiClient {
     return data;
   }
 
+  Future<Map<String,dynamic>> profile({Map<String,dynamic>? changes}) =>
+    _lifecycleRequest('/v1/me/profile',body:changes);
+
+  Future<Map<String,dynamic>> changeInitialDemoPassword(String password) =>
+    _lifecycleRequest('/v1/me/demo-password/change',body:{'password':password});
+
+  Future<Map<String,dynamic>> linkSchoolIdentity(String schoolId) async {
+    if(!RegExp(r'^[a-z0-9][a-z0-9-]{0,39}$').hasMatch(schoolId))throw const QrApiException('INVALID_SCOPE');
+    final response=await _send(_uri('/v1/me/school-link/$schoolId',{}),true,method:'POST',data:{});
+    final result=jsonDecode(utf8.decode(response.bodyBytes));
+    if(response.statusCode!=200||result is! Map<String,dynamic>)throw QrApiException(
+      result is Map&&result['error'] is Map?result['error']['code'].toString():'REQUEST_FAILED',status:response.statusCode);
+    return result;
+  }
+
+  Future<String> resolveDemoIdentifier(String schoolId,String identifier)async{
+    if(_base.scheme!='http'||!['localhost','127.0.0.1'].contains(_base.host)||schoolId!='demo-k46-school'||
+      !RegExp(r'^\d{10}$').hasMatch(identifier))throw const QrApiException('INVALID_SCOPE');
+    final request=http.Request('POST',_uri('/v1/demo-school/resolve-id',{}))
+      ..followRedirects=false..headers['Content-Type']='application/json'
+      ..body=jsonEncode({'schoolId':schoolId,'identifier':identifier});
+    final response=await (()async=>http.Response.fromStream(await _client.send(request)))().timeout(const Duration(seconds:15));
+    final value=jsonDecode(utf8.decode(response.bodyBytes));
+    final email=value is Map?value['email']:null;
+    if(response.statusCode!=200||email is! String||!RegExp(r'^[a-z0-9-]+@example\.test$').hasMatch(email))
+      throw const QrApiException('INVALID_LOGIN');
+    return email;
+  }
+
+  Future<Map<String,dynamic>> timetableReview(String schoolId,String role){
+    if(!RegExp(r'^[a-z0-9][a-z0-9-]{0,39}$').hasMatch(schoolId)||!['student','lecturer','school_admin'].contains(role))
+      throw const QrApiException('INVALID_SCOPE');
+    return _lifecycleRequest('/v1/schools/$schoolId/timetable/review',query:{'role':role});
+  }
+
   Future<Map<String,dynamic>> operationsStatus()=>_lifecycleRequest('/v1/admin/operations/status');
 
   Future<Map<String,dynamic>> accountLifecycle(String action){

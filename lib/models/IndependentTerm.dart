@@ -3,7 +3,7 @@ bool isIndependentClassId(String id)=>RegExp(r'^self-[a-f0-9]{32}$').hasMatch(id
 
 /// The isolated personal demo is an official-role workspace with a fixed
 /// academic calendar, not an independent class.
-bool isPersonalDemoSchoolId(String id)=>id=='demo-personal-school';
+bool isPersonalDemoSchoolId(String id)=>['demo-personal-school','demo-k46-school'].contains(id);
 bool hasFixedTermCalendar(String id)=>isIndependentClassId(id)||isPersonalDemoSchoolId(id);
 
 class IndependentTerm {

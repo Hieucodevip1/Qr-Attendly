@@ -6,6 +6,7 @@ const {millis}=require('./attendance.cjs');
 const {independentId}=require('./class-scope.cjs');
 const {readScheduleLock,touchScheduleLock}=require('./teaching-schedule.cjs');
 const {writeNotification,activeRecipients}=require('./notifications.cjs');
+const {parseOfficialProfile,authProviderOk}=require('./user-profiles.cjs');
 const provider='school_api',pendingPrefix='api-pending-';
 const hash=s=>createHash('sha256').update(s).digest('hex');
 const fail=(status,code,message)=>{throw new TimetableError(status,code,message);};
@@ -38,11 +39,15 @@ function parseEvent(event){
     if(!Array.isArray(data)||!data.length||data.length>80)invalid();
     const ids=new Set(),emails=new Set();
     const rows=data.map(m=>{
-      if(!fields(m,['id','email','role','status'])||!idOk(m.id)||!['student','lecturer'].includes(m.role)||
+      if(!fields(m,['id','email','role','status','profile','ssoSubject'])||!idOk(m.id)||!['student','lecturer'].includes(m.role)||
         !['active','revoked'].includes(m.status)||!emailKey(m.email)||ids.has(m.id))invalid();
       const key=emailKey(m.email),identity=key+':'+m.role;
       if(emails.has(identity))invalid();ids.add(m.id);emails.add(identity);
-      return {id:m.id,emailHash:key,role:m.role,status:m.status};
+      let profile;
+      if(m.profile!==undefined){try{profile=parseOfficialProfile(m.profile,m.role);}catch(_){invalid();}}
+      if(m.ssoSubject!==undefined&&!text(m.ssoSubject,256))invalid();
+      return {id:m.id,emailHash:key,role:m.role,status:m.status,
+        ...(profile!==undefined?{profile}:{}),...(m.ssoSubject!==undefined?{ssoSubjectHash:hash(m.ssoSubject)}:{})};
     });
     return {sequence,type,data:rows};
   }
@@ -125,7 +130,7 @@ async function applyMembers(tx,db,school,rows,stamp){
   const plans=[];
   for(let i=0;i<rows.length;i++){
     const m=rows[i],old=records[i].data(),idx=indexes[i].data();
-    if(old&&(old.emailHash!==m.emailHash||old.role!==m.role))review();
+    if(old&&(old.emailHash!==m.emailHash||old.role!==m.role||old.ssoSubjectHash&&m.ssoSubjectHash&&old.ssoSubjectHash!==m.ssoSubjectHash))review();
     if(idx&&(idx.memberId!==m.id||idx.schoolId!==schoolId||idx.role!==m.role))review();
     const uid=old?.uid;
     if(uid!=null&&!uidOk(uid))review();
@@ -135,7 +140,9 @@ async function applyMembers(tx,db,school,rows,stamp){
     plans.push({m,old,uid,grant,g,index:indexes[i].ref,record:records[i].ref});
   }
   for(const {m,old,uid,grant,g,index,record} of plans){
-    tx.set(record,{emailHash:m.emailHash,role:m.role,status:m.status,...(uid?{uid}:{}),updatedAt:stamp});
+    tx.set(record,{emailHash:m.emailHash,role:m.role,status:m.status,...(uid?{uid}:{}),
+      ...(m.profile!==undefined?{profile:m.profile}:old?.profile?{profile:old.profile}:{}),
+      ...(m.ssoSubjectHash?{ssoSubjectHash:m.ssoSubjectHash}:old?.ssoSubjectHash?{ssoSubjectHash:old.ssoSubjectHash}:{}),updatedAt:stamp});
     tx.set(index,{schoolId,memberId:m.id,role:m.role,status:m.status});
     if(grant&&g.adminBlock){
       tx.update(grant,{sourceStatus:m.status,sourceUpdatedAt:stamp});
@@ -224,7 +231,7 @@ async function applyEvent(db,schoolId,lease,zone,event,now){
     return outcome;
   });
 }
-async function claimOne(db,uid,emailHash,index,now,{batches=3}={}){
+async function claimOne(db,uid,emailHash,index,now,{batches=3,providerId,subjectHash}={}){
   const {schoolId,role,memberId}=index;
   if(!schoolIdOk(schoolId)||!['student','lecturer'].includes(role)||!idOk(memberId))review();
   const school=schoolRef(db,schoolId),member=members(school).doc(memberId),grant=memberGrant(db,uid,schoolId,role);
@@ -233,12 +240,16 @@ async function claimOne(db,uid,emailHash,index,now,{batches=3}={}){
     const [root,idx,m,g,cfg,c]=await tx.getAll(school,emailGrant(db,emailHash,schoolId,role),member,grant,school.collection('api_config').doc('schedule'),controlRef(db,uid));
     const i=idx.data(),r=m.data(),old=g.data();
     if(!accountOpen(c.data())||!activeSchool(root.data())||cfg.data()?.provider!==provider||i?.status!=='active'||i.memberId!==memberId||r?.status!=='active'||
-      r.emailHash!==emailHash||r.role!==role)return false;
+      r.emailHash!==emailHash||r.role!==role||
+      (providerId&&(root.data()?.authProviderId!==providerId||r.ssoSubjectHash!==subjectHash)))return false;
     if(r.uid&&r.uid!==uid)return false; // never reassign a bound school identity to a different Firebase UID
     if(old&&(old.status!=='active'||old.schoolId!==schoolId||old.role!==role||
       (old.source===provider&&!managedGrant(old,schoolId,role,memberId))))return false;
     const hasPending=(await tx.get(member.collection('pending_lessons').limit(1))).docs.length>0;
-    if(!r.uid)tx.update(member,{uid,linkedAt:now()});
+    if(!r.uid){
+      tx.update(member,{uid,linkedAt:now()});
+      tx.set(school.collection('identity_link_audit').doc(hash(memberId+':'+uid).slice(0,40)),{uid,role,action:'link',createdAt:now()});
+    }
     if(!old||!managedGrant(old,schoolId,role,memberId)||old.status!=='active')
       tx.set(grant,{schoolId,role,status:'active',source:provider,sourceMemberId:memberId,sourceUpdatedAt:now()},{merge:true});
     if(hasPending)tx.set(job,{uid,emailHash,schoolId,role,memberId});
@@ -304,6 +315,29 @@ async function claimMemberships(db,uid,email,now=()=>new Date()){
     }catch(_){partial=true;}
   }
   return {linked,partial};
+}
+// The caller's provider subjects are from a verified Firebase token, not a
+// submitted student number, email, password or arbitrary provider.
+async function claimSchoolProvider(db,identity,schoolId,now=()=>new Date()){
+  if(!schoolIdOk(schoolId))invalid();
+  const school=schoolRef(db,schoolId),root=(await school.get()).data(),providerId=root?.authProviderId;
+  if(!activeSchool(root)||!authProviderOk(providerId))fail(409,'SCHOOL_AUTH_UNAVAILABLE','School SSO is not configured.');
+  const subjects=identity.firebase?.identities?.[providerId];
+  if(!Array.isArray(subjects)||subjects.length!==1||!text(subjects[0],256))
+    fail(403,'SCHOOL_VERIFICATION_REQUIRED','Verify your school identity first.');
+  const subjectHash=hash(subjects[0]);
+  const matches=(await members(school).where('ssoSubjectHash','==',subjectHash).limit(3).get()).docs;
+  const result=[];
+  for(const d of matches){
+    const m=d.data();
+    if(m.status!=='active'||!['student','lecturer'].includes(m.role))continue;
+    // At most one official record per role may bind this provider subject.
+    if(matches.filter(x=>x.data().role===m.role).length!==1)review();
+    const value=await claimOne(db,identity.uid,m.emailHash,{schoolId,role:m.role,memberId:d.id},now,{providerId,subjectHash});
+    if(value.linked)result.push(value);
+  }
+  if(!result.length)fail(409,'SCHOOL_LINK_UNAVAILABLE','School identity is unavailable or already linked. Contact the school.');
+  return {linked:result,partial:result.some(r=>r.pending)};
 }
 function statusDto(id,s){
   return {schoolId:id,configured:s?.configured===true,status:s?.status||'unconfigured',cursor:s?.cursor||0,
@@ -391,4 +425,4 @@ async function runSchoolSyncs(db,configs,options={}){
   }
   return results;
 }
-module.exports={parseFeed,parseConfigs,fetchFeed,runSchoolSync,runSchoolSyncs,createSchoolApiAdmin,claimMemberships,emailKey,lessonId};
+module.exports={parseFeed,parseConfigs,fetchFeed,runSchoolSync,runSchoolSyncs,createSchoolApiAdmin,claimMemberships,claimSchoolProvider,emailKey,lessonId};
