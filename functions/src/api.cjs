@@ -53,11 +53,14 @@ function createApiHandler({verifyToken, repository, onError = () => {}}) {
     if (typeof role !== 'string' || !roles.has(role)) {
       throw new ApiError(400, 'INVALID_ROLE', 'Specify student or lecturer.');
     }
-    const membership = await repository.membership(uid, schoolId, role);
+    // Firebase can batch the two independent access checks in one request.
+    // Keep the adapter fallback and the exact membership-first error order.
+    const access=repository.schoolAccess?await repository.schoolAccess(uid,schoolId,role):null;
+    const membership = access?access.membership:await repository.membership(uid, schoolId, role);
     if (!membership || membership.status !== 'active' ||
         membership.schoolId !== schoolId || membership.role !== role) throw forbidden();
 
-    const school = await repository.school(schoolId);
+    const school = access?access.school:await repository.school(schoolId);
     if (!school || (school.status != null && school.status !== 'active') ||
       (independentId(schoolId) && (school.kind !== 'independent' || membership.kind !== 'independent' ||
         (role==='lecturer' && school.ownerUid!==uid)))) {

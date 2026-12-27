@@ -1,5 +1,6 @@
 'use strict';
-const {scopeRef,scopeWeek,validWeekOffset,termArchived,assertTermWritable}=require('./class-scope.cjs');
+const {scopeRef,scopeWeek,validWeekOffset,termArchived,assertTermWritable,independentId}=require('./class-scope.cjs');
+const {accountOpen,controlRef}=require('./account-state.cjs');
 const {AttendanceError,attendanceBounds,graceMinutes,active,millis}=require('./attendance.cjs');
 const {validTimeZone}=require('./timetable.cjs');
 const fail=(status,code,message)=>{throw new AttendanceError(status,code,message);};
@@ -83,20 +84,45 @@ async function readLessonResults(tx,school,schoolId,id,lesson,students,instant,g
   const bounds=attendanceBounds(lesson,grace);
   const finalized=instant>=Date.parse(bounds.extensionUntil)&&!validRounds.some(d=>active(d.data(),instant));
   const evidence=new Map(students.map(s=>[s,[]]));
-  await Promise.all(validRounds.map(async d=>{
-    const ref=d.ref.collection('records');
-    const docs=fullRoster?(await tx.get(ref.limit(121))).docs:
-      students.length?await tx.getAll(...students.map(s=>ref.doc(s))):[];
-    if(fullRoster&&docs.length>120)fail(409,'LESSON_UNAVAILABLE','Attendance records need administrator review.');
+  const correctionRefs=students.map(s=>school.collection('attendance_corrections').doc(id).collection('students').doc(s));
+  const leaveRefs=students.map(s=>school.collection('leave_requests').doc(id).collection('students').doc(s));
+  function collect(round,docs){
     for(const record of docs){
       const value=record.data();
       if(value&&value.uid===record.id&&evidence.has(record.id))
-        evidence.get(record.id).push({...value,kind:d.data().kind==='supplemental'?'supplemental':'regular'});
+        evidence.get(record.id).push({...value,kind:round.data().kind==='supplemental'?'supplemental':'regular'});
     }
-  }));
-  const overrides=students.length?await tx.getAll(...students.map(s=>school.collection('attendance_corrections').doc(id).collection('students').doc(s))):[];
-  const leaves=students.length?await tx.getAll(...students.map(student=>
-    school.collection('leave_requests').doc(id).collection('students').doc(student))):[];
+  }
+  let overrides=[],leaves=[];
+  if(!fullRoster){
+    // Private result: use one bounded batch for the requested identities'
+    // evidence, corrections and leave. All current callers request one student.
+    // Keep the batch bounded even if a future caller supplies more students.
+    const refs=[...correctionRefs,...leaveRefs,...validRounds.flatMap(d=>
+      students.map(s=>d.ref.collection('records').doc(s)))];
+    const snapshots=[];
+    for(let i=0;i<refs.length;i+=240)snapshots.push(...await tx.getAll(...refs.slice(i,i+240)));
+    overrides=snapshots.slice(0,students.length);
+    leaves=snapshots.slice(students.length,students.length*2);
+    for(let i=0;i<validRounds.length;i++){
+      const offset=(i+2)*students.length;
+      collect(validRounds[i],snapshots.slice(offset,offset+students.length));
+    }
+  }else{
+    // Roster queries still detect an over-limit/corrupt round; do not replace
+    // them with a read of only the expected roster. Bound query fan-out.
+    for(let i=0;i<validRounds.length;i+=5){
+      await Promise.all(validRounds.slice(i,i+5).map(async d=>{
+        const docs=(await tx.get(d.ref.collection('records').limit(121))).docs;
+        if(docs.length>120)fail(409,'LESSON_UNAVAILABLE','Attendance records need administrator review.');
+        collect(d,docs);
+      }));
+    }
+    const refs=[...correctionRefs,...leaveRefs];
+    const snapshots=refs.length?await tx.getAll(...refs):[];
+    overrides=snapshots.slice(0,students.length);
+    leaves=snapshots.slice(students.length);
+  }
   const ownLeaves=students.map((student,i)=>{
     const leave=leaves[i]?.data();
     return leave?.schoolId===schoolId&&leave.lessonId===id&&leave.studentUid===student?leave:null;
@@ -116,13 +142,16 @@ function createAttendanceRecordsRepository(db,now=()=>new Date(),lookupNames=asy
     const lessons=school.collection('timetable_sessions');
     const corrections=school.collection('attendance_corrections');
     const result=await db.runTransaction(async tx=>{
-      const [schoolDoc,memberDoc,policyDoc,scheduleDoc]=await tx.getAll(school,member,
+      const [control,schoolDoc,memberDoc,policyDoc,scheduleDoc]=await tx.getAll(controlRef(db,uid),school,member,
         school.collection('api_config').doc('attendance'),school.collection('api_config').doc('schedule'));
+      if(!accountOpen(control.data()))fail(403,'ACCOUNT_RESTRICTED','Account access restricted.');
       const grant=memberDoc.data();
       if(!schoolDoc.exists||(schoolDoc.data().status!=null&&schoolDoc.data().status!=='active'))
         fail(404,'SCHOOL_UNAVAILABLE','School not available.');
       if(!grant||grant.status!=='active'||grant.schoolId!==schoolId||grant.role!==role)
         fail(403,'MEMBERSHIP_REQUIRED','Active school membership required.');
+      if(independentId(schoolId)&&(schoolDoc.data().kind!=='independent'||grant.kind!=='independent'||
+        (role==='lecturer'&&schoolDoc.data().ownerUid!==uid)))fail(404,'SCHOOL_UNAVAILABLE','School not available.');
       const config=scheduleDoc.data()||{};
       const timeZone=validTimeZone(config.timeZone)?config.timeZone:'UTC';
       const instant=now().getTime(),grace=graceMinutes(policyDoc.data());
@@ -187,7 +216,7 @@ function createAttendanceRecordsRepository(db,now=()=>new Date(),lookupNames=asy
       tx.create(ref.collection('history').doc(String(revision)),{
         revision,previousStatus:old.status,status:data.status,reason:data.reason,changedBy:uid,changedAt:updatedAt});
       return {schoolId,lessonId:id,studentUid:data.studentUid,status:data.status,revision};
-    });
+    },action==='records-correct'?undefined:{readOnly:true});
     if(action==='records-lesson'&&result.students.length){
       const names=await lookupNames(result.students.map(s=>s.studentUid));
       result.students=result.students.map(s=>({...s,

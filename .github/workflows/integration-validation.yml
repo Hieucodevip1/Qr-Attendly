@@ -7,6 +7,7 @@ on:
       - feature/integration-validation
       - feature/security-hardening
       - feature/load-resilience-testing
+      - feature/performance-optimization
 
 permissions:
   contents: read

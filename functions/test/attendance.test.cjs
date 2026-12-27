@@ -49,17 +49,21 @@ function fixture(){
     ['users/other-teacher/memberships/lecturer__'+schoolId,{schoolId,role:'lecturer',status:'active'}],
   ]);
   function ref(path){return {path,collection(n){return ref(path+'/'+n);},doc(n){return ref(path+'/'+n);}};}
-  const db={collection:n=>ref(n),runTransaction:async fn=>{
-    const writes=[];
+  const transactions=[];
+  const db={collection:n=>ref(n),runTransaction:async (fn,options)=>{
+    const writes=[],trace={options,batches:[],single:[],writes};
+    transactions.push(trace);
     const read=r=>({exists:docs.has(r.path),data:()=>docs.get(r.path)});
-    const val=await fn({get:async r=>read(r),getAll:async(...refs)=>refs.map(read),
+    const val=await fn({get:async r=>{trace.single.push(r.path);return read(r);},
+      getAll:async(...refs)=>{trace.batches.push(refs.map(r=>r.path));return refs.map(read);},
       create:(r,d)=>{if(docs.has(r.path))throw Error('duplicate');writes.push([r.path,d]);},
       set:(r,d)=>writes.push([r.path,d]),update:(r,d)=>writes.push([r.path,{...docs.get(r.path),...d}])});
+    if(options?.readOnly)assert.equal(writes.length,0,'read-only status must not write');
     for(const [path,data] of writes)docs.set(path,data);
     return val;
   }};
   let stamp=time;
-  return {docs,run:createAttendanceRepository(db,()=>new Date(stamp)),advance:ms=>stamp+=ms};
+  return {docs,transactions,run:createAttendanceRepository(db,()=>new Date(stamp)),advance:ms=>stamp+=ms};
 }
 test('assigned lecturer, authorized student, one installation per round, repeat and close/reopen',async()=>{
   const {run,docs,advance}=fixture();
@@ -147,4 +151,37 @@ test('school may disable extension or cap it, and a round cannot exceed the boun
   const round=await run(teacher,schoolId,'open',request);
   assert.equal(round.expiresAt,new Date(time+32*60000).toISOString());
   assert.throws(()=>parseAttendance('open',{...settings,reason:'x'.repeat(201)}),code('INVALID_ATTENDANCE'));
+});
+
+test('check-in uses two batched authoritative reads and atomic writes; status is read-only',async()=>{
+  const {run,docs,transactions}=fixture();
+  const root='schools/'+schoolId;
+  const opened=await run(teacher,schoolId,'open',openData());
+  const qr=opened.qr,round=root+'/attendance_rounds/'+opened.sessionId;
+  await run(teacher,schoolId,'status',{lessonId});
+  assert.deepEqual(transactions.at(-1).options,{readOnly:true});
+  assert.equal(transactions.at(-1).writes.length,0);
+  await run(a,schoolId,'check-in',check(qr));
+  const trace=transactions.at(-1);
+  assert.equal(trace.options,undefined,'check-in must remain a read-write transaction');
+  assert.deepEqual(trace.single,[]);
+  assert.deepEqual(trace.batches[0],['account_controls/'+a,root,
+    'users/'+a+'/memberships/student__'+schoolId,round]);
+  assert.equal(trace.batches.length,2);
+  assert.deepEqual(trace.batches[1].slice(0,2),[root+'/timetable_sessions/'+lessonId,round+'/records/'+a]);
+  assert.match(trace.batches[1][2],/\/devices\/[a-f0-9]{64}$/);
+  assert.equal(trace.writes.length,2);
+  // No cached authorization: even an earlier valid QR/record cannot bypass
+  // account suspension, membership changes, cancellation or revocation.
+  docs.set('account_controls/'+a,{status:'suspended'});
+  await assert.rejects(run(a,schoolId,'check-in',check(qr)),code('ACCOUNT_RESTRICTED'));
+  assert.equal(transactions.at(-1).writes.length,0);
+  docs.delete('account_controls/'+a);
+  const member='users/'+a+'/memberships/student__'+schoolId;
+  docs.set(member,{schoolId,role:'student',status:'revoked'});
+  await assert.rejects(run(a,schoolId,'check-in',check(qr)),code('MEMBERSHIP_REQUIRED'));
+  docs.set(member,{schoolId,role:'student',status:'active'});
+  docs.set(root+'/timetable_sessions/'+lessonId,{...lesson,studentUids:[b]});
+  await assert.rejects(run(a,schoolId,'check-in',check(qr)),code('NOT_ASSIGNED'));
+  assert.equal(transactions.at(-1).writes.length,0);
 });

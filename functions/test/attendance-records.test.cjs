@@ -59,17 +59,20 @@ function fixture(){
     });
     return {docs:results.slice(0,r.size)};
   }
-  const db={collection:query,runTransaction:async fn=>{
+  const transactions=[];
+  const db={collection:query,runTransaction:async (fn,options)=>{
     const writes=[];
+    transactions.push({options,writes});
     const result=await fn({get:async r=>get(r),getAll:async(...refs)=>refs.map(get),
       set:(r,d)=>writes.push([r.path,d]),create:(r,d)=>{
         if(docs.has(r.path))throw Error('duplicate audit');writes.push([r.path,d]);
       }});
+    if(options?.readOnly)assert.equal(writes.length,0,'read-only history or results must not write');
     for(const [path,value] of writes)docs.set(path,value);
     return result;
   }};
   const run=createAttendanceRecordsRepository(db,()=>new Date(millis),async()=>new Map([[a,'Demo Student']]));
-  return {run,docs,school,advance:delta=>millis+=delta};
+  return {run,docs,school,transactions,advance:delta=>millis+=delta};
 }
 test('roster, own weekly result, finalization, manual revision and audit are scoped',async()=>{
   const {run,docs,school,advance}=fixture();
@@ -123,4 +126,25 @@ test('HTTP refuses student manual correction and forged school or role',async()=
   assert.equal((await send(a,'records-week',{role:'student',weekOffset:0},'other-school')).status,403);
   assert.equal((await send(a,'records-week',{role:'lecturer',weekOffset:0})).status,403);
   assert.equal((await send(a,'records-week',{role:'student',weekOffset:0})).status,200);
+});
+
+test('attendance history and weekly results use current read-only snapshots; correction stays atomic',async()=>{
+  const {run,docs,school,transactions}=fixture();
+  const weekly=await run(a,schoolId,'records-week',{role:'student',weekOffset:0});
+  assert.equal(weekly.items.length,1);
+  assert.deepEqual(transactions.at(-1).options,{readOnly:true});
+  await run(teacher,schoolId,'records-lesson',{lessonId});
+  assert.deepEqual(transactions.at(-1).options,{readOnly:true});
+  await run(teacher,schoolId,'records-correct',{lessonId,studentUid:a,status:'present',reason:'Test',expectedRevision:0});
+  assert.equal(transactions.at(-1).options,undefined);
+  assert.equal(transactions.at(-1).writes.length,2);
+  await run(teacher,schoolId,'records-history',{lessonId,studentUid:a});
+  assert.deepEqual(transactions.at(-1).options,{readOnly:true});
+  docs.set('account_controls/'+a,{status:'suspended'});
+  await assert.rejects(run(a,schoolId,'records-week',{role:'student',weekOffset:0}),code('ACCOUNT_RESTRICTED'));
+  assert.equal(transactions.at(-1).writes.length,0);
+  docs.delete('account_controls/'+a);
+  // Never silently turn too many rounds into a false absence.
+  for(let i=0;i<51;i++)docs.set(school+'/attendance_rounds/r'+i,{lessonId,lecturerUid:teacher,state:'closed'});
+  await assert.rejects(run(a,schoolId,'records-week',{role:'student',weekOffset:0}),code('TOO_MANY_ROUNDS'));
 });

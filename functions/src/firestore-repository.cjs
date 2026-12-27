@@ -14,7 +14,7 @@ const {createIndependentRepository}=require('./independent-classes.cjs');
 const {createSmartTimetableRepository}=require('./smart-timetable-import.cjs');
 const {createSchoolApiAdmin,claimMemberships,claimSchoolProvider}=require('./school-api-integration.cjs');
 const {createSchoolMembers,createAccountSelf,createPlatformAccounts}=require('./account-lifecycle.cjs');
-const {controlRef}=require('./account-state.cjs');
+const {controlRef,accountOpen}=require('./account-state.cjs');
 const {createOperationsRepository}=require('./operations.cjs');
 const {createProfileRepository}=require('./user-profiles.cjs');
 const {createTeachingScheduleRepository,assertLecturerAvailability,readScheduleLock,touchScheduleLock}=require('./teaching-schedule.cjs');
@@ -187,6 +187,10 @@ function createFirestoreRepository(db, now = () => new Date(), lookupNames=async
             studentCount:s.studentUids.length,...metadataDto(s)}))};
       });
     },
+    async schoolAccess(uid,schoolId,role){
+      const [member,school]=await db.getAll(memberRef(uid,schoolId,role),schoolRef(schoolId));
+      return {membership:member.data()||null,school:school.data()||null};
+    },
     async membership(uid, schoolId, role) {
       const snap = await db.collection('users').doc(uid).collection('memberships')
           .doc(role + '__' + schoolId).get();
@@ -241,13 +245,16 @@ function createFirestoreRepository(db, now = () => new Date(), lookupNames=async
         // Recheck the canonical assignment and membership before exposing
         // only this student's aggregate and non-secret QR availability.
         items=await db.runTransaction(async tx=>{
-          const [schoolDoc,grant,policyDoc]=await tx.getAll(school,memberRef(uid,schoolId,'student'),
-            school.collection('api_config').doc('attendance'));
+          const [control,schoolDoc,grant,policyDoc,...canonical]=await tx.getAll(
+            controlRef(db,uid),school,memberRef(uid,schoolId,'student'),
+            school.collection('api_config').doc('attendance'),
+            ...items.map(item=>school.collection('timetable_sessions').doc(item.id)));
+          if(!accountOpen(control.data()))throw new AttendanceError(403,'ACCOUNT_RESTRICTED','Account access restricted.');
           if(!schoolDoc.exists||(schoolDoc.data().status!=null&&schoolDoc.data().status!=='active')||
-            grant.data()?.schoolId!==schoolId||grant.data()?.role!=='student'||grant.data()?.status!=='active')
+            grant.data()?.schoolId!==schoolId||grant.data()?.role!=='student'||grant.data()?.status!=='active'||
+            (independentId(schoolId)&&(schoolDoc.data().kind!=='independent'||grant.data()?.kind!=='independent')))
             throw new AttendanceError(403,'MEMBERSHIP_REQUIRED','Active school membership required.');
           const grace=graceMinutes(policyDoc.data());
-          const canonical=await tx.getAll(...items.map(item=>school.collection('timetable_sessions').doc(item.id)));
           const output=[];
           // Bound simultaneous queries; avoid one unbounded Promise.all per week.
           for(let start=0;start<canonical.length;start+=5){
@@ -274,7 +281,9 @@ function createFirestoreRepository(db, now = () => new Date(), lookupNames=async
             output.push(...batch.filter(Boolean));
           }
           return output.sort((a,b)=>a.startAt.localeCompare(b.startAt));
-        });
+        // Strongly consistent current snapshot, no historical readTime, and
+        // no read-write transaction locks for a timetable display.
+        },{readOnly:true});
       }
       return {source:config.data().mode,items,
         serverNow:new Date(serverInstant).toISOString(),

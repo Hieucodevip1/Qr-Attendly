@@ -1,6 +1,6 @@
 'use strict';
-const {assertAccountOpen}=require('./account-state.cjs');
-const {scopeRef,assertTermWritable,termArchived}=require('./class-scope.cjs');
+const {accountOpen,controlRef}=require('./account-state.cjs');
+const {scopeRef,independentId,assertTermWritable,termArchived}=require('./class-scope.cjs');
 const {AttendanceError,newRound,roundView,active,verifyQr,verifyLocation,deviceKey,recordStatus,millis,graceMinutes,attendanceBounds}=require('./attendance.cjs');
 const {writeNotification,activeRecipients}=require('./notifications.cjs');
 const error=(status,code,message)=>{throw new AttendanceError(status,code,message);};
@@ -14,32 +14,46 @@ function createAttendanceRepository(db,now=()=>new Date()) {
     const rounds=school.collection('attendance_rounds');
     const locks=school.collection('attendance_locks');
     return db.runTransaction(async tx=>{
-      await assertAccountOpen(tx,db,uid);
-      // Authoritative membership and school status are rechecked in the
-      // transaction. Client-supplied roles and student identities are not used.
-      const schoolDoc=await tx.get(school), memberDoc=await tx.get(membership);
-      const member=memberDoc.data();
-      if(!schoolDoc.exists||(schoolDoc.data().status!=null&&schoolDoc.data().status!=='active'))
+      const checkIn=action==='check-in';
+      const roundRef=checkIn&&data.token?.sessionId?rounds.doc(data.token.sessionId):null;
+      const targetRef=checkIn?roundRef:lessons.doc(data.lessonId);
+      // Batch the independent authoritative reads within the SAME transaction.
+      // A membership/round/lesson change must still serialize with check-in;
+      // never cache security decisions or use a previously issued QR as a grant.
+      const [control,schoolDoc,memberDoc,target]=await tx.getAll(
+        controlRef(db,uid),school,membership,...(targetRef?[targetRef]:[]));
+      if(!accountOpen(control.data()))error(403,'ACCOUNT_RESTRICTED','Account access restricted.');
+      const root=schoolDoc.data(),member=memberDoc.data();
+      if(!schoolDoc.exists||(root.status!=null&&root.status!=='active'))
         error(404,'SCHOOL_UNAVAILABLE','School not available.');
       if(!member||member.status!=='active'||member.schoolId!==schoolId||member.role!==role)
         error(403,'MEMBERSHIP_REQUIRED','Active school membership required.');
-      if(action!=='status'&&action!=='close')assertTermWritable(schoolDoc.data(),now().getTime());
-      if(action==='check-in'){
-        const roundRef=rounds.doc(data.token.sessionId);
-        const round=(await tx.get(roundRef)).data();
+      if(independentId(schoolId)&&(root.kind!=='independent'||member.kind!=='independent'||
+        (role==='lecturer'&&root.ownerUid!==uid)))error(404,'SCHOOL_UNAVAILABLE','School not available.');
+      if(action!=='status'&&action!=='close')assertTermWritable(root,now().getTime());
+      if(checkIn){
+        const round=target?.data();
         if(!round||typeof round.lessonId!=='string')error(404,'SESSION_UNAVAILABLE','Attendance session not available.');
         if(data.lessonId&&data.lessonId!==round.lessonId)error(403,'WRONG_LESSON','QR code belongs to a different lesson.');
-        const lesson=(await tx.get(lessons.doc(round.lessonId))).data();
+        const recordRef=roundRef.collection('records').doc(uid);
+        const deviceRef=typeof round.secret==='string'&&round.secret?
+          roundRef.collection('devices').doc(deviceKey(round.secret,data.deviceId)):null;
+        const [lessonDoc,recordDoc,deviceDoc]=await tx.getAll(lessons.doc(round.lessonId),recordRef,...(deviceRef?[deviceRef]:[]));
+        const lesson=lessonDoc.data();
         if(!lesson||lesson.schoolId!==schoolId||lesson.lecturerUid!==round.lecturerUid||
           !Array.isArray(lesson.studentUids)||!lesson.studentUids.includes(uid))
           error(403,'NOT_ASSIGNED','You are not assigned to this lesson.');
         if(lesson.status==='cancelled')error(409,'LESSON_CANCELLED','This lesson has been cancelled.');
-        const recordRef=roundRef.collection('records').doc(uid);
-        const deviceRef=roundRef.collection('devices').doc(deviceKey(round.secret,data.deviceId));
-        const old=(await tx.get(recordRef)).data();
-        const device=(await tx.get(deviceRef)).data();
+        const old=recordDoc.data();
+        const device=deviceDoc?.data();
         const instant=now().getTime();
         const kind=round.kind==='supplemental'?'supplemental':'regular';
+        // Corrupt legacy rounds must still respect cancellation and assignment
+        // error precedence and never be accepted as a valid QR.
+        if(!deviceRef){
+          if(!active(round,instant))error(409,'SESSION_CLOSED','Attendance session is closed or expired.');
+          error(400,'INVALID_QR','Invalid QR code.');
+        }
         verifyQr(schoolId,round,data.token,instant);
         if(old)return {schoolId,lessonId:round.lessonId,lessonTitle:String(lesson.title||''),
           sessionId:data.token.sessionId,kind,status:old.status,recordedAt:new Date(millis(old.recordedAt)).toISOString(),alreadyRecorded:true};
@@ -54,17 +68,17 @@ function createAttendanceRepository(db,now=()=>new Date()) {
         return {schoolId,lessonId:round.lessonId,lessonTitle:String(lesson.title||''),
           sessionId:data.token.sessionId,kind,status,recordedAt:recordedAt.toISOString(),alreadyRecorded:false};
       }
-      const lesson=(await tx.get(lessons.doc(data.lessonId))).data();
+      const lesson=target.data();
       if(!lesson||lesson.schoolId!==schoolId||lesson.lecturerUid!==uid)
         error(403,'NOT_ASSIGNED','Only the assigned lecturer may manage this lesson.');
       if(lesson.status==='cancelled')error(409,'LESSON_CANCELLED','This lesson has been cancelled.');
       const lockRef=locks.doc(data.lessonId);
-      const lock=(await tx.get(lockRef)).data();
-      const id=lock?.sessionId;
+      const [lockDoc,policyDoc]=await tx.getAll(lockRef,school.collection('api_config').doc('attendance'));
+      const id=lockDoc.data()?.sessionId;
       const current=id?(await tx.get(rounds.doc(id))).data():null;
       if(current&&(current.lessonId!==data.lessonId||current.lecturerUid!==uid))
         error(409,'INVALID_SESSION','Attendance session needs administrator review.');
-      const policy=(await tx.get(school.collection('api_config').doc('attendance'))).data();
+      const policy=policyDoc.data();
       const grace=graceMinutes(policy);
       const bounds=attendanceBounds(lesson,grace);
       const instant=now().getTime();
@@ -88,7 +102,7 @@ function createAttendanceRepository(db,now=()=>new Date()) {
       // A single shared lock serializes competing opens for this lesson.
       tx.set(lockRef,{sessionId:created.id});
       return view(created.id,created.record);
-    });
+    },action==='status'?{readOnly:true}:undefined);
   };
 }
 module.exports={createAttendanceRepository};

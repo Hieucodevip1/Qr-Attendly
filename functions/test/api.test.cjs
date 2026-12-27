@@ -117,7 +117,7 @@ test('schedule mapper only returns whitelisted DTO fields and rejects malformed 
 });
 
 test('student schedule reads scoped projection plus canonical own results, never another student', async () => {
-  const reads=[];
+  const reads=[],batches=[],transactionOptions=[];
   const school='schools/demo-a',uid='alice',teacher='teacher';
   let instant=Date.parse('2026-01-01T08:30:00Z');
   const stamp=iso=>({toDate:()=>new Date(iso),toMillis:()=>Date.parse(iso)});
@@ -152,7 +152,10 @@ test('student schedule reads scoped projection plus canonical own results, never
         return op==='=='?v===value:op==='>='?v.toMillis()>=value.getTime():v.toMillis()<value.getTime();
       }))};
   }
-  const db={collection:name=>ref(name),runTransaction:async fn=>fn({get:async r=>get(r),getAll:async(...rs)=>rs.map(get)})};
+  const db={collection:name=>ref(name),runTransaction:async (fn,options)=>{
+    transactionOptions.push(options);
+    return fn({get:async r=>get(r),getAll:async(...rs)=>{batches.push(rs.map(r=>r.path));return rs.map(get);}});
+  }};
   const repo=createFirestoreRepository(db,()=>new Date(instant));
   const list=()=>repo.schedule(uid,'demo-a','student',0);
   const opened=await list();
@@ -161,6 +164,12 @@ test('student schedule reads scoped projection plus canonical own results, never
   assert.deepEqual(opened.items[0].studentAttendance,{status:'pending',hasRounds:true,activeUntil:new Date(instant+60000).toISOString()});
   assert.equal(opened.serverNow,new Date(instant).toISOString());
   assert.ok(reads.includes(view));
+  assert.deepEqual(transactionOptions,[{readOnly:true}]);
+  assert.equal(batches.length,2,'one canonical/auth batch and one private evidence batch');
+  assert.ok(batches[0].includes('account_controls/alice'));
+  assert.ok(batches[0].includes(school+'/timetable_sessions/demo'));
+  assert.deepEqual(batches[1],[school+'/attendance_corrections/demo/students/alice',
+    school+'/leave_requests/demo/students/alice',round+'/records/alice']);
   assert.ok(reads.includes(round+'/records/alice'));
   assert.ok(!reads.includes(round+'/records/bob'));
   assert.ok(!JSON.stringify(opened).includes('PRIVATE_QR'));
@@ -187,6 +196,9 @@ test('student schedule reads scoped projection plus canonical own results, never
   assert.deepEqual((await list()).items[0].studentAttendance,{status:'absent',hasRounds:true});
   documents.delete(round);
   assert.deepEqual((await list()).items[0].studentAttendance,{status:'unrecorded',hasRounds:false});
+  documents.set('account_controls/alice',{status:'suspended'});
+  await assert.rejects(list(),e=>e.code==='ACCOUNT_RESTRICTED');
+  documents.delete('account_controls/alice');
   documents.delete('users/alice/memberships/student__demo-a');
   await assert.rejects(list(),e=>e.code==='MEMBERSHIP_REQUIRED');
   reads.length=0;
@@ -213,4 +225,29 @@ test('schedule DTO includes validated academic details without leaking member id
   assert.equal(bad.credits,undefined);
   assert.equal(bad.academicWeek,undefined);
   assert.equal(bad.periodStart,undefined);
+});
+test('batched school authorization preserves membership-first rejection and fails closed',async()=>{
+  let grant={schoolId:'demo-a',role:'student',status:'active'},school={status:'active',name:'Synthetic'};
+  let fail=false,calls=0;
+  const handler=createApiHandler({verifyToken:async token=>({uid:token,email_verified:true}),repository:{
+    schoolAccess:async(uid,id,role)=>{
+      calls++;
+      assert.deepEqual([uid,id,role],['alice','demo-a','student']);
+      if(fail)throw Error('synthetic database unavailable');
+      return {membership:grant,school};
+    },
+    membership:async()=>{assert.fail('unexpected redundant grant lookup');},
+    school:async()=>{assert.fail('unexpected redundant school lookup');},
+  }});
+  const read=()=>request(handler,'/v1/schools/demo-a/workspace',{token:'alice',role:'student'});
+  assert.equal((await read()).status,200);
+  assert.equal(calls,1);
+  grant=null;school=null;
+  assert.equal((await read()).status,403);
+  grant={schoolId:'demo-a',role:'student',status:'active'};
+  assert.equal((await read()).status,404);
+  fail=true;
+  const failed=await read();
+  assert.equal(failed.status,500);
+  assert.equal(failed.body.error.code,'INTERNAL');
 });
