@@ -6,6 +6,8 @@ import 'package:qr_attendly/services/ReviewDecisionResult.dart';
 import 'package:qr_attendly/views/shared/AuthShell.dart';
 import 'package:qr_attendly/views/shared/SchoolRegistrationPage.dart';
 import 'package:qr_attendly/views/shared/SchoolTimetableAdmin.dart';
+import 'package:qr_attendly/views/shared/AttendanceAnalyticsPage.dart';
+import 'package:qr_attendly/config/rest_api.dart';
 
 typedef RequestDoc = QueryDocumentSnapshot<Map<String, dynamic>>;
 
@@ -80,6 +82,8 @@ class _ReviewEntryState extends State<ReviewEntry> {
           style: TextStyle(color: p.ink, fontSize: 17, fontWeight: FontWeight.w700)),
         const SizedBox(height: 10),
         if (access.platform) ...[
+          if(RestApiConfig.configured)_action(context,Icons.bar_chart_rounded,'analyticsPlatform'.tr,
+            ()=>Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>PlatformAnalyticsPage(uid:widget.uid)))),
           _action(context, Icons.account_balance_outlined, 'schoolRegistrationReview'.tr,
             () => Navigator.of(context).push(MaterialPageRoute<void>(
               builder: (_) => SchoolRegistrationReview(reviewer: widget.uid)))),
@@ -91,6 +95,9 @@ class _ReviewEntryState extends State<ReviewEntry> {
             _action(context, Icons.fact_check_outlined, 'reviewSchools'.tr,
               () => Navigator.of(context).push(MaterialPageRoute<void>(
                 builder: (_) => _ReviewSchools(school: school)))),
+            if(RestApiConfig.configured)_action(context,Icons.bar_chart_rounded,'analyticsTitle'.tr,
+              ()=>Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>AttendanceAnalyticsPage(
+                uid:widget.uid,schoolId:school,role:'school_admin',schoolName:widget.schoolNames[school]??school)))),
             _action(context, Icons.calendar_month_outlined, 'ttAdmin'.tr,
               () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) =>
                 SchoolTimetableAdmin(uid: widget.uid, schoolId: school, schoolName: widget.schoolNames[school] ?? school)))),

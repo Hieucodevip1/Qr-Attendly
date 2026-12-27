@@ -9,6 +9,7 @@ import 'package:qr_attendly/config/rest_api.dart';
 import 'package:qr_attendly/views/shared/SchoolSchedulePanel.dart';
 import 'package:qr_attendly/views/shared/AttendancePages.dart';
 import 'package:qr_attendly/views/shared/AttendanceRecordsPage.dart';
+import 'package:qr_attendly/views/shared/AttendanceAnalyticsPage.dart';
 import 'package:qr_attendly/views/shared/LeaveRequestsPage.dart';
 import 'package:qr_attendly/models/SchoolMembership.dart';
 import 'package:qr_attendly/views/shared/AuthShell.dart';
@@ -324,9 +325,13 @@ class _SchoolDashboardState extends State<SchoolDashboard> with WidgetsBindingOb
       case 3:
         return [
           ..._heading(p, 'dashboardAttendance'.tr),
-          if (RestApiConfig.configured && widget.accountUid.isNotEmpty)
-            AttendanceRecordsPanel(uid:widget.accountUid,schoolId:widget.membership.schoolId,role:widget.membership.role)
-          else ...[
+          if (RestApiConfig.configured && widget.accountUid.isNotEmpty) ...[
+            _actionTile(p,Icons.bar_chart_rounded,'analyticsTitle'.tr,()=>Navigator.of(context).push<void>(
+              MaterialPageRoute(builder:(_)=>AttendanceAnalyticsPage(uid:widget.accountUid,
+                schoolId:widget.membership.schoolId,role:widget.membership.role,schoolName:widget.schoolName)))),
+            const SizedBox(height:12),
+            AttendanceRecordsPanel(uid:widget.accountUid,schoolId:widget.membership.schoolId,role:widget.membership.role),
+          ] else ...[
             _summaryCard(p),
             const SizedBox(height:16),
             _connectionCard(p, Icons.fact_check_outlined, 'dashboardRecordsUnavailable'.tr),

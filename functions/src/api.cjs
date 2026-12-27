@@ -6,6 +6,7 @@ const {parseLeave,leaveRole}=require('./leave-requests.cjs');
 
 const {parseNotifications,parsePushDevice}=require('./notifications.cjs');
 const {parseLessonChange}=require('./lesson-changes.cjs');
+const {parseAnalytics}=require('./attendance-analytics.cjs');
 
 // Pure HTTP contract; Firebase and the source adapter are injected.
 class ApiError extends Error {
@@ -106,6 +107,30 @@ function createApiHandler({verifyToken, repository, onError = () => {}}) {
         await authorizeSchool(uid,schoolId,action==='check-in'?'student':'lecturer');
         const data=parseAttendance(action,req.body);
         return res.status(200).json(await repository.attendance(uid,schoolId,action,data));
+      }
+      if(path==='/v1/admin/analytics'){
+        if(req.method!=='POST'){
+          res.set('Allow','POST');
+          throw new ApiError(405,'METHOD_NOT_ALLOWED','Only POST is supported.');
+        }
+        const uid=await authenticate(req);
+        if(!req.body||typeof req.body!=='object'||Array.isArray(req.body)||Object.keys(req.body).length)
+          throw new ApiError(400,'INVALID_ANALYTICS_REQUEST','Invalid platform analytics request.');
+        return res.status(200).json(await repository.platformAnalytics(uid));
+      }
+      const analyticsMatch=/^\/v1\/schools\/([a-z0-9][a-z0-9-]{0,39})\/analytics\/(meta|terms|report|policy)$/.exec(path);
+      if(analyticsMatch){
+        if(req.method!=='POST'){
+          res.set('Allow','POST');
+          throw new ApiError(405,'METHOD_NOT_ALLOWED','Only POST is supported.');
+        }
+        const [,schoolId,action]=analyticsMatch;
+        const uid=await authenticate(req),data=parseAnalytics(action,req.body);
+        if(data.role==='school_admin'){
+          if(!await repository.schoolAdmin(uid,schoolId))
+            throw new ApiError(403,'SCHOOL_ADMIN_REQUIRED','School administrator required.');
+        }else await authorizeSchool(uid,schoolId,data.role);
+        return res.status(200).json(await repository.attendanceAnalytics(uid,schoolId,action,data));
       }
       const changeMatch=/^\/v1\/schools\/([a-z0-9][a-z0-9-]{0,39})\/lesson-changes\/(cancel|makeup|audit)$/.exec(path);
       if(changeMatch){
