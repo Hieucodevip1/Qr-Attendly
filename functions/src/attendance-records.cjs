@@ -145,6 +145,8 @@ function createAttendanceRecordsRepository(db,now=()=>new Date(),lookupNames=asy
           if(!l||l.schoolId!==schoolId|| (role==='lecturer'?l.lecturerUid!==uid:!roster(l).includes(uid)))return null;
           const info=meta(d.id,l);
           if(millis(l.startAt)<window.from.getTime()||millis(l.startAt)>=window.to.getTime())return null;
+          // Cancelled occurrences do not contribute to attendance denominators.
+          if(l.status==='cancelled')return null;
           if(role==='lecturer')return {...info,studentCount:roster(l).length};
           const [own]=await readResults(d.id,l,[uid]);
           // The student response need not expose any other identity.
@@ -158,6 +160,7 @@ function createAttendanceRecordsRepository(db,now=()=>new Date(),lookupNames=asy
       }
       const id=data.lessonId,lesson=(await tx.get(lessons.doc(id))).data();
       if(!lesson||lesson.schoolId!==schoolId||lesson.lecturerUid!==uid)forbidden();
+      if(lesson.status==='cancelled')fail(409,'LESSON_CANCELLED','This lesson has been cancelled.');
       const students=roster(lesson),info=meta(id,lesson);
       if(action==='records-lesson'){
         const rows=await readResults(id,lesson,students,true);

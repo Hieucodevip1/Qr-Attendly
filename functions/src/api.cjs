@@ -5,6 +5,7 @@ const {parseRecords}=require('./attendance-records.cjs');
 const {parseLeave,leaveRole}=require('./leave-requests.cjs');
 
 const {parseNotifications,parsePushDevice}=require('./notifications.cjs');
+const {parseLessonChange}=require('./lesson-changes.cjs');
 
 // Pure HTTP contract; Firebase and the source adapter are injected.
 class ApiError extends Error {
@@ -105,6 +106,21 @@ function createApiHandler({verifyToken, repository, onError = () => {}}) {
         await authorizeSchool(uid,schoolId,action==='check-in'?'student':'lecturer');
         const data=parseAttendance(action,req.body);
         return res.status(200).json(await repository.attendance(uid,schoolId,action,data));
+      }
+      const changeMatch=/^\/v1\/schools\/([a-z0-9][a-z0-9-]{0,39})\/lesson-changes\/(cancel|makeup|audit)$/.exec(path);
+      if(changeMatch){
+        if(req.method!=='POST'){
+          res.set('Allow','POST');
+          throw new ApiError(405,'METHOD_NOT_ALLOWED','Only POST is supported.');
+        }
+        const [,schoolId,action]=changeMatch;
+        const uid=await authenticate(req);
+        const data=parseLessonChange(action,req.body);
+        if(action==='audit'){
+          if(!await repository.schoolAdmin(uid,schoolId))
+            throw new ApiError(403,'SCHOOL_ADMIN_REQUIRED','School administrator required.');
+        }else await authorizeSchool(uid,schoolId,'lecturer');
+        return res.status(200).json(await repository.lessonChanges(uid,schoolId,action,data));
       }
       const adminMatch = /^\/v1\/schools\/([a-z0-9][a-z0-9-]{0,39})\/timetable\/(roster|preview|import)$/.exec(path);
       if (adminMatch) {

@@ -2,6 +2,8 @@ import 'dart:async';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:timezone/data/latest.dart' as tzdata;
+import 'package:timezone/timezone.dart' as tz;
 import 'package:qr_attendly/views/shared/SchoolWeekSchedule.dart';
 import 'package:qr_attendly/config/rest_api.dart';
 import 'package:qr_attendly/models/ApiSchedule.dart';
@@ -11,8 +13,10 @@ import 'package:qr_attendly/views/shared/AuthShell.dart';
 class SchoolSchedulePanel extends StatefulWidget {
   final String uid, schoolId, role, schoolName;
   final bool todayOnly;
+  final String? focusLessonId;
+  final DateTime? focusStartAt;
   const SchoolSchedulePanel({super.key, required this.uid, required this.schoolId,
-    required this.role, this.todayOnly = false, this.schoolName = ''});
+    required this.role, this.todayOnly = false, this.schoolName = '',this.focusLessonId,this.focusStartAt});
 
   @override
   State<SchoolSchedulePanel> createState() => _SchoolSchedulePanelState();
@@ -21,7 +25,7 @@ class SchoolSchedulePanel extends StatefulWidget {
 class _SchoolSchedulePanelState extends State<SchoolSchedulePanel> {
   QrApiClient? _client;
   int _weekOffset = 0, _generation=0;
-  bool _loading=false,_quiet=false;
+  bool _loading=false,_quiet=false,_focusPending=true;
   Timer? _poll;
   late Future<ApiSchedule> _future;
 
@@ -65,7 +69,27 @@ class _SchoolSchedulePanelState extends State<SchoolSchedulePanel> {
       if (auth.currentUser?.uid != uid) throw const QrApiException('ACCOUNT_CHANGED');
       return token;
     });
-    final result = await _client!.schedule(schoolId: widget.schoolId, role: widget.role, weekOffset: _weekOffset);
+    final client=_client!,schoolId=widget.schoolId,role=widget.role;
+    var result = await client.schedule(schoolId:schoolId,role:role,weekOffset:_weekOffset);
+    if(_focusPending&&mounted&&identical(client,_client)){
+      _focusPending=false;
+      final target=widget.focusStartAt,week=DateTime.tryParse(result.weekStart??'');
+      if(target!=null&&week!=null&&result.timeZone!=null){
+        int? targetOffset;
+        try{
+          tzdata.initializeTimeZones();
+          final local=tz.TZDateTime.from(target,tz.getLocation(result.timeZone!));
+          final day=DateTime.utc(local.year,local.month,local.day);
+          final monday=DateTime.utc(week.year,week.month,week.day);
+          final offset=(day.difference(monday).inDays/7).floor();
+          if(offset!=0&&offset.abs()<=12)targetOffset=offset;
+        }catch(_){}
+        if(targetOffset!=null){
+          _weekOffset=targetOffset;
+          result=await client.schedule(schoolId:schoolId,role:role,weekOffset:targetOffset);
+        }
+      }
+    }
     if (auth.currentUser?.uid != uid) throw const QrApiException('ACCOUNT_CHANGED');
     return result;
   }
@@ -78,7 +102,7 @@ class _SchoolSchedulePanelState extends State<SchoolSchedulePanel> {
       _client?.close();
       _client = null;
       _weekOffset = 0;
-      _quiet=false;
+      _quiet=false;_focusPending=true;
       _future = _load();
     }
   }
@@ -122,7 +146,7 @@ class _SchoolSchedulePanelState extends State<SchoolSchedulePanel> {
         return SchoolWeekSchedule(
           key: ValueKey('${widget.schoolId}:${widget.role}:${data.weekStart ?? _weekOffset}'),
           schedule: data, schoolName: widget.schoolName, accountUid:widget.uid, todayOnly: widget.todayOnly,
-          weekOffset: _weekOffset, onWeekChanged: _move,
+          weekOffset: _weekOffset, onWeekChanged: _move,focusLessonId:widget.focusLessonId,
           onRefresh: _refresh,
         );
       },

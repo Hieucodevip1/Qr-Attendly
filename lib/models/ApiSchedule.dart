@@ -34,6 +34,9 @@ class StudentLessonAttendance {
 
 class ApiScheduleSession {
   final String id, title, room, courseCode, semester;
+  final String status,cancellationReason,makeupOf,makeupLessonId;
+  bool get cancelled=>status=='cancelled';
+  bool get isMakeup=>makeupOf.isNotEmpty;
   final String academicYear, sectionCode, classCode, groupCode, lecturerName;
   final num? credits;
   final int? periodStart, periodEnd, academicWeek;
@@ -43,6 +46,7 @@ class ApiScheduleSession {
   const ApiScheduleSession({
     required this.id, required this.title, required this.room,
     required this.startAt, required this.endAt, this.courseCode = '', this.semester = '',
+    this.status='scheduled',this.cancellationReason='',this.makeupOf='',this.makeupLessonId='',
     this.academicYear = '', this.sectionCode = '', this.classCode = '', this.groupCode = '',
     this.lecturerName = '', this.credits, this.periodStart, this.periodEnd, this.academicWeek, this.attendance, this.studentAttendance,
   });
@@ -71,6 +75,9 @@ class ApiScheduleSession {
     return ApiScheduleSession(id: id, title: title, room: room, startAt: start, endAt: end,
       courseCode: json['courseCode'] is String ? json['courseCode'] as String : '',
       semester: optionalText('semester', 80),
+      status:json['status']=='cancelled'?'cancelled':'scheduled',
+      cancellationReason:optionalText('cancellationReason',300),makeupOf:optionalText('makeupOf',80),
+      makeupLessonId:optionalText('makeupLessonId',80),
       academicYear: optionalText('academicYear', 30), sectionCode: optionalText('sectionCode', 80),
       classCode: optionalText('classCode', 80), groupCode: optionalText('groupCode', 40),
       lecturerName: optionalText('lecturerName', 160),

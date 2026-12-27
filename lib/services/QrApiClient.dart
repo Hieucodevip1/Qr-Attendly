@@ -149,6 +149,36 @@ class QrApiClient {
     return result;
   }
 
+  Future<Map<String,dynamic>> lessonChange({required String schoolId,required String action,
+    required Map<String,dynamic> data})async{
+    if(!RegExp(r'^[a-z0-9][a-z0-9-]{0,39}required String token, required bool register, String language='en', String? sound}) async {
+    final result=await _notificationPost('/v1/me/push-device',{
+      'action':register?'register':'remove','token':token,if(register)'language':language,if(register&&sound!=null)'sound':sound,
+    });
+    if(result['registered']!=register)throw const FormatException('Invalid push registration result.');
+  }
+
+  Future<Map<String,dynamic>> _notificationPost(String path,Map<String,dynamic> data) async {
+    final response=await _send(_uri(path,{}),false,method:'POST',data:data);
+    final decoded=jsonDecode(utf8.decode(response.bodyBytes));
+    if(decoded is! Map<String,dynamic>)throw const FormatException('Invalid notification response.');
+    if(response.statusCode!=200){
+      final err=decoded['error'];
+      final code=err is Map?err['code']:null;
+      throw QrApiException(code is String?code:'REQUEST_FAILED',status:response.statusCode);
+    }
+    return decoded;
+  }
+
+  void close() => _client.close();
+}
+).hasMatch(schoolId)||
+      !['cancel','makeup','audit'].contains(action))throw const QrApiException('INVALID_SCOPE');
+    final result=await _notificationPost('/v1/schools/$schoolId/lesson-changes/$action',data);
+    if(result['schoolId']!=schoolId)throw const FormatException('Invalid lesson change scope.');
+    return result;
+  }
+
   Future<void> pushDevice({required String token, required bool register, String language='en', String? sound}) async {
     final result=await _notificationPost('/v1/me/push-device',{
       'action':register?'register':'remove','token':token,if(register)'language':language,if(register&&sound!=null)'sound':sound,

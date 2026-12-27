@@ -29,6 +29,7 @@ function createAttendanceRepository(db,now=()=>new Date()) {
         if(!lesson||lesson.schoolId!==schoolId||lesson.lecturerUid!==round.lecturerUid||
           !Array.isArray(lesson.studentUids)||!lesson.studentUids.includes(uid))
           error(403,'NOT_ASSIGNED','You are not assigned to this lesson.');
+        if(lesson.status==='cancelled')error(409,'LESSON_CANCELLED','This lesson has been cancelled.');
         const recordRef=roundRef.collection('records').doc(uid);
         const deviceRef=roundRef.collection('devices').doc(deviceKey(round.secret,data.deviceId));
         const old=(await tx.get(recordRef)).data();
@@ -52,6 +53,7 @@ function createAttendanceRepository(db,now=()=>new Date()) {
       const lesson=(await tx.get(lessons.doc(data.lessonId))).data();
       if(!lesson||lesson.schoolId!==schoolId||lesson.lecturerUid!==uid)
         error(403,'NOT_ASSIGNED','Only the assigned lecturer may manage this lesson.');
+      if(lesson.status==='cancelled')error(409,'LESSON_CANCELLED','This lesson has been cancelled.');
       const lockRef=locks.doc(data.lessonId);
       const lock=(await tx.get(lockRef)).data();
       const id=lock?.sessionId;

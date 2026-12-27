@@ -102,7 +102,7 @@ function createLeaveRepository(db,now=()=>new Date(),lookupNames=async()=>new Ma
           .orderBy('startAt').limit(51))).docs;
         const refs=docs.slice(0,50).map(d=>lessons.doc(d.id));
         const canonical=refs.length?await tx.getAll(...refs):[];
-        const rows=canonical.filter(d=>assigned(d.data())&&millis(d.data().startAt)>=window.from.getTime()&&
+        const rows=canonical.filter(d=>assigned(d.data())&&d.data().status!=='cancelled'&&millis(d.data().startAt)>=window.from.getTime()&&
           millis(d.data().startAt)<window.to.getTime());
         let items;
         if(role==='student'){
@@ -125,6 +125,7 @@ function createLeaveRepository(db,now=()=>new Date(),lookupNames=async()=>new Ma
       }
       const id=data.lessonId,l=(await tx.get(lessons.doc(id))).data();
       if(!assigned(l))forbidden();
+      if(l.status==='cancelled')fail(409,'LESSON_CANCELLED','This lesson has been cancelled.');
       const students=roster(l);
       if(action==='lesson'){
         if(role==='student'){

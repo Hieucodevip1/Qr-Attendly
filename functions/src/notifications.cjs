@@ -2,7 +2,7 @@
 const {createHash,randomBytes}=require('node:crypto');
 const {AttendanceError,millis,active}=require('./attendance.cjs');
 const roles=['student','lecturer'];
-const kinds=['attendance_open','leave_submitted','leave_approved','leave_rejected','lesson_reminder','schedule_reminder'];
+const kinds=['attendance_open','leave_submitted','leave_approved','leave_rejected','lesson_reminder','schedule_reminder','lesson_cancelled','makeup_scheduled'];
 const uidPattern=/^[A-Za-z0-9_-]{1,128}$/;
 const idPattern=/^[a-f0-9]{64}$/;
 const operationPattern=/^[a-f0-9]{32}$/;
@@ -46,7 +46,7 @@ function reminderScope(lesson,lessonId){
   const stable=fields.every(key=>typeof lesson?.[key]==='string'&&lesson[key].trim().length>0&&
     lesson[key].length<=80);
   return {classScoped:stable,key:hash(JSON.stringify(stable
-    ?['section',...fields.map(key=>lesson[key].trim())]:['lesson',lessonId]))};
+    ?['section',...fields.map(key=>lesson[key].trim())]:['lesson',lesson.makeupOf||lessonId]))};
 }
 const assigned=(lesson,uid,role,schoolId)=>lesson?.schoolId===schoolId&&
   (role==='lecturer'?lesson.lecturerUid===uid:
@@ -94,11 +94,12 @@ function parsePushDevice(body){
 function eventRef(school,uid,role,eventKey){
   return inbox(school,uid,role).doc(hash(eventKey));
 }
-function writeNotification(tx,school,{schoolId,uid,role,eventKey,type,lessonId,lessonTitle,createdAt,roundId,expiresAt,lessonStartAt,lessonSectionCode}){
+function writeNotification(tx,school,{schoolId,uid,role,eventKey,type,lessonId,lessonTitle,createdAt,roundId,expiresAt,lessonStartAt,lessonSectionCode,lessonRoom,changeReason}){
   if(typeof uid!=='string'||!uidPattern.test(uid)||!roles.includes(role)||!kinds.includes(type)||!lessonPattern.test(lessonId))return;
   tx.create(eventRef(school,uid,role,eventKey),{
     schoolId,uid,role,type,lessonId,lessonTitle:String(lessonTitle||'').slice(0,180),
-    createdAt,readAt:null,...(lessonStartAt?{lessonStartAt}:{}),...(lessonSectionCode?{lessonSectionCode:String(lessonSectionCode).slice(0,80)}:{}),...(roundId?{roundId}:{}),...(expiresAt?{expiresAt}:{}),
+    createdAt,readAt:null,...(typeof lessonRoom==='string'?{lessonRoom:lessonRoom.slice(0,120)}:{}),
+    ...(typeof changeReason==='string'?{changeReason:changeReason.slice(0,300)}:{}),...(lessonStartAt?{lessonStartAt}:{}),...(lessonSectionCode?{lessonSectionCode:String(lessonSectionCode).slice(0,80)}:{}),...(roundId?{roundId}:{}),...(expiresAt?{expiresAt}:{}),
   });
 }
 async function activeRecipients(tx,db,schoolId,uids,role){
@@ -142,7 +143,7 @@ async function createDueReminders(db,schoolId,lessonId,now=()=>new Date(),{uid:o
     const [s,l,p]=await Promise.all([tx.get(school),
       tx.get(school.collection('timetable_sessions').doc(lessonId)),tx.get(policy(school))]);
     const lesson=l.data(),stamp=now(),instant=stamp.getTime();
-    if(!isSchool(s)||!enabled(p)||lesson?.schoolId!==schoolId)return 0;
+    if(!isSchool(s)||!enabled(p)||lesson?.schoolId!==schoolId||lesson.status==='cancelled')return 0;
     const starting=reminderDue(lesson,instant);
     const upcoming=!openOnly&&leadOptions.some(minutes=>scheduleDue(lesson,instant,minutes));
     if(!starting&&!upcoming)return 0;
@@ -301,6 +302,11 @@ function createNotificationRepository(db,now=()=>new Date(),{local=false}={}){
       const result=await Promise.all(rows.slice(0,50).filter(doc=>matches(doc.data(),uid,schoolId,role)).map(async doc=>{
         const d=doc.data();
         let canScan=false;
+        // Old delivered reminders are historical, not actionable guidance.
+        if(['lesson_reminder','schedule_reminder'].includes(d.type)){
+          const lesson=(await tx.get(school.collection('timetable_sessions').doc(d.lessonId))).data();
+          if(lesson?.status==='cancelled')return null;
+        }
         if(d.type==='attendance_open'&&role==='student'&&typeof d.roundId==='string'&&/^[a-f0-9]{32}$/.test(d.roundId)&&millis(d.expiresAt)>instant){
           const roundRef=school.collection('attendance_rounds').doc(d.roundId);
           const round=(await tx.get(roundRef)).data();
@@ -311,11 +317,14 @@ function createNotificationRepository(db,now=()=>new Date(),{local=false}={}){
         }
         return {id:doc.id,type:d.type,lessonId:d.lessonId,lessonTitle:d.lessonTitle,
           createdAt:iso(d.createdAt),read:d.readAt!=null,canScan,
+          ...(typeof d.lessonRoom==='string'?{lessonRoom:d.lessonRoom.slice(0,120)}:{}),
+          ...(typeof d.changeReason==='string'?{changeReason:d.changeReason.slice(0,300)}:{}),
           ...(typeof d.lessonSectionCode==='string'?{lessonSectionCode:d.lessonSectionCode.slice(0,80)}:{}),
           ...(Number.isFinite(millis(d.lessonStartAt))?{lessonStartAt:iso(d.lessonStartAt)}:{}),
           ...(Number.isFinite(millis(d.expiresAt))?{expiresAt:iso(d.expiresAt)}:{})};
       }));
-      return {schoolId,role,...settings,items:result,unread:result.filter(d=>!d.read).length,truncated:rows.length>50};
+      const visible=result.filter(Boolean);
+      return {schoolId,role,...settings,items:visible,unread:visible.filter(d=>!d.read).length,truncated:rows.length>50};
     });
   };
 }
@@ -369,6 +378,7 @@ async function deliverNotification(db,send,ref,{now=()=>new Date()}={}){
     const lesson=l.data();
     if(!isSchool(s)||!isMember(m,schoolId,d.role)||lesson?.schoolId!==schoolId||
       (d.role==='lecturer'?lesson.lecturerUid!==d.uid:(!Array.isArray(lesson.studentUids)||!lesson.studentUids.includes(d.uid))))return null;
+    if(lesson.status==='cancelled'&&['lesson_reminder','schedule_reminder','attendance_open','makeup_scheduled'].includes(d.type))return null;
     if(['lesson_reminder','schedule_reminder'].includes(d.type)){
       const settings=await readSettings(tx,school,d.uid,d.role);
       const scope=reminderScope(lesson,d.lessonId);

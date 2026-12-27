@@ -5,6 +5,7 @@ const {AttendanceError,active,graceMinutes,attendanceBounds,millis}=require('./a
 const {createAttendanceRepository}=require('./attendance-repository.cjs');
 const {createAttendanceRecordsRepository,readLessonResults}=require('./attendance-records.cjs');
 const {createLeaveRepository}=require('./leave-requests.cjs');
+const {createLessonChangesRepository}=require('./lesson-changes.cjs');
 
 const {createNotificationRepository,createPushDeviceRepository}=require('./notifications.cjs');
 
@@ -23,7 +24,10 @@ function sessionDto(id, data) {
   return {id, title:data.title, room:data.room, startAt, endAt,
     ...(typeof data.courseCode==='string' ? {courseCode:data.courseCode.slice(0,80)} : {}),
     ...(typeof data.semester==='string' ? {semester:data.semester.slice(0,80)} : {}),
-    ...metadataDto(data)};
+    ...metadataDto(data),...(['cancelled','scheduled'].includes(data.status)?{status:data.status}:{}),
+    ...(typeof data.cancellationReason==='string'?{cancellationReason:data.cancellationReason.slice(0,300)}:{}),
+    ...(typeof data.makeupOf==='string'?{makeupOf:data.makeupOf}:{}),
+    ...(typeof data.makeupLessonId==='string'?{makeupLessonId:data.makeupLessonId}:{})};
 }
 
 function createFirestoreRepository(db, now = () => new Date(), lookupNames, {local=false}={}) {
@@ -43,6 +47,7 @@ function createFirestoreRepository(db, now = () => new Date(), lookupNames, {loc
     attendance:createAttendanceRepository(db,now),
     attendanceRecords:createAttendanceRecordsRepository(db,now,lookupNames),
     leave:createLeaveRepository(db,now,lookupNames),
+    lessonChanges:createLessonChangesRepository(db,now,lookupNames),
     async schoolAdmin(uid,schoolId) {
       const [grant,legacy]=await Promise.all([adminRef(uid,schoolId).get(),overrideRef(uid).get()]);
       return isAdmin(grant.data(),legacy.data(),schoolId);
@@ -99,7 +104,7 @@ function createFirestoreRepository(db, now = () => new Date(), lookupNames, {loc
         const upper=new Date(Math.max(...sessions.map(s=>s.endAt.getTime())));
         const nearby=await tx.get(canonical.where('startAt','>=',lower).where('startAt','<',upper).orderBy('startAt').limit(501));
         if(nearby.docs.length>500)throw new TimetableError(409,'IMPORT_WINDOW_TOO_LARGE','Split the import into smaller date ranges.');
-        const existing=nearby.docs.map(doc=>{
+        const existing=nearby.docs.filter(doc=>doc.data().status!=='cancelled').map(doc=>{
           const d=doc.data(), startAt=d.startAt?.toDate(), endAt=d.endAt?.toDate();
           if(!startAt||!endAt||typeof d.room!=='string'||typeof d.lecturerUid!=='string'||!Array.isArray(d.studentUids)){
             throw new TimetableError(409,'INVALID_EXISTING_SESSION','Existing timetable needs administrator review.');
@@ -169,6 +174,7 @@ function createFirestoreRepository(db, now = () => new Date(), lookupNames, {loc
         const docs=ids.length?await db.getAll(...ids.map(id=>school.collection('attendance_rounds').doc(id))):[];
         const rounds=new Map(docs.map(doc=>[doc.id,doc.data()]));
         for(const item of items){
+          if(item.status==='cancelled')continue;
           const bounds=attendanceBounds({startAt:new Date(item.startAt),endAt:new Date(item.endAt)},grace);
           const round=rounds.get(locked.get(item.id));
           item.attendance={...bounds,
@@ -197,6 +203,7 @@ function createFirestoreRepository(db, now = () => new Date(), lookupNames, {loc
                 !lesson.studentUids.includes(uid))return null;
               const item=sessionDto(doc.id,lesson);
               if(!item||Date.parse(item.startAt)<from.getTime()||Date.parse(item.startAt)>=to.getTime())return null;
+              if(lesson.status==='cancelled')return item;
               try{
                 const result=await readLessonResults(tx,school,schoolId,doc.id,lesson,[uid],serverInstant,grace);
                 // Do not expose names, reasons, other students, round IDs, QR or coordinates.

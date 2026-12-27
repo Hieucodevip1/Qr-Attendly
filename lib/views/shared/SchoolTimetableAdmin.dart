@@ -6,6 +6,7 @@ import 'package:get/get.dart';
 import 'package:qr_attendly/config/rest_api.dart';
 import 'package:qr_attendly/services/QrApiClient.dart';
 import 'package:qr_attendly/views/shared/AuthShell.dart';
+import 'package:qr_attendly/views/shared/LessonChangePages.dart';
 
 class SchoolTimetableAdmin extends StatefulWidget {
   final String uid, schoolId, schoolName;
@@ -121,6 +122,10 @@ class _SchoolTimetableAdminState extends State<SchoolTimetableAdmin> {
         const SizedBox(height: 12),
         if (!RestApiConfig.configured) Text('dashboardScheduleUnavailable'.tr)
         else ...[
+          OutlinedButton.icon(onPressed:busy?null:()=>Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>
+            LessonChangeAuditPage(uid:widget.uid,schoolId:widget.schoolId,schoolName:widget.schoolName))),
+            icon:const Icon(Icons.history),label:Text('lessonChangeAudit'.tr)),
+          const SizedBox(height:12),
           Text('ttIntro'.tr, style: TextStyle(color: p.muted)),
           const SizedBox(height: 14),
           OutlinedButton.icon(onPressed: busy ? null : () => run('roster'),

@@ -1,13 +1,14 @@
 class SchoolNotification {
-  static const types={'attendance_open','leave_submitted','leave_approved','leave_rejected','lesson_reminder','schedule_reminder'};
+  static const types={'attendance_open','leave_submitted','leave_approved','leave_rejected','lesson_reminder','schedule_reminder','lesson_cancelled','makeup_scheduled'};
   final String id,type,lessonId,lessonTitle;
   final DateTime createdAt;
   final DateTime? expiresAt,lessonStartAt;
-  final String lessonSectionCode;
+  final String lessonSectionCode,lessonRoom,changeReason;
+  bool get lessonChange=>type=='lesson_cancelled'||type=='makeup_scheduled';
   final bool read,canScan;
 
   const SchoolNotification({required this.id,required this.type,required this.lessonId,
-    required this.lessonTitle,required this.createdAt,required this.read,required this.canScan,this.expiresAt,this.lessonStartAt,this.lessonSectionCode=''});
+    required this.lessonTitle,required this.createdAt,required this.read,required this.canScan,this.expiresAt,this.lessonStartAt,this.lessonSectionCode='',this.lessonRoom='',this.changeReason=''});
 
   factory SchoolNotification.fromJson(Map<String,dynamic> json){
     final id=json['id'],type=json['type'],lessonId=json['lessonId'],title=json['lessonTitle'];
@@ -20,12 +21,14 @@ class SchoolNotification {
       title is! String||title.length>180||created==null||!created.isUtc||
       json['read'] is! bool||json['canScan'] is! bool||
       (type=='attendance_open'&&(expires==null||!expires.isUtc))||
-      (type=='schedule_reminder'&&(start==null||!start.isUtc))){
+      (['schedule_reminder','lesson_cancelled','makeup_scheduled'].contains(type)&&(start==null||!start.isUtc))){
       throw const FormatException('Invalid notification.');
     }
     return SchoolNotification(id:id,type:type,lessonId:lessonId,lessonTitle:title,createdAt:created,
       read:json['read'] as bool,canScan:type=='attendance_open'&&json['canScan']==true,expiresAt:expires,
-      lessonStartAt:start?.isUtc==true?start:null,lessonSectionCode:section is String&&section.length<=80?section:'');
+      lessonStartAt:start?.isUtc==true?start:null,lessonSectionCode:section is String&&section.length<=80?section:'',
+      lessonRoom:json['lessonRoom'] is String&&(json['lessonRoom'] as String).length<=120?json['lessonRoom'] as String:'',
+      changeReason:json['changeReason'] is String&&(json['changeReason'] as String).length<=300?json['changeReason'] as String:'');
   }
 
   bool scanAvailable(DateTime now)=>canScan&&expiresAt!=null&&now.isBefore(expiresAt!);
@@ -49,7 +52,7 @@ class SchoolInbox {
       if(r is! Map<String,dynamic>)throw const FormatException('Invalid inbox row.');
       final n=SchoolNotification.fromJson(r);
       if(role=='lecturer'&&!['leave_submitted','lesson_reminder','schedule_reminder'].contains(n.type)||
-        role=='student'&&!['leave_approved','leave_rejected','attendance_open','schedule_reminder'].contains(n.type)){
+        role=='student'&&!['leave_approved','leave_rejected','attendance_open','schedule_reminder','lesson_cancelled','makeup_scheduled'].contains(n.type)){
         throw const FormatException('Invalid inbox role.');
       }
       return n;
