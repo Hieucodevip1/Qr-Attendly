@@ -8,6 +8,7 @@ on:
       - feature/security-hardening
       - feature/load-resilience-testing
       - feature/performance-optimization
+      - feature/multi-school-load-testing
 
 permissions:
   contents: read
@@ -121,6 +122,52 @@ jobs:
         with:
           name: qr-load-resilience-report
           path: ${{ runner.temp }}/qr-load-resilience-report.json
+          if-no-files-found: warn
+          retention-days: 7
+
+  multi-school:
+    name: Synthetic multi-school load and isolation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      QR_MULTI_SCHOOLS: '3'
+      QR_MULTI_CLASSES: '2'
+      QR_MULTI_STUDENTS: '60'
+      QR_MULTI_CONCURRENCY: '30'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: functions/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install backend dependencies and pinned Firebase CLI
+        run: |
+          npm --prefix functions ci
+          npm install --global firebase-tools@14.27.0
+      - name: Run independent fresh multi-school emulator
+        env:
+          GCLOUD_PROJECT: demo-qr-attendly
+          QR_PERF_TIMING: '1'
+          QR_MULTI_REPORT_PATH: ${{ runner.temp }}/qr-multi-school-report.json
+        run: >-
+          firebase emulators:exec
+          --project demo-qr-attendly
+          --config firebase.account-v2-dev.json
+          --only auth,firestore,functions
+          "npm --prefix functions run test:multi-school"
+      - name: Preserve aggregate and per-school report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qr-multi-school-report
+          path: ${{ runner.temp }}/qr-multi-school-report.json
           if-no-files-found: warn
           retention-days: 7
 

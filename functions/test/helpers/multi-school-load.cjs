@@ -1,0 +1,99 @@
+'use strict';
+const assert=require('node:assert/strict');
+const {boundedMap}=require('./load-runner.cjs');
+
+// Bounds are deliberately small enough for a disposable local emulator.
+// The default profile is the one exercised by CI; larger allowed profiles
+// are not a claim of verified cloud or emulator capacity.
+function multiSchoolConfig(env=process.env){
+  function number(key,fallback,allowed){
+    const raw=env[key]??String(fallback);
+    if(!/^[1-9][0-9]*$/.test(String(raw))||!allowed(Number(raw)))
+      throw Error('Invalid synthetic multi-school load option: '+key);
+    return Number(raw);
+  }
+  const schools=number('QR_MULTI_SCHOOLS',3,n=>[2,3,4,5].includes(n));
+  const classesPerSchool=number('QR_MULTI_CLASSES',2,n=>[1,2].includes(n));
+  const studentsPerClass=number('QR_MULTI_STUDENTS',60,n=>[30,60,120].includes(n));
+  const concurrency=number('QR_MULTI_CONCURRENCY',30,n=>n>=1&&n<=36);
+  const classes=schools*classesPerSchool,students=classes*studentsPerClass;
+  if(students>600)throw Error('Synthetic multi-school total must not exceed 600 students.');
+  return {schools,classesPerSchool,studentsPerClass,classes,students,concurrency};
+}
+const pad=(n,width=2)=>String(n).padStart(width,'0');
+function planTenants(config){
+  // Revalidate even when called outside the env parser.
+  assert.deepEqual(multiSchoolConfig({
+    QR_MULTI_SCHOOLS:config.schools,QR_MULTI_CLASSES:config.classesPerSchool,
+    QR_MULTI_STUDENTS:config.studentsPerClass,QR_MULTI_CONCURRENCY:config.concurrency,
+  }),config);
+  const actor=(uid,role,schoolId)=>({uid,role,schoolId,email:uid+'@example.test'});
+  const schools=Array.from({length:config.schools},(_,s)=>{
+    const schoolId='demo-ms-school-'+pad(s+1);
+    const classes=Array.from({length:config.classesPerSchool},(_,c)=>{
+      const prefix='demo-ms-s'+pad(s+1)+'-c'+pad(c+1);
+      // Deliberately reuse the same lesson IDs in different schools to
+      // exercise tenant scoping, while actors and canonical assignments differ.
+      const lessonId='ms-live-'+pad(c+1);
+      const teacher=actor(prefix+'-teacher','lecturer',schoolId);
+      const students=Array.from({length:config.studentsPerClass},(_,i)=>({
+        ...actor(prefix+'-student-'+pad(i+1,3),'student',schoolId),lessonId,
+      }));
+      return {schoolId,lessonId,teacher,students};
+    });
+    return {schoolId,classes,name:'Synthetic School '+pad(s+1)};
+  });
+  const sharedLecturer=actor('demo-ms-shared-lecturer','lecturer',null);
+  const classes=schools.flatMap(s=>s.classes);
+  const actors=[...classes.flatMap(c=>[c.teacher,...c.students]),sharedLecturer];
+  return {schools,classes,actors,sharedLecturer};
+}
+
+// Deterministic class-interleaving, not a claim that every RPC starts at
+// exactly the same instant. Supports uneven buckets without starving a tenant.
+function interleave(buckets){
+  const result=[];
+  for(let index=0;index<Math.max(0,...buckets.map(b=>b.length));index++){
+    for(const bucket of buckets)if(index<bucket.length)result.push(bucket[index]);
+  }
+  return result;
+}
+function splitStudents(classes){
+  const size=classes[0]?.students.length??0;
+  assert.ok(size>0&&classes.every(c=>c.students.length===size));
+  const first=Math.floor(size/3),second=Math.floor(size*2/3);
+  return {
+    ramp:interleave(classes.map(c=>c.students.slice(0,first))),
+    peak:interleave(classes.map(c=>c.students.slice(first,second))),
+    fault:interleave(classes.map(c=>c.students.slice(second))),
+  };
+}
+
+// Track actual logical work in flight (also drain every scheduled item on
+// failure via boundedMap); this is not an estimate from configured limits.
+async function measuredPool(items,limit,work,onSample=()=>{}){
+  const active=new Map();let inFlight=0,peakInFlight=0,peakActiveSchools=0;
+  const sample=()=>{
+    peakInFlight=Math.max(peakInFlight,inFlight);
+    peakActiveSchools=Math.max(peakActiveSchools,active.size);
+    onSample({inFlight,activeSchools:active.size});
+  };
+  const results=await boundedMap(items,limit,async(item,index)=>{
+    const id=item.schoolId??null;
+    inFlight++;
+    if(id)active.set(id,(active.get(id)||0)+1);
+    sample();
+    try{return await work(item,index);}
+    finally{
+      inFlight--;
+      if(id){
+        if(active.get(id)===1)active.delete(id);else active.set(id,active.get(id)-1);
+      }
+      sample();
+    }
+  });
+  assert.equal(inFlight,0);
+  assert.equal(active.size,0);
+  return {results,peakInFlight,peakActiveSchools};
+}
+module.exports={multiSchoolConfig,planTenants,interleave,splitStudents,measuredPool};
