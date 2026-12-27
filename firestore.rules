@@ -391,6 +391,18 @@ service cloud.firestore {
     }
 
     // Everything else is denied unless a rule above allows it.
+    // School API cursor/roster/email index are Admin SDK only. Even a school
+    // administrator reads a redacted sync status through the authenticated API.
+    match /school_api_sync/{schoolId}/{document=**} {
+      allow read, write: if false;
+    }
+    match /school_api_identity_index/{emailHash}/{document=**} {
+      allow read, write: if false;
+    }
+    match /schools/{schoolId}/school_api_members/{memberId}/{document=**} {
+      allow read, write: if false;
+    }
+
     match /{document=**} {
       allow read, write: if false;
     }

@@ -26,7 +26,7 @@ const forbidden = () => new ApiError(403, 'MEMBERSHIP_REQUIRED', 'Active school 
 const roles = new Set(['student', 'lecturer']);
 
 function createApiHandler({verifyToken, repository, onError = () => {}}) {
-  async function authenticate(req) {
+  async function authenticate(req,withIdentity=false) {
     const authorization = req.get('authorization') || '';
     const token = /^Bearer (\S{1,8192})$/i.exec(authorization)?.[1];
     if (!token) throw unauthorized();
@@ -40,7 +40,7 @@ function createApiHandler({verifyToken, repository, onError = () => {}}) {
     if (identity.email_verified !== true) {
       throw new ApiError(403, 'EMAIL_UNVERIFIED', 'Verify your email.');
     }
-    return identity.uid;
+    return withIdentity?identity:identity.uid;
   }
 
   async function authorizeSchool(uid, schoolId, role) {
@@ -88,6 +88,23 @@ function createApiHandler({verifyToken, repository, onError = () => {}}) {
         if(req.method!=='GET'){res.set('Allow','GET');throw new ApiError(405,'METHOD_NOT_ALLOWED','Only GET is supported.');}
         const uid=await authenticate(req);
         return res.status(200).json(await repository.teachingSchedule(uid,parseTeachingWeek(req.query||{})));
+      }
+      if(path==='/v1/me/school-api/claim'){
+        if(req.method!=='POST'){res.set('Allow','POST');throw new ApiError(405,'METHOD_NOT_ALLOWED','Only POST is supported.');}
+        const identity=await authenticate(req,true);
+        if(!req.body||typeof req.body!=='object'||Array.isArray(req.body)||Object.keys(req.body).length)
+          throw new ApiError(400,'INVALID_REQUEST','No identity fields may be supplied.');
+        return res.status(200).json(await repository.claimSchoolApi(identity.uid,identity.email));
+      }
+      const schoolApiMatch=/^\/v1\/schools\/([a-z0-9][a-z0-9-]{0,39})\/school-api\/(status|request)$/.exec(path);
+      if(schoolApiMatch){
+        const [,id,action]=schoolApiMatch,method=action==='status'?'GET':'POST';
+        if(req.method!==method){res.set('Allow',method);throw new ApiError(405,'METHOD_NOT_ALLOWED','Unsupported method.');}
+        const uid=await authenticate(req);
+        if(independentId(id)||!await repository.schoolAdmin(uid,id))throw new ApiError(403,'SCHOOL_ADMIN_REQUIRED','School administrator required.');
+        if(Object.keys(req.query||{}).length||(action==='request'&&(!req.body||typeof req.body!=='object'||Array.isArray(req.body)||Object.keys(req.body).length)))
+          throw new ApiError(400,'INVALID_REQUEST','No connection or identity fields may be supplied.');
+        return res.status(200).json(await repository.schoolApiAdmin(uid,id,action));
       }
       if(path==='/v1/me/push-device'){
         if(req.method!=='POST'){

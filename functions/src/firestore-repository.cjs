@@ -12,6 +12,7 @@ const {createNotificationRepository,createPushDeviceRepository}=require('./notif
 const {scopeRef,independentId,scopeWeek,termArchived}=require('./class-scope.cjs');
 const {createIndependentRepository}=require('./independent-classes.cjs');
 const {createSmartTimetableRepository}=require('./smart-timetable-import.cjs');
+const {createSchoolApiAdmin,claimMemberships}=require('./school-api-integration.cjs');
 const {createTeachingScheduleRepository,assertLecturerAvailability,readScheduleLock,touchScheduleLock}=require('./teaching-schedule.cjs');
 
 function isoDate(value) {
@@ -48,6 +49,8 @@ function createFirestoreRepository(db, now = () => new Date(), lookupNames, {loc
   const forbidden = () => new TimetableError(403,'SCHOOL_ADMIN_REQUIRED','School administrator required.');
   return {
     independentClasses:createIndependentRepository(db,now),
+    schoolApiAdmin:createSchoolApiAdmin(db,now),
+    claimSchoolApi:(uid,email)=>claimMemberships(db,uid,email,now),
     smartTimetable:createSmartTimetableRepository(db,now),
     teachingSchedule:createTeachingScheduleRepository(db,now,sessionDto),
     notifications:createNotificationRepository(db,now,{local}),
@@ -90,7 +93,7 @@ function createFirestoreRepository(db, now = () => new Date(), lookupNames, {loc
         }
         const conf=await tx.get(config);
         const current=conf.data()||{};
-        if(current.mode && !['demo','manual','unconfigured'].includes(current.mode)){
+        if(current.provider==='school_api'||(current.mode && !['demo','manual','unconfigured'].includes(current.mode))){
           throw new TimetableError(409,'SOURCE_LOCKED','School uses a different provider.');
         }
         if(current.timeZone && current.timeZone!==timeZone){

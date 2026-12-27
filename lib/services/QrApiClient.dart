@@ -92,6 +92,34 @@ class QrApiClient {
     return result;
   }
 
+  Future<Map<String,dynamic>> claimSchoolApi() async {
+    // Refresh the verified identity claim after Firebase email verification.
+    final response=await _send(_uri('/v1/me/school-api/claim',{}),true,method:'POST',data:{});
+    if(response.statusCode!=200)throw QrApiException('REQUEST_FAILED',status:response.statusCode);
+    final data=jsonDecode(utf8.decode(response.bodyBytes));
+    if(data is! Map<String,dynamic>||data['linked'] is! List||data['partial'] is! bool)
+      throw const FormatException('Invalid school API claim response.');
+    return data;
+  }
+
+  Future<Map<String,dynamic>> schoolApiSync({required String schoolId,required bool request}) async {
+    if(!RegExp(r'^[a-z0-9][a-z0-9-]{0,39}$').hasMatch(schoolId))
+      throw const QrApiException('INVALID_SCOPE');
+    final path='/v1/schools/$schoolId/school-api/${request?'request':'status'}';
+    final uri=_uri(path,{});
+    var response=await _send(uri,false,method:request?'POST':'GET',data:request?{}:null);
+    if(!request&&response.statusCode==401)response=await _send(uri,true);
+    final data=jsonDecode(utf8.decode(response.bodyBytes));
+    if(data is! Map<String,dynamic>)throw const FormatException('Invalid sync response.');
+    if(response.statusCode!=200){
+      final error=data['error'];
+      throw QrApiException(error is Map&&error['code'] is String?error['code'] as String:'REQUEST_FAILED',status:response.statusCode);
+    }
+    if(data['schoolId']!=schoolId||data['configured'] is! bool||data['status'] is! String)
+      throw const FormatException('Invalid sync scope.');
+    return data;
+  }
+
   Future<Map<String,dynamic>> teachingSchedule({required String weekStart})async{
     final uri=_uri('/v1/me/teaching-schedule',{'weekStart':weekStart});
     var response=await _send(uri,false);

@@ -6,6 +6,7 @@ import 'package:qr_attendly/services/ReviewDecisionResult.dart';
 import 'package:qr_attendly/views/shared/AuthShell.dart';
 import 'package:qr_attendly/views/shared/SchoolRegistrationPage.dart';
 import 'package:qr_attendly/views/shared/SchoolTimetableAdmin.dart';
+import 'package:qr_attendly/views/shared/SchoolApiSyncPage.dart';
 import 'package:qr_attendly/views/shared/AttendanceAnalyticsPage.dart';
 import 'package:qr_attendly/config/rest_api.dart';
 
@@ -98,6 +99,9 @@ class _ReviewEntryState extends State<ReviewEntry> {
             if(RestApiConfig.configured)_action(context,Icons.bar_chart_rounded,'analyticsTitle'.tr,
               ()=>Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>AttendanceAnalyticsPage(
                 uid:widget.uid,schoolId:school,role:'school_admin',schoolName:widget.schoolNames[school]??school)))),
+            if(RestApiConfig.configured)_action(context,Icons.sync_rounded,'schoolApiTitle'.tr,
+              ()=>Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>SchoolApiSyncPage(
+                uid:widget.uid,schoolId:school,schoolName:widget.schoolNames[school]??school)))),
             _action(context, Icons.calendar_month_outlined, 'ttAdmin'.tr,
               () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) =>
                 SchoolTimetableAdmin(uid: widget.uid, schoolId: school, schoolName: widget.schoolNames[school] ?? school)))),

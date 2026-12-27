@@ -2,6 +2,7 @@ import 'package:qr_attendly/views/shared/SmartTimetableImportPage.dart';
 import 'package:qr_attendly/views/shared/TeachingSchedulePage.dart';
 import 'package:qr_attendly/views/shared/IndependentClassesPage.dart';
 import 'package:qr_attendly/config/rest_api.dart';
+import 'package:qr_attendly/services/AttendanceContext.dart';
 import 'package:qr_attendly/views/shared/ReviewSchools.dart';
 import 'package:qr_attendly/views/shared/SchoolRegistrationPage.dart';
 import 'package:qr_attendly/views/shared/SchoolDashboard.dart';
@@ -37,7 +38,7 @@ class AccountWorkspace extends StatefulWidget {
 class _AccountWorkspaceState extends State<AccountWorkspace> {
   final _form = GlobalKey<FormState>();
   bool _loading = true, _busy = false, _profileError = false, _requestError = false;
-  bool _membershipError = false;
+  bool _membershipError = false, _schoolApiWarning = false;
   List<SchoolMembership> _memberships = [];
   User? _user;
   LegacyAccountLookup? _legacy;
@@ -59,6 +60,7 @@ class _AccountWorkspaceState extends State<AccountWorkspace> {
       _loading = true;
       _profileError = false;
       _membershipError = false;
+      _schoolApiWarning = false;
       _memberships = [];
       _requestError = false;
       _legacy = null;
@@ -73,7 +75,7 @@ class _AccountWorkspaceState extends State<AccountWorkspace> {
     var schools = <SchoolInfo>[];
     var requests = <SchoolMembershipRequest>[];
     User? user;
-    var membershipError = false;
+    var membershipError = false, schoolApiWarning = false;
     var memberships = <SchoolMembership>[];
     try {
       if (uid != null) {
@@ -93,6 +95,18 @@ class _AccountWorkspaceState extends State<AccountWorkspace> {
           requestError = true;
         }
         if (user?.emailVerified == true) {
+          if(RestApiConfig.configured){
+            // Only the verified Firebase token identifies the account. A failed
+            // school sync never prevents loading already granted memberships.
+            try{
+              final client=attendanceClient(uid);
+              try{
+                final result=await client.claimSchoolApi();
+                requireAttendanceAccount(uid);
+                schoolApiWarning=result['partial']==true;
+              }finally{client.close();}
+            }catch(_){schoolApiWarning=true;}
+          }
           try {
             memberships = await SchoolMembershipService.listMine(uid);
           } catch (_) {
@@ -112,6 +126,7 @@ class _AccountWorkspaceState extends State<AccountWorkspace> {
             _requests = requests;
             _memberships = memberships;
             _membershipError = membershipError;
+            _schoolApiWarning = schoolApiWarning;
             _profileError = profileError;
             _requestError = requestError;
             _loading = false;
@@ -315,6 +330,8 @@ class _AccountWorkspaceState extends State<AccountWorkspace> {
             ),
             const SizedBox(height: 16),
           ],
+          if (_schoolApiWarning && verified)
+            _notice(p, 'schoolApiClaimPartial'.tr, Icons.sync_problem_outlined),
           if (_membershipError)
             _notice(p, 'dashboardMembershipUnavailable'.tr, Icons.cloud_off_outlined),
           if(verified&&RestApiConfig.configured&&_memberships.any((m)=>m.lecturer))...[

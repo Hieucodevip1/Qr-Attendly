@@ -2,6 +2,9 @@
 const {onRequest} = require('firebase-functions/v2/https');
 const {onDocumentCreated} = require('firebase-functions/v2/firestore');
 const {onSchedule} = require('firebase-functions/v2/scheduler');
+const {defineSecret}=require('firebase-functions/params');
+const {parseConfigs,runSchoolSyncs}=require('./src/school-api-integration.cjs');
+const schoolApiSecret=defineSecret('QR_SCHOOL_API_CONFIG');
 const {getMessaging} = require('firebase-admin/messaging');
 const {deliverNotification,runReminders} = require('./src/notifications.cjs');
 const {initializeApp} = require('firebase-admin/app');
@@ -61,4 +64,20 @@ exports.qrLessonReminders = onSchedule({
   const result=await runReminders(getFirestore());
   if(result.truncated)console.warn('Lesson reminder batch limit reached.');
   if(result.failed)console.warn('Lesson reminder processing failures:',result.failed);
+});
+
+// An operator-provisioned Secret Manager entry holds allowlisted school feed
+// endpoints and credentials. Never expose the secret to clients or logs.
+exports.qrSchoolApiSync=onSchedule({
+  schedule:'every 5 minutes',timeZone:'UTC',region:'asia-southeast1',
+  maxInstances:1,timeoutSeconds:540,memory:'512MiB',secrets:[schoolApiSecret],
+},async()=>{
+  if(local)return;
+  const {configs,invalidCount}=parseConfigs(schoolApiSecret.value());
+  if(invalidCount)console.warn('Invalid school API connector configurations:',invalidCount);
+  const result=await runSchoolSyncs(getFirestore(),configs,{maxPages:5});
+  const failed=result.filter(r=>r.status==='error').length;
+  if(failed)console.warn('School API synchronization failures:',failed);
+  const backfillFailed=result.reduce((n,r)=>n+(r.backfillFailures||0),0);
+  if(backfillFailed)console.warn('School API account backfill failures:',backfillFailed);
 });

@@ -311,3 +311,202 @@ test('aggregate endpoint uses verified caller and rejects forged query scope',as
   assert.equal((await req('student',{weekStart:'2027-01-04'})).body.items.length,0);
   assert.equal((await req('teacher',{weekStart:'2027-01-04'})).body.items.length,2);
 });
+
+const {parseFeed,parseConfigs,fetchFeed,runSchoolSync,runSchoolSyncs,emailKey,lessonId:schoolApiLessonId}=require('../src/school-api-integration.cjs');
+const schoolApiMember=(id,email,role,status='active')=>({id,email,role,status});
+const schoolApiRoster=[
+  schoolApiMember('teacher-1','lecturer@school.example','lecturer'),
+  schoolApiMember('student-1','student@school.example','student'),
+  schoolApiMember('student-2','second@school.example','student'),
+];
+const schoolApiLesson={id:'stat-thu-1',title:'Statistics',courseCode:'STAT',sectionCode:'S01',academicYear:'2026-2027',
+  semester:'2',academicWeek:1,room:'A101',startAt:'2027-01-07T08:00:00+07:00',endAt:'2027-01-07T10:00:00+07:00',
+  lecturerId:'teacher-1',studentIds:['student-1','student-2']};
+const schoolApiEvent=(sequence,type,data)=>({sequence,type,data});
+const schoolFeed=(schoolId,events,hasMore=false)=>({version:1,schoolId,timeZone:zone,events,hasMore});
+const schoolApiConfig=(schoolId='actual')=>({schoolId,url:'https://school.example/qr-feed',token:'test-token-not-a-real-secret-123'});
+const fetchSchool=(schoolId,events,options={})=>async (url,request)=>{
+  assert.equal(request.redirect,'error');assert.equal(request.headers.Authorization,'Bearer '+schoolApiConfig(schoolId).token);
+  const after=Number(url.searchParams.get('after'));
+  if(options.failure)throw Error('mock school offline');
+  if(options.requested)options.requested.push(after);
+  const outstanding=events.filter(e=>e.sequence>after);
+  const page=outstanding.slice(0,options.pageSize??20);
+  return new Response(JSON.stringify(schoolFeed(schoolId,page,outstanding.length>page.length)),{headers:{'Content-Type':'application/json'}});
+};
+test('school API config and feed validation: trusted HTTPS, exact tenant, ordered delta and roles only',async()=>{
+  const c=schoolApiConfig();
+  const parsed=parseConfigs(JSON.stringify([c,{...c,schoolId:'bad',url:'http://school.example/feed'},{...c,schoolId:'bad2',url:'https://127.0.0.1/feed'}]));
+  assert.equal(parsed.configs.length,1);assert.equal(parsed.invalidCount,2);
+  assert.equal(parseConfigs(JSON.stringify([c,c])).configs.length,0);
+  assert.equal(parseConfigs(JSON.stringify([{...c,url:'https://school.example/feed?token=x'}])).configs.length,0);
+  assert.equal(parseConfigs(JSON.stringify([{...c,url:'https://foo.internal/feed'}])).configs.length,0);
+  for(const bad of [
+    schoolFeed('another',[schoolApiEvent(1,'members',schoolApiRoster)]),
+    schoolFeed('actual',[schoolApiEvent(2,'members',schoolApiRoster)]),
+    schoolFeed('actual',[schoolApiEvent(1,'members',[schoolApiMember('a','a@school.example','school_admin')])]),
+    schoolFeed('actual',[schoolApiEvent(1,'members',[schoolApiMember('a','a@school.example','student'),schoolApiMember('b','A@school.example','student')])]),
+    schoolFeed('actual',[schoolApiEvent(1,'lesson',{...schoolApiLesson,studentIds:['teacher-1']})]),
+    schoolFeed('actual',[schoolApiEvent(1,'lesson',{...schoolApiLesson,lecturerUid:'forged'})]),
+    schoolFeed('actual',[],true)
+  ])assert.throws(()=>parseFeed(bad,'actual',0),code('INVALID_SCHOOL_FEED'));
+  const feed=await fetchFeed(c,0,fetchSchool('actual',[schoolApiEvent(1,'members',schoolApiRoster)]));
+  assert.equal(feed.events[0].data[0].emailHash,emailKey('lecturer@school.example'));
+  assert.equal('email'in feed.events[0].data[0],false);
+  await assert.rejects(fetchFeed(c,0,async()=>new Response('x'.repeat(513*1024),{headers:{'Content-Type':'application/json'}})),code('INVALID_SCHOOL_FEED'));
+});
+test('school feed imports roster and schedule before account sign-in; exact verified email claim fills correct canonical projections',async()=>{
+  const f=fixture(),events=[schoolApiEvent(1,'members',schoolApiRoster),schoolApiEvent(2,'lesson',schoolApiLesson)];
+  const r=await runSchoolSync(f.db,schoolApiConfig(),{now:f.now,fetcher:fetchSchool('actual',events)});
+  assert.equal(r.status,'success');assert.equal(r.cursor,2);
+  const root='schools/actual',id=schoolApiLessonId(schoolApiLesson.id),canonical=root+'/timetable_sessions/'+id;
+  assert.equal(f.docs.get(canonical).studentUids.length,0);
+  assert.ok(f.docs.get(canonical).lecturerUid.startsWith('api-pending-'));
+  assert.equal(f.docs.get(root+'/api_config/schedule').provider,'school_api');
+  assert.equal([...f.docs.values()].some(v=>JSON.stringify(v).includes('student@school.example')),false);
+  assert.equal((await f.repo.claimSchoolApi('stranger','stranger@school.example')).linked.length,0);
+  const first=await f.repo.claimSchoolApi('student','STUDENT@school.example');
+  assert.equal(first.linked.length,1);assert.equal(first.linked[0].attached,1);
+  assert.deepEqual(f.docs.get(canonical).studentUids,['student']);
+  assert.ok(f.docs.has(root+'/schedule_views/student/roles/student/sessions/'+id));
+  assert.equal(f.docs.get('users/student/memberships/student__actual').source,'school_api');
+  assert.equal((await f.repo.claimSchoolApi('impostor','student@school.example')).linked.length,0);
+  assert.equal(f.docs.has('users/impostor/memberships/student__actual'),false);
+  await f.repo.claimSchoolApi('teacher','lecturer@school.example');
+  assert.equal(f.docs.get(canonical).lecturerUid,'teacher');
+  assert.ok(f.docs.has(root+'/schedule_views/teacher/roles/lecturer/sessions/'+id));
+  assert.ok(f.docs.has('lecturer_schedule_locks/teacher'));
+  assert.equal((await f.repo.claimSchoolApi('teacher','lecturer@school.example')).linked[0].attached,0);
+  assert.equal((await f.repo.teachingSchedule('teacher',parseTeachingWeek({weekStart:'2027-01-04'}))).items[0].id,id);
+  assert.equal((await f.repo.schedule('student','actual','student',1)).items[0].id,id);
+  assert.equal(await f.repo.schoolAdmin('teacher','actual'),false);
+  const again=await runSchoolSync(f.db,schoolApiConfig(),{now:f.now,fetcher:fetchSchool('actual',events)});
+  assert.equal(again.cursor,2);assert.equal(f.docs.get('school_api_sync/actual').lessonsCreated,1);
+});
+test('school API queued sync isolates outage, preserves previously published timetable, resumes from cursor without duplicates',async()=>{
+  const f=fixture();f.docs.set('schools/second',{status:'active',name:'Second'});
+  const events=[schoolApiEvent(1,'members',schoolApiRoster),schoolApiEvent(2,'lesson',schoolApiLesson)];
+  const first=await runSchoolSync(f.db,schoolApiConfig(),{now:f.now,fetcher:fetchSchool('actual',events,{pageSize:1}),maxPages:1});
+  assert.equal(first.cursor,1);assert.equal(f.docs.get('school_api_sync/actual').hasMore,true);
+  await runSchoolSync(f.db,schoolApiConfig(),{now:f.now,fetcher:fetchSchool('actual',events)});
+  await f.repo.claimSchoolApi('teacher','lecturer@school.example');
+  const id=schoolApiLessonId(schoolApiLesson.id);
+  const result=await runSchoolSyncs(f.db,[schoolApiConfig(),{...schoolApiConfig('second'),url:'https://second.example/feed'}],{
+    now:f.now,fetcher:async (url,request)=>{
+      if(url.hostname==='school.example')throw Error('offline');
+      return fetchSchool('second',events)(url,request);
+    }});
+  assert.equal(result[0].status,'error');assert.equal(result[1].status,'success');
+  assert.equal(f.docs.get('school_api_sync/actual').cursor,2);
+  assert.ok(f.docs.has('schools/actual/timetable_sessions/'+id));
+  assert.ok(f.docs.has('schools/second/timetable_sessions/'+id));
+  assert.equal((await f.repo.teachingSchedule('teacher',parseTeachingWeek({weekStart:'2027-01-04'}))).items.length,1);
+  f.docs.set('users/admin/school_admins/actual',{schoolId:'actual',role:'school_admin',status:'active'});
+  const s=await f.repo.schoolApiAdmin('admin','actual','status');assert.equal(s.status,'error');assert.equal(s.errorCode,'SCHOOL_API_UNAVAILABLE');
+  assert.equal('lease'in s,false);assert.equal('token'in s,false);
+  assert.equal((await f.repo.schoolApiAdmin('admin','actual','request')).requestPending,true);
+  const requested=[];
+  const next=events.concat(schoolApiEvent(3,'lesson',{...schoolApiLesson,id:'stat-fri-1',startAt:'2027-01-08T08:00:00+07:00',endAt:'2027-01-08T10:00:00+07:00'}));
+  const retry=await runSchoolSync(f.db,schoolApiConfig(),{now:f.now,fetcher:fetchSchool('actual',next,{requested})});
+  assert.equal(retry.status,'success');assert.equal(retry.cursor,3);assert.deepEqual(requested,[2]);
+  assert.equal(f.docs.get('school_api_sync/actual').lessonsCreated,2);
+});
+test('explicit school roster revocation removes access; cancellation notifies linked accounts; changed lesson cannot overwrite attendance history',async()=>{
+  const f=fixture(),events=[schoolApiEvent(1,'members',schoolApiRoster),schoolApiEvent(2,'lesson',schoolApiLesson)];
+  await runSchoolSync(f.db,schoolApiConfig(),{now:f.now,fetcher:fetchSchool('actual',events)});
+  await f.repo.claimSchoolApi('teacher','lecturer@school.example');await f.repo.claimSchoolApi('student','student@school.example');
+  const cancel=events.concat(schoolApiEvent(3,'cancel',{id:schoolApiLesson.id,reason:'School holiday'}));
+  assert.equal((await runSchoolSync(f.db,schoolApiConfig(),{now:f.now,fetcher:fetchSchool('actual',cancel)})).status,'success');
+  const id=schoolApiLessonId(schoolApiLesson.id),root='schools/actual';
+  assert.equal(f.docs.get(root+'/timetable_sessions/'+id).status,'cancelled');
+  assert.equal(f.docs.get(root+'/schedule_views/student/roles/student/sessions/'+id).status,'cancelled');
+  assert.ok([...f.docs.keys()].some(k=>k.startsWith(root+'/notification_inboxes/student__student/items/')));
+  assert.ok([...f.docs.keys()].some(k=>k.startsWith(root+'/notification_inboxes/lecturer__teacher/items/')));
+  const revoked=cancel.concat(schoolApiEvent(4,'members',[schoolApiMember('student-1','student@school.example','student','revoked')]));
+  assert.equal((await runSchoolSync(f.db,schoolApiConfig(),{now:f.now,fetcher:fetchSchool('actual',revoked)})).cursor,4);
+  assert.equal(f.docs.get('users/student/memberships/student__actual').status,'revoked');
+  assert.equal((await f.repo.claimSchoolApi('student','student@school.example')).linked.length,0);
+  const changed=revoked.concat(schoolApiEvent(5,'lesson',{...schoolApiLesson,room:'Different'}));
+  const r=await runSchoolSync(f.db,schoolApiConfig(),{now:f.now,fetcher:fetchSchool('actual',changed)});
+  assert.equal(r.errorCode,'SYNC_REVIEW_REQUIRED');assert.equal(r.cursor,4);
+  assert.equal(f.docs.get(root+'/timetable_sessions/'+id).room,'A101');
+  assert.equal(f.docs.get(root+'/timetable_sessions/'+id).status,'cancelled');
+});
+test('school API preserves manual source and never backfills past attendance',async()=>{
+  const f=fixture();f.docs.set('schools/actual/api_config/schedule',{mode:'manual',timeZone:zone});
+  const events=[schoolApiEvent(1,'members',schoolApiRoster),schoolApiEvent(2,'lesson',schoolApiLesson)];
+  const r=await runSchoolSync(f.db,schoolApiConfig(),{now:f.now,fetcher:fetchSchool('actual',events)});
+  assert.equal(r.errorCode,'SYNC_SOURCE_LOCKED');assert.equal(r.cursor,0);
+  assert.equal(f.docs.get('schools/actual/api_config/schedule').mode,'manual');
+  const g=fixture();
+  await runSchoolSync(g.db,schoolApiConfig(),{now:g.now,fetcher:fetchSchool('actual',events)});
+  g.advance('2027-01-08T01:00:00Z');
+  await g.repo.claimSchoolApi('student','student@school.example');
+  assert.equal(g.docs.get('schools/actual/timetable_sessions/'+schoolApiLessonId(schoolApiLesson.id)).studentUids.length,0);
+  assert.equal([...g.docs.keys()].some(k=>k.includes('/schedule_views/student/')),false);
+  await g.repo.schoolApiAdmin('untrusted','actual','status').then(()=>assert.fail('unauthorized'),e=>assert.equal(e.code,'SCHOOL_ADMIN_REQUIRED'));
+});
+test('school API endpoints reject supplied identity, credentials, unauthorized admin and unverified email',async()=>{
+  const f=fixture();
+  await runSchoolSync(f.db,schoolApiConfig(),{now:f.now,fetcher:fetchSchool('actual',[schoolApiEvent(1,'members',schoolApiRoster)])});
+  f.docs.set('users/admin/school_admins/actual',{schoolId:'actual',role:'school_admin',status:'active'});
+  const handler=createApiHandler({verifyToken:async token=>({uid:token,email_verified:token!=='unverified',email:token+'@school.example'}),repository:f.repo});
+  async function req(path,token,body,query={}){
+    const result={};await handler({path,method:body?'POST':'GET',body,query,get:()=>token?'Bearer '+token:''},
+      {set(){},status(n){result.status=n;return this;},json(body){result.body=body;return this;}});return result;
+  }
+  const claim='/v1/me/school-api/claim';
+  assert.equal((await req(claim,null,{})).status,401);
+  assert.equal((await req(claim,'unverified',{})).status,403);
+  assert.equal((await req(claim,'attacker',{email:'student@school.example',role:'lecturer'})).status,400);
+  assert.equal((await req(claim,'student',{})).body.linked[0].role,'student');
+  assert.equal((await req('/v1/schools/actual/school-api/status','student',null)).status,403);
+  assert.equal((await req('/v1/schools/actual/school-api/request','admin',{url:'https://evil.example'})).status,400);
+  assert.equal((await req('/v1/schools/actual/school-api/status','admin',null)).body.configured,true);
+  assert.equal((await req('/v1/schools/actual/school-api/request','admin',{})).body.requestPending,true);
+});
+test('school-synchronized lesson supports real QR/GPS backend check-in while the upstream school is offline',async()=>{
+  const f=fixture(),events=[schoolApiEvent(1,'members',schoolApiRoster),schoolApiEvent(2,'lesson',schoolApiLesson)];
+  await runSchoolSync(f.db,schoolApiConfig(),{now:f.now,fetcher:fetchSchool('actual',events)});
+  await f.repo.claimSchoolApi('teacher','lecturer@school.example');
+  await runSchoolSync(f.db,schoolApiConfig(),{now:f.now,fetcher:fetchSchool('actual',events,{failure:true})});
+  f.advance('2027-01-07T01:00:00Z');
+  // The school has already authorized this student; linking an in-progress
+  // lesson is allowed, but completed lessons are never added retroactively.
+  await f.repo.claimSchoolApi('student','student@school.example');
+  const loc={latitude:13,longitude:109,accuracy:5,mocked:false};
+  const id=schoolApiLessonId(schoolApiLesson.id);
+  const opened=await f.repo.attendance('teacher','actual','open',parseAttendance('open',{
+    lessonId:id,radius:50,durationMinutes:5,lateAfterMinutes:2,...loc}));
+  const check=parseAttendance('check-in',{qr:opened.qr,deviceId:'a'.repeat(64),...loc});
+  assert.equal((await f.repo.attendance('student','actual','check-in',check)).status,'present');
+  const root='schools/actual';
+  assert.ok(f.docs.has(root+'/attendance_rounds/'+opened.sessionId+'/records/student'));
+  const cancelled=events.concat(schoolApiEvent(3,'cancel',{id:schoolApiLesson.id,reason:'Invalid late change'}));
+  const r=await runSchoolSync(f.db,schoolApiConfig(),{now:f.now,fetcher:fetchSchool('actual',cancelled)});
+  assert.equal(r.errorCode,'SYNC_REVIEW_REQUIRED');assert.equal(r.cursor,2);
+  assert.ok(f.docs.has(root+'/attendance_rounds/'+opened.sessionId+'/records/student'));
+  assert.equal(f.docs.get(root+'/timetable_sessions/'+id).status,'scheduled');
+});
+test('same verified account can join two school feeds and consolidated schedule identifies authoritative overlap',async()=>{
+  const f=fixture();f.docs.set('schools/second',{status:'active',name:'Second'});
+  const events=[schoolApiEvent(1,'members',schoolApiRoster),schoolApiEvent(2,'lesson',schoolApiLesson)];
+  for(const school of ['actual','second'])await runSchoolSync(f.db,schoolApiConfig(school),{now:f.now,fetcher:fetchSchool(school,events)});
+  const result=await f.repo.claimSchoolApi('teacher','lecturer@school.example');
+  assert.equal(result.linked.length,2);
+  const schedule=await f.repo.teachingSchedule('teacher',parseTeachingWeek({weekStart:'2027-01-04'}));
+  assert.equal(schedule.items.length,2);assert.equal(schedule.conflictCount,2);
+});
+test('large school account backfills remaining lessons automatically even with upstream API unavailable',async()=>{
+  const f=fixture(),events=[schoolApiEvent(1,'members',schoolApiRoster)];
+  for(let i=0;i<125;i++)events.push(schoolApiEvent(i+2,'lesson',{...schoolApiLesson,id:'lesson-'+i}));
+  const r=await runSchoolSync(f.db,schoolApiConfig(),{now:f.now,fetcher:fetchSchool('actual',events),maxPages:7});
+  assert.equal(r.cursor,126);
+  const claim=await f.repo.claimSchoolApi('student','student@school.example');
+  assert.equal(claim.partial,true);assert.equal(claim.linked[0].attached,120);
+  assert.ok(f.docs.has('school_api_sync/actual/backfill_jobs/student-1'));
+  const res=await runSchoolSyncs(f.db,[schoolApiConfig()],{now:f.now,fetcher:fetchSchool('actual',events,{failure:true})});
+  assert.equal(res[0].status,'error');assert.equal(res[0].backfillFailures,0);
+  assert.equal(f.docs.has('school_api_sync/actual/backfill_jobs/student-1'),false);
+  assert.equal([...f.docs.keys()].filter(k=>k.startsWith('schools/actual/schedule_views/student/roles/student/sessions/')).length,125);
+});
