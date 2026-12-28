@@ -9,3 +9,5 @@ School representatives can choose one section with confirmed lecturer and studen
 Device OCR requires an Android build and manual testing with real documents, including blurred photographs, rotated pages and Vietnamese text. No production credentials, outbound messages or new load tests are used.
 
 Android CI pins Flutter 3.47.0. The wrapper uses Gradle 8.14.3, AGP 8.13.2 and Kotlin plugin 2.2.20 to meet that SDK’s minimum tooling requirements. Validate the Android build before integrating into dev; do not bypass dependency checks.
+
+Use NDK 29.0.14206865 (stable r29) instead of the obsolete preview NDK; the CI runner already supplies it.
