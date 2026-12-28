@@ -44,7 +44,8 @@ android {
     }
 }
 dependencies {
-    // other dependencies...
+    // Bundled on-device Latin OCR; no model download or external timetable upload.
+    implementation("com.google.mlkit:text-recognition:16.0.1")
 
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
 }
