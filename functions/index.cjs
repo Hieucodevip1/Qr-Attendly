@@ -4,6 +4,7 @@ const {onDocumentCreated} = require('firebase-functions/v2/firestore');
 const {onSchedule} = require('firebase-functions/v2/scheduler');
 const {defineSecret}=require('firebase-functions/params');
 const {parseConfigs,runSchoolSyncs}=require('./src/school-api-integration.cjs');
+const {runAcademicRisk}=require('./src/academic-risk.cjs');
 const {runSchoolAttendanceSyncs}=require('./src/school-attendance-outbox.cjs');
 const schoolApiSecret=defineSecret('QR_SCHOOL_API_CONFIG');
 const {getMessaging} = require('firebase-admin/messaging');
@@ -72,6 +73,16 @@ exports.qrLessonReminders = onSchedule({
   const result=await monitorWorker(db,'lesson-reminders',()=>runReminders(db),{summarize:r=>r});
   if(result.truncated)console.warn('Lesson reminder batch limit reached.');
   if(result.failed)console.warn('Lesson reminder processing failures:',result.failed);
+});
+
+// Separate worker, no queries in the attendance or schedule request path.
+exports.qrAcademicRiskAlerts=onSchedule({
+  schedule:'every 10 minutes',timeZone:'UTC',region:'asia-southeast1',
+  maxInstances:1,concurrency:1,timeoutSeconds:240,memory:'512MiB',
+},async()=>{
+  if(local||process.env.QR_ACADEMIC_RISK_ENABLED!=='1')return;
+  const result=await runAcademicRisk(getFirestore());
+  if(result.failed||result.truncated)console.warn('Academic risk worker needs another sweep:',result.failed,result.truncated);
 });
 
 // An operator-provisioned Secret Manager entry holds allowlisted school feed
