@@ -82,4 +82,34 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     Get.reset();
   });
+
+  testWidgets('first-launch personal account directly reaches sign-in on a small screen', (tester) async {
+    tester.view.physicalSize = const Size(320,640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    Object? version;
+    await tester.pumpWidget(GetMaterialApp(
+      theme: ThemeData(brightness: Brightness.dark),
+      locale: const Locale('vi','VN'), translations: AppTranslations(),
+      initialRoute: '/',
+      getPages: [
+        GetPage(name: '/',page:()=>WelcomePage(
+          readGuideVersion:()=>version,
+          markGuideComplete:()async{version=onboardingGuideVersion;},
+        )),
+        GetPage(name:'/AccountSignIn',page:()=>const Scaffold(body:Text('Sign-in destination'))),
+      ],
+    ));
+    await tester.pumpAndSettle();
+    final choice=find.byKey(const Key('onboarding-personal'));
+    await tester.ensureVisible(choice);
+    await tester.tap(choice);
+    await tester.pumpAndSettle();
+    expect(find.text('Sign-in destination'),findsOneWidget);
+    expect(version,onboardingGuideVersion);
+    expect(tester.takeException(),isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+    Get.reset();
+  });
 }

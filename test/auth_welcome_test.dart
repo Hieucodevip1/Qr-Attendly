@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:qr_attendly/views/shared/AuthShell.dart';
 import 'package:qr_attendly/views/shared/Welcome.dart';
+import 'package:qr_attendly/views/shared/OnboardingGuide.dart';
 import 'package:qr_attendly/views/shared/AccountSignIn.dart';
 
 void main() {
@@ -16,7 +17,8 @@ void main() {
         theme: ThemeData(brightness: brightness),
         initialRoute: '/',
         getPages: [
-          GetPage(name: '/', page: () => WelcomePage()),
+          GetPage(name: '/', page: () => WelcomePage(
+            readGuideVersion: () => onboardingGuideVersion)),
           GetPage(name: '/AccountSignIn', page: () => const AccountSignIn()),
         ],
       ));
