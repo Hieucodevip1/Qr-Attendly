@@ -15,6 +15,7 @@ import 'package:qr_attendly/config/theme.dart';
 import 'package:qr_attendly/config/account_v2.dart';
 import 'package:qr_attendly/config/rest_api.dart';
 import 'package:qr_attendly/config/staging.dart';
+import 'package:qr_attendly/config/production_release.dart';
 import 'package:qr_attendly/utils/showAlert.dart';
 import 'package:qr_attendly/views/shared/SchoolCatalog.dart';
 
@@ -69,6 +70,13 @@ import 'package:qr_attendly/views/lecturers/Schedule.dart';
 @pragma('vm:entry-point')
 Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
   if (StagingConfig.enabled) return;
+  if (ProductionRelease.enabled) {
+    ProductionRelease.validateCurrent(
+      firebaseProject: Firebase.apps.isEmpty
+          ? DefaultFirebaseOptions.currentPlatform.projectId
+          : Firebase.app().options.projectId,
+    );
+  }
   if (Firebase.apps.isEmpty) {
     await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
   }
@@ -85,6 +93,11 @@ void main() async {
   // flutterfire config is supplied; keep the UI usable in that case.
   bool firebaseReady = false;
   try {
+    if (ProductionRelease.enabled) {
+      ProductionRelease.validateCurrent(
+        firebaseProject: DefaultFirebaseOptions.currentPlatform.projectId,
+      );
+    }
     if (StagingConfig.enabled) {
       StagingConfig.validate(
         project: StagingConfig.projectId,
@@ -126,10 +139,20 @@ void main() async {
       FirebaseFirestore.instance.useFirestoreEmulator('127.0.0.1', 8188);
     } else {
       await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+      if (ProductionRelease.enabled) {
+        ProductionRelease.validateCurrent(firebaseProject: Firebase.app().options.projectId);
+      }
       FirebaseMessaging.onBackgroundMessage(_firebaseMessagingBackgroundHandler);
     }
     firebaseReady = true;
   } catch (error) {
+    if (ProductionRelease.enabled) {
+      runApp(const MaterialApp(home: Scaffold(body: Center(child: Padding(
+        padding: EdgeInsets.all(24),
+        child: Text('Ứng dụng tạm thời chưa khả dụng. Vui lòng liên hệ quản trị viên.\nApplication unavailable. Please contact your administrator.'),
+      )))));
+      return;
+    }
     if (StagingConfig.enabled) {
       runApp(const MaterialApp(home: Scaffold(body: Center(child: Padding(
         padding: EdgeInsets.all(24),

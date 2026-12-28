@@ -15,20 +15,20 @@
     <!-- android 13+ notification access -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
 
-    
+
     <application
         android:label="QR Attendly"
         android:name="${applicationName}"
         android:icon="@mipmap/launcher_icon"
         android:enableOnBackInvokedCallback="true">
-        
+
 
        <meta-data
         android:name="com.google.firebase.messaging.default_notification_channel_id"
         android:value="qrattend_notifications" />
 
         <activity
-            android:name=".MainActivity"
+            android:name="com.example.qrattend.MainActivity"
             android:exported="true"
             android:launchMode="singleTop"
             android:theme="@style/LaunchTheme"
@@ -53,7 +53,7 @@
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
-        
+
     </application>
     <!-- Required to query activities that can process text, see:
          https://developer.android.com/training/package-visibility and

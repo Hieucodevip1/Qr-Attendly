@@ -7,6 +7,7 @@ class PrivacyPolicy extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final vietnamese = Get.locale?.languageCode == 'vi';
     const sections = [
       ['privacy1Title', 'privacy1Body'],
       ['privacy2Title', 'privacy2Body'],
@@ -39,7 +40,18 @@ class PrivacyPolicy extends StatelessWidget {
                 Text(section[1].tr, style: const TextStyle(fontSize: 16)),
                 const SizedBox(height: 16),
               ],
+              Text(
+                vietnamese ? 'Nhập lịch học và hỗ trợ học tập' : 'Schedule import and academic support',
+                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+              ),
               const SizedBox(height: 6),
+              Text(
+                vietnamese
+                    ? 'Khi sử dụng nhận dạng lịch học trên Android, nội dung PDF hoặc ảnh được xử lý trên thiết bị. Hãy kiểm tra lịch đã nhận dạng trước khi lưu. Các cảnh báo chuyên cần sử dụng kết quả điểm danh đã ghi nhận để hỗ trợ theo dõi; không tự động quyết định kỷ luật. Thông báo lớp học và trường chỉ dành cho đối tượng có quyền xem.'
+                    : 'Android schedule recognition processes the PDF or image on the device. Review the recognized schedule before saving. Attendance alerts use recorded attendance to support monitoring; they do not automatically decide disciplinary actions. Class and school announcements are limited to authorized audiences.',
+                style: const TextStyle(fontSize: 16),
+              ),
+              const SizedBox(height: 16),
               Text(
                 'privacyEmail'.trArgs([AppContact.email]),
                 style: const TextStyle(

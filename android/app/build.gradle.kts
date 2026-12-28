@@ -1,3 +1,6 @@
+import java.util.Base64
+import java.io.File
+
 plugins {
     id("com.android.application")
     // START: FlutterFire Configuration
@@ -6,6 +9,43 @@ plugins {
     id("kotlin-android")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
+}
+
+// Release signing is opt-in, never the debug key. Keep secrets outside Git.
+val appId = System.getenv("QR_ANDROID_APPLICATION_ID").orEmpty()
+val projectId = System.getenv("QR_PRODUCTION_PROJECT_ID").orEmpty()
+val apiBase = System.getenv("QR_API_BASE_URL").orEmpty()
+val keyPath = System.getenv("QR_ANDROID_RELEASE_STORE_FILE").orEmpty()
+val keyStorePassword = System.getenv("QR_ANDROID_RELEASE_STORE_PASSWORD").orEmpty()
+val keyAliasValue = System.getenv("QR_ANDROID_RELEASE_KEY_ALIAS").orEmpty()
+val keyPasswordValue = System.getenv("QR_ANDROID_RELEASE_KEY_PASSWORD").orEmpty()
+val validAppId = appId.matches(Regex("[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+")) &&
+    !appId.startsWith("com.example.") && !appId.startsWith("org.example.")
+val validProject = projectId.matches(Regex("[a-z][a-z0-9-]{4,28}[a-z0-9]")) &&
+    projectId.split("-").none { it in setOf("demo", "test", "stg", "staging", "dev") }
+val signingReady = validAppId && validProject &&
+    apiBase == "https://asia-southeast1-$projectId.cloudfunctions.net/qrApi" &&
+    file(keyPath.ifEmpty { "." }).isFile && File(keyPath).isAbsolute &&
+    listOf(keyStorePassword, keyAliasValue, keyPasswordValue).all { it.isNotBlank() }
+fun verifyProductionRelease() {
+    check(signingReady) { "Production release signing/configuration is missing or invalid. Run tools/release-check.cjs." }
+    val defines = (project.findProperty("dart-defines") as? String).orEmpty()
+        .split(",").filter { it.isNotBlank() }.map {
+            String(Base64.getDecoder().decode(it), Charsets.UTF_8)
+        }
+    fun hasDefine(key: String, value: String) =
+        defines.filter { it.startsWith("$key=") } == listOf("$key=$value")
+    fun disabled(key: String) = defines.none { it.startsWith("$key=") } || hasDefine(key, "false")
+    check(hasDefine("QR_PRODUCTION_RELEASE", "true") &&
+        hasDefine("QR_STRICT_ACCOUNT_V2", "true") &&
+        hasDefine("QR_PRODUCTION_PROJECT_ID", projectId) &&
+        hasDefine("QR_API_BASE_URL", apiBase) &&
+        disabled("QR_LOCAL_API_DEMO") && disabled("QR_STAGING")) {
+        "Production release requires strict Account V2, matching project/API, and no demo/staging flags."
+    }
+}
+if (gradle.startParameter.taskNames.any { it.contains("release", ignoreCase = true) }) {
+    verifyProductionRelease()
 }
 
 android {
@@ -24,8 +64,7 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId = "com.example.qrattend"
+        applicationId = if (validAppId) appId else "com.example.qrattend"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = 23
@@ -35,13 +74,26 @@ android {
         multiDexEnabled = true;
     }
 
-    buildTypes {
-        release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+    signingConfigs {
+        if (signingReady) {
+            create("production") {
+                storeFile = file(keyPath)
+                storePassword = keyStorePassword
+                keyAlias = keyAliasValue
+                keyPassword = keyPasswordValue
+            }
         }
     }
+    buildTypes {
+        release {
+            signingConfig = signingConfigs.findByName("production")
+        }
+    }
+}
+tasks.matching {
+    it.name in setOf("assembleRelease", "bundleRelease", "packageRelease", "signReleaseBundle")
+}.configureEach {
+    doFirst { verifyProductionRelease() }
 }
 dependencies {
     // Bundled on-device Latin OCR; no model download or external timetable upload.
