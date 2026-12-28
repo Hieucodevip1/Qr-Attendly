@@ -13,6 +13,7 @@ import 'package:qr_attendly/services/SchoolInboxService.dart';
 import 'package:qr_attendly/services/WorkspacePush.dart';
 import 'package:qr_attendly/views/shared/AuthShell.dart';
 import 'package:qr_attendly/views/shared/AttendancePages.dart';
+import 'package:qr_attendly/views/shared/AttendanceAnalyticsPage.dart';
 import 'package:qr_attendly/views/shared/LeaveRequestsPage.dart';
 import 'package:qr_attendly/views/shared/SchoolSchedulePanel.dart';
 
@@ -252,6 +253,8 @@ class _SchoolInboxPageState extends State<SchoolInboxPage> with WidgetsBindingOb
           body:SafeArea(child:SingleChildScrollView(padding:const EdgeInsets.all(16),child:SchoolSchedulePanel(
             uid:widget.uid,schoolId:widget.schoolId,role:widget.role,schoolName:widget.schoolName,
             focusLessonId:item.lessonId,focusStartAt:item.lessonStartAt))));
+      }else if(item.type=='academic_risk'){
+        page=AttendanceAnalyticsPage(uid:widget.uid,schoolId:widget.schoolId,role:widget.role,schoolName:widget.schoolName);
       }else if(item.type=='lesson_reminder'){
         page=AttendanceLecturerPage(uid:widget.uid,schoolId:widget.schoolId,lessonId:item.lessonId,lessonTitle:item.lessonTitle);
       }
@@ -376,6 +379,7 @@ class _SchoolInboxPageState extends State<SchoolInboxPage> with WidgetsBindingOb
       'makeup_scheduled'=>Icons.event_available_outlined,
       'leave_approved'=>Icons.check_circle_outline,
       'leave_rejected'=>Icons.cancel_outlined,
+      'academic_risk'=>Icons.warning_amber_rounded,
       _=>Icons.event_note_outlined,
     };
     final actionable=item.type!='attendance_open'||scan;
@@ -388,6 +392,7 @@ class _SchoolInboxPageState extends State<SchoolInboxPage> with WidgetsBindingOb
           Text((item.type=='schedule_reminder'&&widget.role=='lecturer'?'inboxType_teaching_reminder':'inboxType_'+item.type).tr,style:TextStyle(color:p.ink,fontWeight:FontWeight.w800,fontSize:16)),
           const SizedBox(height:4),
           Text(item.lessonTitle,style:TextStyle(color:p.ink)),
+          if(item.type=='academic_risk')Text('inboxRiskSnapshot'.trArgs(['${item.riskPercent}','${item.riskThreshold}','${item.riskCounted}']),style:TextStyle(color:p.muted)),
           if(item.lessonSectionCode.isNotEmpty)
             Text(item.lessonSectionCode,style:TextStyle(color:p.muted)),
           if(item.lessonStartAt!=null)
