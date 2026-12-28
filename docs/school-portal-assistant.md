@@ -1,0 +1,5 @@
+# Read-only school portal assistant
+
+Platform staff receive platform-level metrics (registered/active schools, scheduled occurrences, QR rounds, lesson changes) and operational worker status from existing authenticated endpoints. School representatives query their own school and chosen academic term for attendance, absences, aggregate section risk and cancellations/makeup lessons. The assistant has a deterministic Vietnamese/English intent router and curated questions, does not send data to a language model, and never calls write APIs. It links back to the original source report.
+
+School reports are read in sequential groups of at most ten existing analytics pages, with explicit continuation for partial reports. Incomplete, stale, unconfigured and unavailable evidence is not reported as a final total; aggregate attendance is student-occurrence based, not a count of distinct students. Existing backend school/role authorization is authoritative. Operational state is informational, not proof of service uptime or a capacity claim. No production deployment.

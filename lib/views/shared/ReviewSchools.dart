@@ -1,3 +1,4 @@
+import 'package:qr_attendly/views/shared/PortalAssistantPage.dart';
 import 'package:qr_attendly/views/shared/SchoolAnnouncementsPage.dart';
 import 'package:qr_attendly/config/account_v2.dart';
 import 'package:qr_attendly/views/shared/TimetableReviewPage.dart';
@@ -89,6 +90,8 @@ class _ReviewEntryState extends State<ReviewEntry> {
           style: TextStyle(color: p.ink, fontSize: 17, fontWeight: FontWeight.w700)),
         const SizedBox(height: 10),
         if (access.platform) ...[
+          if(RestApiConfig.configured)_action(context,Icons.support_agent_rounded,portalAssistantTitle,
+            ()=>Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>PortalAssistantPage(uid:widget.uid,platform:true)))),
           if(RestApiConfig.configured)_action(context,Icons.monitor_heart_outlined,'operationsTitle'.tr,
             ()=>Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>OperationsStatusPage(uid:widget.uid)))),
           if(RestApiConfig.configured)_action(context,Icons.manage_accounts_outlined,'platformAccountsTitle'.tr,
@@ -109,6 +112,9 @@ class _ReviewEntryState extends State<ReviewEntry> {
             _action(context, Icons.fact_check_outlined, 'reviewSchools'.tr,
               () => Navigator.of(context).push(MaterialPageRoute<void>(
                 builder: (_) => _ReviewSchools(school: school)))),
+            if(RestApiConfig.configured)_action(context,Icons.support_agent_rounded,portalAssistantTitle,
+              ()=>Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>PortalAssistantPage(
+                uid:widget.uid,schoolId:school,schoolName:widget.schoolNames[school]??school)))),
             if(RestApiConfig.configured)_action(context,Icons.campaign_outlined,announcementTitle,
               ()=>Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>SchoolAnnouncementsPage(
                 uid:widget.uid,schoolId:school,role:'school_admin',schoolName:widget.schoolNames[school]??school)))),
