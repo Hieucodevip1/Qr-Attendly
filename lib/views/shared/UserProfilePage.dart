@@ -8,6 +8,7 @@ import 'package:qr_attendly/services/AttendanceContext.dart';
 import 'package:qr_attendly/services/OrgService.dart';
 import 'package:qr_attendly/views/shared/AuthSchoolPicker.dart';
 import 'package:qr_attendly/views/shared/PhoneAccountRecovery.dart';
+import 'package:qr_attendly/views/shared/InitialDemoPasswordPage.dart';
 import 'package:qr_attendly/views/shared/SchoolAccountSignIn.dart';
 
 Map<String,dynamic> _map(dynamic v)=>v is Map?Map<String,dynamic>.from(v):{};
@@ -161,7 +162,11 @@ class _UserProfilePageState extends State<UserProfilePage>{
    return Scaffold(appBar:AppBar(title:Text(profileText('Thông tin cá nhân','Personal profile'))),body:
      data==null&&_busy?const Center(child:CircularProgressIndicator()):ListView(padding:const EdgeInsets.all(16),children:[
        if(data==null)...[Text(_error),FilledButton(onPressed:_busy?null:_load,child:Text(profileText('Thử lại','Retry')))]else...[
-       if(data['mustChangePassword']==true)Text(profileText('Đổi mật khẩu ban đầu trước.','Change the initial password first.'))else...[
+       if(data['mustChangePassword']==true)...[
+         Text(profileText('Đổi mật khẩu ban đầu trước.','Change the initial password first.')),
+         FilledButton(onPressed:_busy?null:()=>Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>InitialDemoPasswordPage(uid:widget.uid))),
+           child:Text(profileText('Đổi mật khẩu','Change password'))),
+       ]else...[
        Row(children:[
          CircleAvatar(radius:28,backgroundImage:(identity['photoUrl']??'').toString().isNotEmpty?NetworkImage(identity['photoUrl'].toString()):null,
            child:(identity['photoUrl']??'').toString().isEmpty?const Icon(Icons.person):null),
@@ -191,7 +196,11 @@ class _UserProfilePageState extends State<UserProfilePage>{
        Text(recovery['emailVerified']==true?profileText('Email đăng nhập đã xác thực','Verified sign-in email'):profileText('Chưa có email khôi phục đã xác thực','No verified recovery email')),
        if(recovery['passwordProvider']==false)Text(profileText('Mật khẩu trường do nhà trường quản lý; dùng cổng khôi phục của trường.','School passwords are managed by the school identity provider.')),
        Text(recovery['phoneVerified']==true?profileText('Điện thoại đã xác thực','Verified recovery phone'):profileText('Điện thoại chưa xác thực','Phone not verified')),
-       if(recovery['passwordProvider']==true)OutlinedButton(onPressed:_busy?null:_changePassword,child:Text(profileText('Đổi mật khẩu','Change password'))),
+       if(data['initialPasswordPending']==true&&RestApiConfig.localDemo)...[
+         Text(profileText('Bạn vẫn đang dùng mật khẩu mặc định của demo.','You still have the initial demo password.')),
+         OutlinedButton(onPressed:_busy?null:()=>Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>InitialDemoPasswordPage(uid:widget.uid))),
+           child:Text(profileText('Đổi mật khẩu mặc định','Change initial password'))),
+       ]else if(recovery['passwordProvider']==true)OutlinedButton(onPressed:_busy?null:_changePassword,child:Text(profileText('Đổi mật khẩu','Change password'))),
        if(!StagingConfig.enabled&&!RestApiConfig.localDemo&&recovery['googleLinked']!=true)OutlinedButton(onPressed:_busy?null:_linkGoogle,child:Text(profileText('Liên kết Gmail / Google','Link Google account'))),
        if(!StagingConfig.enabled&&!RestApiConfig.localDemo&&recovery['googleLinked']==true&&recovery['passwordProvider']==true)
          OutlinedButton(onPressed:_busy?null:_resetWithGoogle,child:Text(profileText('Đặt lại mật khẩu bằng Google','Reset password using Google'))),

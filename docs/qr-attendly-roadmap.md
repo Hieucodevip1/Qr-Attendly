@@ -95,3 +95,15 @@ Không deploy rules hoặc dữ liệu lên Firebase production trong bản UI n
 - Xem [staging-environment.md](staging-environment.md). Sau khi CI qua, cần
   quản trị viên cấp project staging riêng và kiểm thử UAT trên cloud/thiết bị.
   Chưa triển khai production, không merge main.
+
+## Demo trường thực tế và trợ lý (feature sequence)
+- `feature/realistic-school-demo`: dữ liệu trường riêng tư chỉ ở emulator local;
+  tài khoản sinh viên/giảng viên khởi tạo bằng mã, đổi ngay hoặc thiết lập sau
+  theo phiên; đại diện/admin vẫn bắt buộc đổi mật khẩu ban đầu.
+- `feature/timetable-conflict-display`: dự kiến hiển thị các tiết trùng với
+  cảnh báo, tách khỏi điểm danh vận hành đến khi được xử lý.
+- `feature/onboarding-assistant`: dự kiến hướng dẫn đăng nhập, đăng ký,
+  chọn trường và quyền ứng dụng theo đúng thao tác.
+- `feature/smart-academic-assistant`: dự kiến trợ lý hỏi đáp dữ liệu học tập,
+  chỉ đọc theo quyền; lỗi trợ lý không làm gián đoạn chức năng khác.
+- Kiểm thử và tích hợp từng nhánh vào dev khi CI xanh, không thay đổi main.

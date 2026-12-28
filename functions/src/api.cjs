@@ -45,7 +45,7 @@ function createApiHandler({verifyToken, repository, onError = () => {}, performa
     }
     if(!allowRestricted&&repository.accountState&&!accountOpen(await repository.accountState(identity.uid)))
       throw new ApiError(403,'ACCOUNT_RESTRICTED','Account access restricted.');
-    if(!allowPasswordChange&&repository.credentialRequired&&await repository.credentialRequired(identity.uid))
+    if(!allowPasswordChange&&repository.credentialRequired&&await repository.credentialRequired(identity.uid,identity))
       throw new ApiError(403,'PASSWORD_CHANGE_REQUIRED','Change the initial demo password first.');
     return withIdentity?identity:identity.uid;
   }
@@ -105,6 +105,11 @@ function createApiHandler({verifyToken, repository, onError = () => {}, performa
         if(req.method!=='POST'||Object.keys(req.query||{}).length)throw new ApiError(400,'INVALID_REQUEST','Invalid request.');
         const identity=await authenticate(req,true,false,true);
         return res.status(200).json(await repository.changeDemoPassword(identity,req.body));
+      }
+      if(path==='/v1/me/demo-password/defer'){
+        if(req.method!=='POST'||Object.keys(req.query||{}).length)throw new ApiError(400,'INVALID_REQUEST','Invalid request.');
+        const identity=await authenticate(req,true,false,true);
+        return res.status(200).json(await repository.deferDemoPassword(identity,req.body));
       }
       const selfAccount=/^\/v1\/me\/account\/(status|request-deletion|cancel-deletion)$/.exec(path);
       if(selfAccount){

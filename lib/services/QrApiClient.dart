@@ -112,6 +112,9 @@ class QrApiClient {
   Future<Map<String,dynamic>> changeInitialDemoPassword(String password) =>
     _lifecycleRequest('/v1/me/demo-password/change',body:{'password':password});
 
+  Future<Map<String,dynamic>> deferInitialDemoPassword() =>
+    _lifecycleRequest('/v1/me/demo-password/defer',body:{});
+
   Future<Map<String,dynamic>> linkSchoolIdentity(String schoolId) async {
     if(!RegExp(r'^[a-z0-9][a-z0-9-]{0,39}$').hasMatch(schoolId))throw const QrApiException('INVALID_SCOPE');
     final response=await _send(_uri('/v1/me/school-link/$schoolId',{}),true,method:'POST',data:{});

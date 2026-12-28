@@ -42,7 +42,7 @@ class AccountWorkspace extends StatefulWidget {
 
 class _AccountWorkspaceState extends State<AccountWorkspace> {
   final _form = GlobalKey<FormState>();
-  bool _needsPasswordChange=false,_profileGateUnavailable=false,_onboardingComplete=false;
+  bool _needsPasswordChange=false,_initialPasswordPending=false,_canDeferPassword=false,_profileGateUnavailable=false,_onboardingComplete=false;
   bool _loading = true, _busy = false, _profileError = false, _requestError = false;
   bool _membershipError = false, _schoolApiWarning = false;
   String _accountStatus='active';
@@ -65,7 +65,7 @@ class _AccountWorkspaceState extends State<AccountWorkspace> {
     if (!mounted) return;
     setState(() {
       _loading = true;
-      _needsPasswordChange=false;_profileGateUnavailable=false;_onboardingComplete=false;
+      _needsPasswordChange=false;_initialPasswordPending=false;_canDeferPassword=false;_profileGateUnavailable=false;_onboardingComplete=false;
       _profileError = false;
       _membershipError = false;
       _schoolApiWarning = false;
@@ -87,7 +87,7 @@ class _AccountWorkspaceState extends State<AccountWorkspace> {
     var membershipError = false, schoolApiWarning = false;
     String accountStatus='active';
     var memberships = <SchoolMembership>[];
-    var needsPasswordChange=false,profileGateUnavailable=false,onboardingComplete=false;
+    var needsPasswordChange=false,initialPasswordPending=false,canDeferPassword=false,profileGateUnavailable=false,onboardingComplete=false;
     try {
       if (uid != null) {
         user = auth.currentUser;
@@ -110,6 +110,8 @@ class _AccountWorkspaceState extends State<AccountWorkspace> {
             try{
               final profile=await client.profile();requireAttendanceAccount(uid);
               needsPasswordChange=profile['mustChangePassword']==true;
+              initialPasswordPending=profile['initialPasswordPending']==true;
+              canDeferPassword=RestApiConfig.localDemo&&profile['canDeferPassword']==true;
               final personal=profile['personal'];
               onboardingComplete=personal is Map&&personal['onboardingComplete']==true;
             }catch(_){
@@ -164,13 +166,32 @@ class _AccountWorkspaceState extends State<AccountWorkspace> {
             _membershipError = membershipError;
             _schoolApiWarning = schoolApiWarning;
             _accountStatus=accountStatus;
-            _needsPasswordChange=needsPasswordChange;_profileGateUnavailable=profileGateUnavailable;_onboardingComplete=onboardingComplete;
+            _needsPasswordChange=needsPasswordChange;_initialPasswordPending=initialPasswordPending;_canDeferPassword=canDeferPassword;_profileGateUnavailable=profileGateUnavailable;_onboardingComplete=onboardingComplete;
             _profileError = profileError;
             _requestError = requestError;
             _loading = false;
           });
         }
       }
+    }
+  }
+
+  Future<void> _deferPassword() async {
+    final uid=_user?.uid;
+    if(_busy||!RestApiConfig.localDemo||!_canDeferPassword||uid==null)return;
+    setState(()=>_busy=true);
+    final client=attendanceClient(uid);
+    try{
+      final result=await client.deferInitialDemoPassword();
+      requireAttendanceAccount(uid);
+      if(result['deferred']!=true)throw StateError('Password deferral unavailable');
+      if(mounted)await _load();
+    }catch(_){
+      if(mounted)showAlert('errorTitle'.tr,
+        profileText('Không thể thiết lập sau. Vui lòng đăng nhập lại và thử lại.','Unable to defer. Sign in again and retry.'),Colors.red);
+    }finally{
+      client.close();
+      if(mounted)setState(()=>_busy=false);
     }
   }
 
@@ -347,10 +368,15 @@ class _AccountWorkspaceState extends State<AccountWorkspace> {
           const SizedBox(height: 12),
           FilledButton(onPressed: () => Get.offAllNamed('/AccountSignIn'), child: Text('signIn'.tr)),
         ] else if(_needsPasswordChange||_profileGateUnavailable)...[
-          Text(_needsPasswordChange?profileText('Bạn cần đổi mật khẩu ban đầu trước khi tiếp tục.','Change the initial password before continuing.'):
+          Text(_needsPasswordChange?(_canDeferPassword
+            ?profileText('Bạn đang dùng mật khẩu mặc định. Nên đổi để bảo vệ tài khoản. Bạn có thể thiết lập sau trong phiên demo này.','You are using the initial password. Change it to secure your account or defer for this demo session.')
+            :profileText('Bạn cần đổi mật khẩu ban đầu trước khi tiếp tục.','Change the initial password before continuing.')):
             profileText('Chưa kiểm tra được trạng thái mật khẩu.','Unable to verify password status.')),
           if(_needsPasswordChange)FilledButton(onPressed:_busy?null:()=>Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>InitialDemoPasswordPage(uid:_user!.uid))),
-            child:Text(profileText('Đổi mật khẩu','Change password'))),
+            child:Text(profileText('Đổi mật khẩu ngay','Change password now'))),
+          if(_needsPasswordChange&&_canDeferPassword)
+            OutlinedButton(key:const Key('defer-initial-demo-password'),onPressed:_busy?null:_deferPassword,
+              child:Text(profileText('Thiết lập sau','Set up later'))),
           OutlinedButton(onPressed:_busy?null:_load,child:Text(profileText('Thử lại','Retry'))),
         ] else if(_accountStatus!='active')...[
           Text('accountRestricted'.tr,style:TextStyle(color:p.ink,fontSize:18,fontWeight:FontWeight.w700)),
@@ -363,6 +389,10 @@ class _AccountWorkspaceState extends State<AccountWorkspace> {
           },child:Text('accountLifecycleTitle'.tr)),
         ] else ...[
           Text(_user!.email ?? '', style: TextStyle(color: p.muted)),
+          if(_initialPasswordPending&&RestApiConfig.localDemo)
+            OutlinedButton.icon(onPressed:_busy?null:()=>Navigator.of(context).push<void>(
+              MaterialPageRoute(builder:(_)=>InitialDemoPasswordPage(uid:_user!.uid))),
+              icon:const Icon(Icons.lock_outline),label:Text(profileText('Đổi mật khẩu mặc định','Change initial password'))),
           const SizedBox(height: 20),
           if (verified) ...[
             if(RestApiConfig.configured)...[

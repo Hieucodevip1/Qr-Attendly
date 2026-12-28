@@ -32,6 +32,7 @@ function buildK46Demo(raw,now=new Date()){
       typeof a.initialPassword==='string'&&a.initialPassword.length>=6&&a.initialPassword.length<=128&&!/[\x00-\x1f\x7f]/.test(a.initialPassword)&&a.mustChangePassword===true);
     if(['student','lecturer'].includes(a.role))check(/^\d{10}$/.test(a.identifier));
     if(a.role==='student')check(a.initialPassword===a.identifier&&classes.has(a.profile?.classCode));
+    else if(a.role==='lecturer')check(a.initialPassword===a.identifier||a.initialPassword.length>=12);
     else check(a.initialPassword!==a.identifier&&a.initialPassword.length>=12);
     if(['school_admin','platform_admin'].includes(a.role))check(a.identifier===a.authEmail);
     const uid='demo-'+a.id;people.set(a.id,{...a,uid,email:a.authEmail});
@@ -96,7 +97,8 @@ function buildK46Demo(raw,now=new Date()){
   put(root,rootDoc);put(root+'/api_config/schedule',{mode:'demo',timeZone});
   for(const p of people.values()){
     const u='users/'+p.uid;
-    guards.push({path:'demo_credentials/'+p.uid,data:{mustChange:true,initialDigest:demoPasswordDigest(p.uid,p.initialPassword),identifier:p.identifier}});
+    guards.push({path:'demo_credentials/'+p.uid,data:{mustChange:true,initialDigest:demoPasswordDigest(p.uid,p.initialPassword),identifier:p.identifier,
+      deferEligible:['student','lecturer'].includes(p.role)}});
     if(['student','lecturer'].includes(p.role)){
       put(u+'/memberships/'+p.role+'__'+schoolId,{schoolId,role:p.role,status:'active',source:'k46_demo',kind:'personal_demo',
         className:raw.school.name,schoolName:raw.school.name,courseCode:'',sectionCode:'',academicYear,semester,

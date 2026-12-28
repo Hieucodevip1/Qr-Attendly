@@ -40,7 +40,7 @@ function sessionDto(id, data) {
     ...(typeof data.makeupLessonId==='string'?{makeupLessonId:data.makeupLessonId}:{})};
 }
 
-function createFirestoreRepository(db, now = () => new Date(), lookupNames=async()=>new Map(), {local=false,profileDemo=local,authDirectory,documentId}={}) {
+function createFirestoreRepository(db, now = () => new Date(), lookupNames=async()=>new Map(), {local=false,profileDemo=local,profileDefer=false,authDirectory,documentId}={}) {
   const schoolRef = id => scopeRef(db,id);
   const userRef = uid => db.collection('users').doc(uid);
   const memberRef = (uid,schoolId,role) => userRef(uid).collection('memberships').doc(role+'__'+schoolId);
@@ -51,7 +51,7 @@ function createFirestoreRepository(db, now = () => new Date(), lookupNames=async
       (legacy?.role==='admin' && legacy.schoolId===schoolId);
   }
   const forbidden = () => new TimetableError(403,'SCHOOL_ADMIN_REQUIRED','School administrator required.');
-  const profiles=createProfileRepository(db,now,{local:profileDemo,authDirectory});
+  const profiles=createProfileRepository(db,now,{local:profileDemo,allowDefer:profileDefer,authDirectory});
   return {
     ...profiles,
     accountState:async uid=>(await controlRef(db,uid).get()).data(),

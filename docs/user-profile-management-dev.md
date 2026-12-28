@@ -23,8 +23,15 @@ The test suite only uses invented data.
 On a clean local emulator, start:
 
 ```sh
-firebase emulators:start --project demo-qr-attendly --config firebase.api-dev.json --only auth,firestore,functions
+node tools/private-demo-rules.cjs
+QR_PRIVATE_DEMO_DEFER=1 firebase emulators:start --project demo-qr-attendly --config firebase.private-demo.json --only auth,firestore,functions
 ```
+
+On Windows PowerShell, instead of the preceding launch command use
+`$env:QR_PRIVATE_DEMO_DEFER = "1"` and
+`firebase emulators:start --project demo-qr-attendly --config firebase.private-demo.json --only auth,firestore,functions`
+after generating the rules. This dedicated config is **emulator only**; never
+deploy it. The ordinary strict rules and closed staging rules remain unchanged.
 
 In another terminal (Windows PowerShell):
 
@@ -34,7 +41,7 @@ $env:FIRESTORE_EMULATOR_HOST = "127.0.0.1:8188"
 $env:FIREBASE_AUTH_EMULATOR_HOST = "127.0.0.1:9099"
 npm --prefix functions run demo:seed -- --bundle-file "C:\path\to\private-demo-bundle.json"
 flutter pub get
-flutter run -d chrome --dart-define=QR_ACCOUNT_V2=true --dart-define=QR_LOCAL_API_DEMO=true
+flutter run -d chrome --dart-define=QR_STRICT_ACCOUNT_V2=true --dart-define=QR_LOCAL_API_DEMO=true
 ```
 
 Select School account sign-in, select the isolated demo school, enter the
@@ -42,11 +49,17 @@ demo student/staff number and initial password from the separate private
 account list. The numeric login resolves an emulator-only synthetic email
 alias without exposing any real school contact address. School representative
 and platform administrator use email sign-in with their synthetic addresses.
-Every seeded account must change its initial password after first sign-in;
-choose a new password of at least 12 characters with letters and digits and
-sign in again. The API and Firestore Rules gate account access until the
-server updates the emulator Auth password. No weak initial password should
-ever be used on a real deployment.
+Student and fictitious lecturer numbers may be their initial passwords only
+in the isolated emulator. At first sign-in, choose **Change password now** or
+**Set up later**. Deferral requires the local opt-in, a seeded student/lecturer
+account and a recent verified Auth session, and expires after eight hours or
+on a new login. The initial-password marker stays pending, visible in the
+workspace and personal-profile security section; the user can change it later
+(reauthenticate with the current password if necessary). School representative
+and platform administrator accounts must change before accessing their data.
+Choose a new password of at least 12 characters with letters and digits and
+sign in again. Production/staging do not accept the defer action or weak
+numeric passwords. No real email/OTP is sent by this private demo.
 
 Seed is fingerprinted, stages bounded transactions under the reserved school,
 creates password guards before Auth provisioning, and publishes memberships

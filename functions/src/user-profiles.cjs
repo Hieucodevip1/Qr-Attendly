@@ -110,15 +110,34 @@ async function readOfficial(db,uid){
   if(ms.docs.length>100||as.docs.length>100)warnings.push('PROFILE_TRUNCATED');
   return {official,warnings};
 }
-function createProfileRepository(db,now=()=>new Date(),{local=false,authDirectory}={}){
-  async function credentialRequired(uid){
+// Local fixtures only. A deferred password gate never survives a new
+// authentication session or the expiry window, and is not available to admins.
+const deferMillis=8*60*60*1000;
+const dateMillis=v=>v instanceof Date?+v:typeof v?.toMillis==='function'?v.toMillis():NaN;
+function createProfileRepository(db,now=()=>new Date(),{local=false,allowDefer=false,authDirectory}={}){
+  const deferEnabled=local&&allowDefer;
+  function eligible(uid,row,identity){
+    return deferEnabled&&row?.mustChange===true&&row.deferEligible===true&&
+      /^demo-k46-[a-z0-9-]+$/.test(uid)&&identity?.uid===uid&&identity.email_verified===true&&
+      typeof identity.email==='string'&&/^[a-z0-9-]+@example[.]test$/.test(identity.email)&&
+      Number.isInteger(identity.auth_time)&&identity.auth_time>0;
+  }
+  function deferred(uid,row,identity){
+    return eligible(uid,row,identity)&&row.deferredAuthTime===identity.auth_time&&
+      dateMillis(row.deferredUntil)>+now();
+  }
+  async function credentialRequired(uid,identity){
     if(!local)return false;
-    return (await credentialRef(db,uid).get()).data()?.mustChange===true;
+    const row=(await credentialRef(db,uid).get()).data();
+    return row?.mustChange===true&&!deferred(uid,row,identity);
   }
   async function getProfile(identity){
     const uid=identity.uid;
-    const mustChange=await credentialRequired(uid);
-    if(mustChange)return {uid,mustChangePassword:true,personal:{},official:[],warnings:[],identity:{},recovery:{}};
+    const row=local?(await credentialRef(db,uid).get()).data():undefined;
+    const pending=row?.mustChange===true;
+    const canDefer=eligible(uid,row,identity);
+    const mustChange=pending&&!deferred(uid,row,identity);
+    if(mustChange)return {uid,mustChangePassword:true,initialPasswordPending:true,canDeferPassword:canDefer,personal:{},official:[],warnings:[],identity:{},recovery:{}};
     const [snap,scopes]=await Promise.all([profileRef(db,uid).get(),readOfficial(db,uid)]);
     const data=publicPersonal(snap.data());
     // Recovery eligibility is from Firebase Auth, never from a self-entered contact.
@@ -134,7 +153,7 @@ function createProfileRepository(db,now=()=>new Date(),{local=false,authDirector
     }
     return {uid,personal:data,official:scopes.official,warnings:scopes.warnings,
       identity:{displayName:clean(identity.name)||'',email:typeof identity.email==='string'?identity.email:'',photoUrl:typeof identity.picture==='string'&&identity.picture.startsWith('https://')?identity.picture:''},
-      recovery,mustChangePassword:mustChange};
+      recovery,mustChangePassword:mustChange,initialPasswordPending:pending,canDeferPassword:canDefer};
   }
   async function updateProfile(identity,body){
     const data=parseProfile(body),uid=identity.uid,ref=profileRef(db,uid);
@@ -164,6 +183,24 @@ function createProfileRepository(db,now=()=>new Date(),{local=false,authDirector
       record.email:'missing-'+localAliasKey(schoolId,identifier).slice(0,30)+'@example.test';
     return {email};
   }
+  async function deferDemoPassword(identity,body){
+    if(!deferEnabled)fail(404,'NOT_FOUND','Endpoint not found.');
+    if(!only(body,[])||Object.keys(body).length)fail(400,'INVALID_REQUEST','Invalid request.');
+    const uid=identity.uid,ref=credentialRef(db,uid),stamp=now();
+    const age=Math.floor(+stamp/1000)-identity.auth_time;
+    if(!Number.isInteger(identity.auth_time)||!Number.isFinite(age)||age<0||age>300)
+      fail(401,'RECENT_LOGIN_REQUIRED','Sign in again before deferring the password change.');
+    return db.runTransaction(async tx=>{
+      const [snap,control]=await tx.getAll(ref,controlRef(db,uid));
+      const row=snap.data();
+      if(!accountOpen(control.data()))fail(403,'ACCOUNT_RESTRICTED','Account access restricted.');
+      if(!eligible(uid,row,identity))fail(403,'DEFER_UNAVAILABLE','Password deferral unavailable.');
+      // The user still has the initial password. Store only session time and expiry.
+      const until=new Date(+stamp+deferMillis);
+      tx.update(ref,{deferredAuthTime:identity.auth_time,deferredUntil:until});
+      return {deferred:true,expiresAt:until.toISOString()};
+    });
+  }
   async function changeDemoPassword(identity,body){
     if(!local||!authDirectory?.updatePassword)fail(404,'NOT_FOUND','Endpoint not found.');
     if(!only(body,['password'])||typeof body.password!=='string'||body.password.length<12||body.password.length>128||
@@ -189,6 +226,6 @@ function createProfileRepository(db,now=()=>new Date(),{local=false,authDirector
     });
     return {changed:true};
   }
-  return {credentialRequired,getProfile,updateProfile,resolveDemoLogin,changeDemoPassword};
+  return {credentialRequired,getProfile,updateProfile,resolveDemoLogin,changeDemoPassword,deferDemoPassword};
 }
 module.exports={parseProfile,parseOfficialProfile,authProviderOk,localAliasKey,demoPasswordDigest,createProfileRepository};

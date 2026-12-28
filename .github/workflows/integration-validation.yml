@@ -10,6 +10,7 @@ on:
       - feature/performance-optimization
       - feature/multi-school-load-testing
       - feature/staging-environment
+      - feature/realistic-school-demo
 
 permissions:
   contents: read
@@ -90,6 +91,13 @@ jobs:
         run: |
           CONFIG="$(node tools/staging.cjs rules-test)"
           firebase emulators:exec --project demo-qr-attendly --config "$CONFIG" --only auth,firestore "node $GITHUB_WORKSPACE/functions/test/staging-rules-emulator.cjs"
+
+      - name: Verify private demo password deferral on fresh emulators
+        env:
+          QR_PRIVATE_DEMO_DEFER: '1'
+        run: |
+          node tools/private-demo-rules.cjs
+          firebase emulators:exec --project demo-qr-attendly --config firebase.private-demo.json --only auth,firestore,functions "node functions/test/private-demo-defer-emulator.cjs"
 
   load-resilience:
     name: Synthetic load and resilience drill
