@@ -42,12 +42,15 @@ function fixture(){
     if(r.after)rows=rows.slice(rows.findIndex(d=>d.id===r.after)+1);
     return {docs:rows.slice(0,r.size)};
   }
-  const db={collection:query,collectionGroup:n=>query(n,[],null,Infinity,null,true),runTransaction:async fn=>{
+  const transactionOptions=[];
+  const db={collection:query,collectionGroup:n=>query(n,[],null,Infinity,null,true),runTransaction:async(fn,options)=>{
+    transactionOptions.push(options);
     const writes=[];
     const read=async r=>{assert.equal(writes.length,0,'read after write');return get(r);};
     const result=await fn({get:read,getAll:async(...refs)=>Promise.all(refs.map(read)),
       set:(r,d,o)=>writes.push(()=>docs.set(r.path,o?.merge?{...docs.get(r.path),...d}:d)),
       create:(r,d)=>{assert.equal(docs.has(r.path),false);writes.push(()=>docs.set(r.path,d));}});
+    if(options?.readOnly)assert.equal(writes.length,0,'read-only transaction attempted a write');
     writes.forEach(w=>w());return result;
   }};
   let seq=0;
@@ -79,7 +82,7 @@ function fixture(){
     }while(next);
     return pages;
   };
-  return {db,docs,lesson,round,run,collect};
+  return {db,docs,lesson,round,run,collect,transactionOptions};
 }
 test('strict filters reject role forgery, bad year, cursor without version, and arbitrary student selection',()=>{
   assert.throws(()=>parseAnalytics('report',{...report('student'),studentUid:b}),code('INVALID_ANALYTICS_REQUEST'));
@@ -241,4 +244,18 @@ test('HTTP analytics authorization validates role and school scope, platform bod
   assert.equal(await req('root','/v1/admin/analytics',{}),200);
   assert.equal(await req('root','/v1/admin/analytics',{},'GET'),405);
   assert.equal(calls.length,2);
+});
+
+test('report snapshots are read-only, policy stays transactional, account restrictions are rechecked',async()=>{
+  const {docs,run,lesson,transactionOptions}=fixture();
+  lesson('scope');
+  for(const action of ['meta','terms','report'])await run(a,action,action==='report'?report('student'):{role:'student'});
+  assert.deepEqual(transactionOptions.slice(-3),[{readOnly:true},{readOnly:true},{readOnly:true}]);
+  docs.set('account_controls/'+a,{status:'suspended'});
+  await assert.rejects(run(a,'report',report('student')),code('ACCOUNT_RESTRICTED'));
+  docs.delete('account_controls/'+a);
+  assert.ok((await run(a,'report',report('student'))).groups.length);
+  await run('rep','policy',{role:'school_admin',warningPercent:85});
+  assert.equal(transactionOptions.at(-1),undefined);
+  assert.equal(docs.get(base+'/api_config/attendance').analyticsWarningPercent,85);
 });

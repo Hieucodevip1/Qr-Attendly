@@ -1,6 +1,6 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict');
-const {capacityConfig,multiSchoolConfig,planTenants,splitStudents}=require('./helpers/multi-school-load.cjs');
+const {capacityConfig,scaleConfig,multiSchoolConfig,planTenants,splitStudents}=require('./helpers/multi-school-load.cjs');
 const {createMemoryFirestore}=require('./helpers/memory-firestore.cjs');
 const {buildSyntheticDemo}=require('../scripts/demo-plan.cjs');
 const {createFirestoreRepository}=require('../src/firestore-repository.cjs');
@@ -111,4 +111,67 @@ test('shared authorization outage denies dependent reads and writes, never recor
   assert.equal((await f.scan(opened.body.qr)).body.alreadyRecorded,true);
   assert.equal([...f.docs.keys()].filter(k=>k===record).length,1);
   assert.equal(f.errors(),3);
+});
+
+test('low priority analytics has bounded student and staff lanes; overload never blocks QR, slots release after failure', {timeout:5000}, async()=>{
+  const {createAnalyticsAdmission}=require('../src/analytics-admission.cjs');
+  const admission=createAnalyticsAdmission({totalLimit:2,staffLimit:1});
+  const first=admission.tryAcquire(true);
+  assert.ok(first);assert.equal(admission.tryAcquire(true),null);
+  const second=admission.tryAcquire(false);assert.ok(second);
+  assert.equal(admission.tryAcquire(false),null);first();first();second();
+  const release=admission.tryAcquire(true);assert.ok(release);release();
+  let unblock,entered=0,ready;
+  const gate=new Promise(r=>unblock=r),both=new Promise(r=>ready=r);
+  const handler=createApiHandler({
+    analyticsAdmission:admission,
+    verifyToken:async uid=>({uid,email_verified:true}),
+    repository:{
+      accountState:async()=>undefined,credentialRequired:async()=>false,
+      schoolAccess:async(uid,schoolId,role)=>({school:{status:'active'},membership:{schoolId,role,status:'active'}}),
+      attendanceAnalytics:async()=>{
+        entered++;if(entered===2)ready();
+        await gate;throw new Error('private injected error');
+      },
+      attendance:async()=>({status:'present'}),
+    },
+  });
+  const call=async(path,body,uid='student')=>{
+    const response={headers:{}};
+    await handler({path,method:'POST',body,get:()=> 'Bearer '+uid},
+      {set(k,v){response.headers[k]=v;},status(n){response.status=n;return this;},json(v){response.body=v;}});
+    return response;
+  };
+  const report=()=>call(path+'/analytics/report',{role:'student',term});
+  const one=report(),two=report();
+  try{
+    await both;
+    const saturated=await report();
+    assert.equal(saturated.status,503);assert.equal(saturated.body.error.code,'ANALYTICS_BUSY');
+    assert.equal(saturated.headers['Retry-After'],'2');
+    const scan=await call(path+'/attendance/check-in',{lessonId,qr:'qra1.'+'a'.repeat(32)+'.123.'+'b'.repeat(64),deviceId:'c'.repeat(64),...location});
+    assert.equal(scan.status,200);assert.equal(scan.body.status,'present');
+    assert.equal(entered,2);
+  }finally{unblock();await Promise.all([one,two]);}
+  assert.equal((await report()).status,500); // acquired, ran, failed; no leaked slot
+  assert.equal(entered,3);
+});
+
+test('scale profiles use unique 5000-student cohorts on the same emulator without removing QR bounds',()=>{
+  for(const [profile,cap] of [['5000',60],['10000',72],['20000',84],['50000',96]]){
+    const cfg=scaleConfig({QR_SCALE_PROFILE:profile}),uids=new Set(),schools=new Set();
+    assert.equal(cfg.cohorts*cfg.cohortConfig.students,Number(profile));assert.equal(cfg.cohortConfig.concurrency,cap);
+    for(let i=0;i<cfg.cohorts;i++){
+      const ns='scale-'+profile+'-c'+String(i+1).padStart(2,'0');
+      const p=planTenants(cfg.cohortConfig,ns);
+      for(const actor of p.actors){assert.ok(!uids.has(actor.uid));uids.add(actor.uid);}
+      for(const school of p.schools){assert.ok(!schools.has(school.schoolId));schools.add(school.schoolId);}
+    }
+    assert.equal(uids.size,Number(profile)+cfg.cohorts*(cfg.cohortConfig.classes+1));
+    assert.equal(schools.size,10*cfg.cohorts);
+    assert.throws(()=>planTenants(cfg.cohortConfig));
+    assert.throws(()=>planTenants({...cfg.cohortConfig,concurrency:999},'scale-'+profile+'-c01'));
+  }
+  assert.throws(()=>scaleConfig({QR_SCALE_PROFILE:'50001'}));
+  assert.throws(()=>scaleConfig({QR_SCALE_PROFILE:'5000',QR_ADVANCED_PROFILE:'1000'}));
 });

@@ -119,3 +119,12 @@ Không deploy rules hoặc dữ liệu lên Firebase production trong bản UI n
   logic và quyền truy cập sau phục hồi.
 - Đánh giá điểm nghẽn trước khi quyết định thiết kế dự phòng; không thay đổi
   main hoặc triển khai cloud. Xem [advanced-system-resilience.md](advanced-system-resilience.md).
+
+## Tối ưu độ trễ và thử sustained load lớn
+- `feature/response-time-optimization`: giao dịch analytics chỉ đọc,
+  batch/overlap kiểm tra quyền hiện thời, bulkhead analytics và thông báo
+  quá tải; không hạ chuẩn bảo mật điểm danh.
+- Đo lại 1.000; ladder 5k/10k/20k/50k dữ liệu giả lập tích lũy trong từng
+  emulator, cohort 5k, mức đồng thời giới hạn 60/72/84/96, dừng khi lỗi.
+- Xem [response-time-optimization.md](response-time-optimization.md) trước
+  khi cân nhắc service dự phòng hoặc staging có chi phí.

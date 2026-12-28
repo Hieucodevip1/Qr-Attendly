@@ -10,11 +10,10 @@ const {getMessaging} = require('firebase-admin/messaging');
 const {deliverNotification,runReminders} = require('./src/notifications.cjs');
 const {initializeApp} = require('firebase-admin/app');
 const {getAuth} = require('firebase-admin/auth');
-const {getFirestore,FieldPath} = require('firebase-admin/firestore');
+const {getFirestore} = require('firebase-admin/firestore');
 const {runAccountDeletionJobs}=require('./src/account-lifecycle.cjs');
 const {monitorWorker}=require('./src/operations.cjs');
-const {createApiHandler} = require('./src/api.cjs');
-const {createFirestoreRepository} = require('./src/firestore-repository.cjs');
+const {createFirebaseApi}=require('./src/firebase-http.cjs');
 
 initializeApp();
 const local=process.env.FUNCTIONS_EMULATOR==='true'||!!process.env.FIRESTORE_EMULATOR_HOST||process.env.GCLOUD_PROJECT==='demo-qr-attendly';
@@ -26,22 +25,7 @@ exports.qrApi = onRequest({
   maxInstances: 3,
   timeoutSeconds: 30,
   memory: '256MiB',
-}, createApiHandler({
-  verifyToken: token => getAuth().verifyIdToken(token, true),
-  repository: createFirestoreRepository(getFirestore(), () => new Date(), async uids => {
-    const names=new Map();
-    for(let i=0;i<uids.length;i+=100){
-      try{
-        const result=await getAuth().getUsers(uids.slice(i,i+100).map(uid=>({uid})));
-        for(const user of result.users)if(user.displayName)names.set(user.uid,user.displayName);
-      }catch(_){ /* Fall back to the roster identifier, not private email. */ }
-    }
-    return names;
-  }, {local,profileDemo:process.env.FUNCTIONS_EMULATOR==='true'&&process.env.GCLOUD_PROJECT==='demo-qr-attendly'&&/^(127\.0\.0\.1|localhost):\d+$/.test(process.env.FIRESTORE_EMULATOR_HOST||'')&&/^(127\.0\.0\.1|localhost):\d+$/.test(process.env.FIREBASE_AUTH_EMULATOR_HOST||''),profileDefer:process.env.QR_PRIVATE_DEMO_DEFER==='1',documentId:FieldPath.documentId(),authDirectory:{getUser:uid=>getAuth().getUser(uid),listUsers:(size,cursor)=>getAuth().listUsers(size,cursor),updatePassword:(uid,password)=>getAuth().updateUser(uid,{password})}}),
-  performanceTiming:process.env.FUNCTIONS_EMULATOR==='true'&&process.env.GCLOUD_PROJECT==='demo-qr-attendly'&&
-    process.env.QR_PERF_TIMING==='1',
-  onError: () => console.error('QR API request failed.'),
-}));
+}, createFirebaseApi({local}));
 
 // Emulator never sends real FCM. Durable inbox records remain testable locally.
 exports.qrNotificationPush = onDocumentCreated({

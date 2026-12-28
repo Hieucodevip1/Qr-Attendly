@@ -16,6 +16,8 @@ on:
       - feature/smart-academic-assistant
       - feature/advanced-system-resilience
       - feature/school-api-resilience
+      - feature/response-time-optimization
+      - feature/qr-load-bottleneck-fix
 
 permissions:
   contents: read
@@ -264,6 +266,172 @@ jobs:
           name: qr-capacity-reports
           path: ${{ runner.temp }}/qr-capacity-*.json
           if-no-files-found: warn
+          retention-days: 7
+
+  full-capacity-baseline:
+    name: Full Firebase Functions emulator 1000-student baseline
+    if: github.ref == 'refs/heads/feature/response-time-optimization' || github.ref == 'refs/heads/feature/qr-load-bottleneck-fix'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      GCLOUD_PROJECT: demo-qr-attendly
+      QR_PERF_TIMING: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: functions/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install backend dependencies and pinned Firebase CLI
+        run: |
+          npm --prefix functions ci
+          npm install --global firebase-tools@14.27.0
+      - name: Re-measure 1000-student baseline
+        timeout-minutes: 12
+        env:
+          QR_ADVANCED_PROFILE: '1000'
+          QR_MULTI_REPORT_PATH: ${{ runner.temp }}/qr-optimized-1000.json
+        run: >-
+          firebase emulators:exec
+          --project demo-qr-attendly
+          --config firebase.account-v2-dev.json
+          --only auth,firestore,functions
+          "npm --prefix functions run test:capacity"
+      - name: Preserve comparable baseline
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qr-optimized-1000
+          path: ${{ runner.temp }}/qr-optimized-1000.json
+          if-no-files-found: warn
+          retention-days: 7
+
+  scale-ladder:
+    name: Persistent HTTP backend sustained scale ladder
+    if: github.ref == 'refs/heads/feature/response-time-optimization' || github.ref == 'refs/heads/feature/qr-load-bottleneck-fix'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    env:
+      GCLOUD_PROJECT: demo-qr-attendly
+      QR_PERF_TIMING: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: functions/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install backend dependencies and pinned Firebase CLI
+        run: |
+          npm --prefix functions ci
+          npm install --global firebase-tools@14.27.0
+      - name: Matched 1000-student persistent HTTP backend diagnostic
+        timeout-minutes: 12
+        env:
+          QR_ADVANCED_PROFILE: '1000'
+          QR_MULTI_REPORT_PATH: ${{ runner.temp }}/qr-direct-1000.json
+        run: >-
+          firebase emulators:exec
+          --project demo-qr-attendly
+          --config firebase.account-v2-dev.json
+          --only auth,firestore
+          "npm --prefix functions run test:direct-capacity"
+      - name: Preserve matched backend diagnostic
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qr-direct-1000
+          path: ${{ runner.temp }}/qr-direct-1000*
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Measure sustained 5000 synthetic students via persistent HTTP and fresh Auth/Firestore emulators
+        timeout-minutes: 25
+        env:
+          QR_SCALE_PROFILE: '5000'
+          QR_SCALE_REPORT_DIR: ${{ runner.temp }}/qr-scale-5000
+        run: >-
+          firebase emulators:exec
+          --project demo-qr-attendly
+          --config firebase.account-v2-dev.json
+          --only auth,firestore
+          "npm --prefix functions run test:direct-scale"
+      - name: Preserve 5000-student reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qr-scale-5000
+          path: ${{ runner.temp }}/qr-scale-5000
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Measure sustained 10000 synthetic students via persistent HTTP and fresh Auth/Firestore emulators
+        timeout-minutes: 40
+        env:
+          QR_SCALE_PROFILE: '10000'
+          QR_SCALE_REPORT_DIR: ${{ runner.temp }}/qr-scale-10000
+        run: >-
+          firebase emulators:exec
+          --project demo-qr-attendly
+          --config firebase.account-v2-dev.json
+          --only auth,firestore
+          "npm --prefix functions run test:direct-scale"
+      - name: Preserve 10000-student reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qr-scale-10000
+          path: ${{ runner.temp }}/qr-scale-10000
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Measure sustained 20000 synthetic students via persistent HTTP and fresh Auth/Firestore emulators
+        timeout-minutes: 65
+        env:
+          QR_SCALE_PROFILE: '20000'
+          QR_SCALE_REPORT_DIR: ${{ runner.temp }}/qr-scale-20000
+        run: >-
+          firebase emulators:exec
+          --project demo-qr-attendly
+          --config firebase.account-v2-dev.json
+          --only auth,firestore
+          "npm --prefix functions run test:direct-scale"
+      - name: Preserve 20000-student reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qr-scale-20000
+          path: ${{ runner.temp }}/qr-scale-20000
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Measure sustained 50000 synthetic students via persistent HTTP and fresh Auth/Firestore emulators
+        timeout-minutes: 95
+        env:
+          QR_SCALE_PROFILE: '50000'
+          QR_SCALE_REPORT_DIR: ${{ runner.temp }}/qr-scale-50000
+        run: >-
+          firebase emulators:exec
+          --project demo-qr-attendly
+          --config firebase.account-v2-dev.json
+          --only auth,firestore
+          "npm --prefix functions run test:direct-scale"
+      - name: Preserve 50000-student reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qr-scale-50000
+          path: ${{ runner.temp }}/qr-scale-50000
+          if-no-files-found: ignore
           retention-days: 7
 
   flutter:

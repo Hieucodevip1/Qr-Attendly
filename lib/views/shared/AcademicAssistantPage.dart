@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:qr_attendly/models/AttendanceAnalytics.dart';
 import 'package:qr_attendly/services/AcademicAssistantService.dart';
+import 'package:qr_attendly/services/QrApiClient.dart';
 
 String _t(String vi,String en) => Get.locale?.languageCode == 'vi' ? vi : en;
 
@@ -52,9 +53,10 @@ class _AcademicAssistantPageState extends State<AcademicAssistantPage> {
       final answer=await widget.service.answer(question:question,term:_term,
         course:_course.text.trim(),vi:vi,active:()=>mounted);
       if(mounted)setState(()=>_answer=answer);
-    }catch(_){
-      if(mounted)setState(()=>_answer=AcademicAnswer('',_t(
-        'Chưa lấy được dữ liệu hiện tại. Không có số liệu nào được suy đoán. Hãy thử lại.',
+    }catch(error){
+      if(mounted)setState(()=>_answer=AcademicAnswer('',error is QrApiException&&error.code=='ANALYTICS_BUSY'
+        ?_t('Trợ lý đang quá tải. Vui lòng thử lại sau ít giây.','The assistant is busy. Try again in a few seconds.')
+        :_t('Chưa lấy được dữ liệu hiện tại. Không có số liệu nào được suy đoán. Hãy thử lại.',
         'Unable to retrieve current data. No count has been guessed. Try again.'),available:false));
     }finally{if(mounted)setState(()=>_asking=false);}
   }

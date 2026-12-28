@@ -70,7 +70,7 @@ function createTeachingScheduleRepository(db,now,sessionDto,{reviewDemo=false}={
     // Isolate errors per scope. Limit concurrency and total returned data.
     for(let i=0;i<grants.docs.length;i+=8){
       const results=await Promise.all(grants.docs.slice(i,i+8).map(async d=>{
-        try{return await db.runTransaction(tx=>readScope(tx,db,uid,d.data().schoolId,from,to,151));}
+        try{return await db.runTransaction(tx=>readScope(tx,db,uid,d.data().schoolId,from,to,151),{readOnly:true});}
         catch(_){unavailableCount++;return null;}
       }));
       for(const s of results){
