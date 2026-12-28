@@ -12,6 +12,7 @@ on:
       - feature/staging-environment
       - feature/realistic-school-demo
       - feature/timetable-conflict-display
+      - feature/onboarding-assistant
 
 permissions:
   contents: read

@@ -4,6 +4,8 @@ import 'package:get/get.dart';
 import 'package:get_storage/get_storage.dart';
 import 'package:qr_attendly/controllers/Shared/LocaleController.dart';
 import 'package:qr_attendly/config/account_v2.dart';
+import 'package:qr_attendly/config/staging.dart';
+import 'package:qr_attendly/views/shared/OnboardingGuide.dart';
 import 'package:qr_attendly/services/NotificationServices.dart';
 import 'package:qr_attendly/controllers/Shared/SignOutController.dart';
 import 'package:qr_attendly/controllers/Shared/ThemeController.dart';
@@ -139,6 +141,12 @@ class Settings extends StatelessWidget {
                       icon: Icons.star_border,
                       title: 'rateUs'.tr,
                       onTap: () {},
+                      context: context,
+                    ),
+                    if (!StagingConfig.enabled) _buildListTile(
+                      icon: Icons.help_outline_rounded,
+                      title: 'onboardingTitle'.tr,
+                      onTap: () => Get.to(() => const OnboardingHelpPage()),
                       context: context,
                     ),
                     _buildListTile(

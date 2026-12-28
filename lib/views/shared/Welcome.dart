@@ -1,13 +1,76 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:get_storage/get_storage.dart';
+import 'package:qr_attendly/config/rest_api.dart';
+import 'package:qr_attendly/config/staging.dart';
+import 'package:qr_attendly/views/shared/OnboardingGuide.dart';
+import 'package:qr_attendly/views/shared/SchoolAccountSignIn.dart';
 import 'package:qr_attendly/config/account_v2.dart';
 import 'package:qr_attendly/controllers/Shared/LocaleController.dart';
 import 'package:qr_attendly/controllers/Shared/WelcomeController.dart';
 import 'package:qr_attendly/views/shared/AuthShell.dart';
 
-class WelcomePage extends StatelessWidget {
-  WelcomePage({super.key});
+class WelcomePage extends StatefulWidget {
+  final Object? Function()? readGuideVersion;
+  final Future<void> Function()? markGuideComplete;
+
+  const WelcomePage({super.key, this.readGuideVersion, this.markGuideComplete});
+
+  @override
+  State<WelcomePage> createState() => _WelcomePageState();
+}
+
+class _WelcomePageState extends State<WelcomePage> {
   final WelcomeController controller = Get.put(WelcomeController());
+  late final _preferences = GetStorage();
+  late bool _showGuide = !StagingConfig.enabled && needsOnboarding(
+    widget.readGuideVersion != null
+        ? widget.readGuideVersion!()
+        : _preferences.read(onboardingGuideKey),
+  );
+  bool _busy = false;
+
+  bool get _schoolAvailable => !StagingConfig.enabled &&
+      AccountV2.enabled && RestApiConfig.configured;
+
+  Future<void> _choose(OnboardingChoice choice) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      if (widget.markGuideComplete != null) {
+        await widget.markGuideComplete!();
+      } else {
+        await _preferences.write(onboardingGuideKey, onboardingGuideVersion);
+      }
+    } catch (_) {
+      // If preferences are unavailable, users can still sign in.
+    }
+    if (!mounted) return;
+    setState(() { _showGuide = false; _busy = false; });
+    if (StagingConfig.enabled) return;
+    switch (choice) {
+      case OnboardingChoice.school:
+        if (_schoolAvailable) {
+          Navigator.of(context).push<void>(MaterialPageRoute(
+            builder: (_) => const SchoolAccountSignIn()));
+        } else {
+          Get.toNamed('/AccountSignIn');
+        }
+        break;
+      case OnboardingChoice.personal:
+        Get.toNamed('/AccountSignIn');
+        break;
+      case OnboardingChoice.register:
+        if (AccountV2.enabled) {
+          Get.toNamed('/AccountSignUp');
+        } else {
+          controller.handleAuthMode('Sign Up');
+        }
+        break;
+      case OnboardingChoice.skip:
+        break;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -15,7 +78,11 @@ class WelcomePage extends StatelessWidget {
     return AuthShell(
       showBack: false,
       trailing: _languageMenu(context, p),
-      child: Column(
+      child: _showGuide ? OnboardingGuide(
+        schoolSignInAvailable: _schoolAvailable,
+        onChoice: _choose,
+        busy: _busy,
+      ) : Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -70,6 +137,12 @@ class WelcomePage extends StatelessWidget {
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13)),
             ),
             child: Text('createAccount'.tr, style: const TextStyle(fontWeight: FontWeight.w700)),
+          ),
+          if (!StagingConfig.enabled) TextButton.icon(
+            key: const Key('onboarding-reopen'),
+            onPressed: () => setState(() => _showGuide = true),
+            icon: const Icon(Icons.help_outline_rounded),
+            label: Text('onboardingTitle'.tr),
           ),
         ],
       ),

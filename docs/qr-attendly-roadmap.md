@@ -103,8 +103,9 @@ Không deploy rules hoặc dữ liệu lên Firebase production trong bản UI n
 - `feature/timetable-conflict-display`: hiển thị các tiết trùng với
   cảnh báo tên môn trong phạm vi quyền, tách khỏi điểm danh vận hành đến khi
   được xử lý. [Hướng dẫn](timetable-conflict-display.md).
-- `feature/onboarding-assistant`: dự kiến hướng dẫn đăng nhập, đăng ký,
-  chọn trường và quyền ứng dụng theo đúng thao tác.
+- `feature/onboarding-assistant`: hướng dẫn đăng nhập trường/cá nhân, đăng ký,
+  lựa chọn và bỏ qua; ghi nhớ trên thiết bị, mở lại từ màn hình chào hoặc
+  Cài đặt. Không tự cấp quyền camera/thông báo. [Hướng dẫn](onboarding-assistant.md).
 - `feature/smart-academic-assistant`: dự kiến trợ lý hỏi đáp dữ liệu học tập,
   chỉ đọc theo quyền; lỗi trợ lý không làm gián đoạn chức năng khác.
 - Kiểm thử và tích hợp từng nhánh vào dev khi CI xanh, không thay đổi main.
