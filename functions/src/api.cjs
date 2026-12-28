@@ -13,6 +13,7 @@ const {parseSmartImport}=require('./smart-timetable-import.cjs');
 const {parseTeachingWeek}=require('./teaching-schedule.cjs');
 const {parseAccountRequest}=require('./account-lifecycle.cjs');
 const {accountOpen}=require('./account-state.cjs');
+const {createAnalyticsAdmission}=require('./analytics-admission.cjs');
 const {independentId,validWeekOffset}=require('./class-scope.cjs');
 
 // Pure HTTP contract; Firebase and the source adapter are injected.
@@ -28,7 +29,7 @@ const unauthorized = () => new ApiError(401, 'UNAUTHENTICATED', 'Sign in again.'
 const forbidden = () => new ApiError(403, 'MEMBERSHIP_REQUIRED', 'Active school membership required.');
 const roles = new Set(['student', 'lecturer']);
 
-function createApiHandler({verifyToken, repository, onError = () => {}, performanceTiming=false}) {
+function createApiHandler({verifyToken, repository, onError = () => {}, performanceTiming=false,analyticsAdmission=createAnalyticsAdmission()}) {
   async function authenticate(req,withIdentity=false,allowRestricted=false,allowPasswordChange=false) {
     const authorization = req.get('authorization') || '';
     const token = /^Bearer (\S{1,8192})$/i.exec(authorization)?.[1];
@@ -43,10 +44,18 @@ function createApiHandler({verifyToken, repository, onError = () => {}, performa
     if (identity.email_verified !== true) {
       throw new ApiError(403, 'EMAIL_UNVERIFIED', 'Verify your email.');
     }
-    if(!allowRestricted&&repository.accountState&&!accountOpen(await repository.accountState(identity.uid)))
+    // Independent current-state reads may overlap, but neither result is
+    // cached. Preserve the account-restriction-first error precedence even
+    // if the credential lookup fails, and never issue a grant on failure.
+    const credential=Promise.resolve().then(()=>!allowPasswordChange&&repository.credentialRequired?
+      repository.credentialRequired(identity.uid,identity):false)
+      .then(value=>({ok:true,value}),reason=>({ok:false,reason}));
+    const control=!allowRestricted&&repository.accountState?await repository.accountState(identity.uid):undefined;
+    if(!accountOpen(control))
       throw new ApiError(403,'ACCOUNT_RESTRICTED','Account access restricted.');
-    if(!allowPasswordChange&&repository.credentialRequired&&await repository.credentialRequired(identity.uid,identity))
-      throw new ApiError(403,'PASSWORD_CHANGE_REQUIRED','Change the initial demo password first.');
+    const gate=await credential;
+    if(!gate.ok)throw gate.reason;
+    if(gate.value)throw new ApiError(403,'PASSWORD_CHANGE_REQUIRED','Change the initial demo password first.');
     return withIdentity?identity:identity.uid;
   }
 
@@ -245,10 +254,13 @@ function createApiHandler({verifyToken, repository, onError = () => {}, performa
           res.set('Allow','POST');
           throw new ApiError(405,'METHOD_NOT_ALLOWED','Only POST is supported.');
         }
-        const uid=await authenticate(req);
+        const uid=await timed('auth',()=>authenticate(req));
         if(!req.body||typeof req.body!=='object'||Array.isArray(req.body)||Object.keys(req.body).length)
           throw new ApiError(400,'INVALID_ANALYTICS_REQUEST','Invalid platform analytics request.');
-        return res.status(200).json(await repository.platformAnalytics(uid));
+        const release=analyticsAdmission.tryAcquire(true);
+        if(!release){res.set('Retry-After','2');throw new ApiError(503,'ANALYTICS_BUSY','Reports are busy. Try again shortly.');}
+        try{return measuredSuccess(await timed('repository',()=>repository.platformAnalytics(uid)));}
+        finally{release();}
       }
       const analyticsMatch=/^\/v1\/schools\/([a-z0-9][a-z0-9-]{0,39})\/analytics\/(meta|terms|report|policy)$/.exec(path);
       if(analyticsMatch){
@@ -257,12 +269,18 @@ function createApiHandler({verifyToken, repository, onError = () => {}, performa
           throw new ApiError(405,'METHOD_NOT_ALLOWED','Only POST is supported.');
         }
         const [,schoolId,action]=analyticsMatch;
-        const uid=await authenticate(req),data=parseAnalytics(action,req.body);
-        if(data.role==='school_admin'){
-          if(independentId(schoolId)||!await repository.schoolAdmin(uid,schoolId))
-            throw new ApiError(403,'SCHOOL_ADMIN_REQUIRED','School administrator required.');
-        }else await authorizeSchool(uid,schoolId,data.role);
-        return res.status(200).json(await repository.attendanceAnalytics(uid,schoolId,action,data));
+        const uid=await timed('auth',()=>authenticate(req)),data=parseAnalytics(action,req.body);
+        await timed('access',async()=>{
+          if(data.role==='school_admin'){
+            if(independentId(schoolId)||!await repository.schoolAdmin(uid,schoolId))
+              throw new ApiError(403,'SCHOOL_ADMIN_REQUIRED','School administrator required.');
+          }else await authorizeSchool(uid,schoolId,data.role);
+        });
+        const expensive=action==='report'||action==='terms';
+        const release=expensive?analyticsAdmission.tryAcquire(data.role!=='student'):()=>{};
+        if(!release){res.set('Retry-After','2');throw new ApiError(503,'ANALYTICS_BUSY','Reports are busy. Try again shortly.');}
+        try{return measuredSuccess(await timed('repository',()=>repository.attendanceAnalytics(uid,schoolId,action,data)));}
+        finally{release();}
       }
       const changeMatch=/^\/v1\/schools\/([a-z0-9][a-z0-9-]{0,39})\/lesson-changes\/(cancel|makeup|audit)$/.exec(path);
       if(changeMatch){

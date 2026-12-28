@@ -1,5 +1,6 @@
 'use strict';
 const {scopeRef,independentId}=require('./class-scope.cjs');
+const {accountOpen,controlRef}=require('./account-state.cjs');
 const {randomBytes}=require('node:crypto');
 const {AttendanceError,millis,graceMinutes}=require('./attendance.cjs');
 const {countStatuses,readLessonResults}=require('./attendance-records.cjs');
@@ -93,14 +94,22 @@ function createAttendanceAnalyticsRepository(db,now=()=>new Date(),lookupNames=a
     const view=role==='school_admin'?canonical:school.collection('schedule_views').doc(uid).collection('roles')
       .doc(role).collection('sessions');
     const result=await db.runTransaction(async tx=>{
-      const [s,c,p]=await tx.getAll(school,config,policy);
+      const admin=role==='school_admin';
+      if(admin&&independentId(schoolId))fail(403,'SCHOOL_ADMIN_REQUIRED','School administrator required.');
+      const grantRef=admin?account.collection('school_admins').doc(schoolId):
+        account.collection('memberships').doc(role+'__'+schoolId);
+      // One strongly consistent snapshot for control, scope, policy and grant.
+      const [control,s,c,p,grant,legacy]=await tx.getAll(controlRef(db,uid),school,config,policy,grantRef,
+        ...(admin?[db.collection('admins').doc(uid)]:[]));
+      if(!accountOpen(control.data()))fail(403,'ACCOUNT_RESTRICTED','Account access restricted.');
       if(!s.exists||(s.data().status!=null&&s.data().status!=='active'))fail(404,'SCHOOL_UNAVAILABLE','School not available.');
-      if(role==='school_admin'){
-        if(independentId(schoolId))fail(403,'SCHOOL_ADMIN_REQUIRED','School administrator required.');
-        const [grant,legacy]=await tx.getAll(account.collection('school_admins').doc(schoolId),db.collection('admins').doc(uid));
+      if(admin){
         if(!isSchoolAdmin(grant,legacy,schoolId))fail(403,'SCHOOL_ADMIN_REQUIRED','School administrator required.');
-      }else if(!isMember(await tx.get(account.collection('memberships').doc(role+'__'+schoolId)),schoolId,role))
-        fail(403,'MEMBERSHIP_REQUIRED','Active school membership required.');
+      }else{
+        if(!isMember(grant,schoolId,role))fail(403,'MEMBERSHIP_REQUIRED','Active school membership required.');
+        if(independentId(schoolId)&&(s.data().kind!=='independent'||grant.data().kind!=='independent'||
+          (role==='lecturer'&&s.data().ownerUid!==uid)))fail(404,'SCHOOL_UNAVAILABLE','School not available.');
+      }
       const percent=warningPercent(p.data()),stamp=now(),cfg=c.data()||{};
       if(action==='policy'){
         if(role!=='school_admin')fail(403,'SCHOOL_ADMIN_REQUIRED','School administrator required.');
@@ -202,7 +211,7 @@ function createAttendanceAnalyticsRepository(db,now=()=>new Date(),lookupNames=a
       }
       return {...base,term:data.term,groups:[...groups.values()].map(g=>role==='lecturer'?
         {...g,students:[...g.students.values()]}:g),totals,scanned:rows.length,nextCursor};
-    });
+    },action==='policy'?undefined:{readOnly:true});
     // Display names only in the assigned lecturer's report. No reasons,
     // coordinates, QR secrets, contact information, or other identities.
     if(action==='report'&&role==='lecturer'){

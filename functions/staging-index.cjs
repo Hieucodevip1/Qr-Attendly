@@ -5,6 +5,8 @@ const {initializeApp} = require('firebase-admin/app');
 const {getAuth} = require('firebase-admin/auth');
 const {getFirestore, FieldPath} = require('firebase-admin/firestore');
 const {createApiHandler} = require('./src/api.cjs');
+const {createAnalyticsAdmission}=require('./src/analytics-admission.cjs');
+const analyticsAdmission=createAnalyticsAdmission();
 const {createFirestoreRepository} = require('./src/firestore-repository.cjs');
 const {projectId, region, hostingOrigins, assertCloudRuntime, createStagingHandler} = require('./src/staging-policy.cjs');
 
@@ -36,7 +38,7 @@ exports.qrStageApi = onRequest({
   verifyToken: token => directory.verifyIdToken(token, true),
   // Reuse the production-shaped business rules without re-verifying a token.
   dispatch: (req,res,token,identity) => createApiHandler({
-    repository,
+    repository,analyticsAdmission,
     verifyToken: async candidate => {
       if (candidate !== token) throw new Error('Unauthorized');
       return identity;

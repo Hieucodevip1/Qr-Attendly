@@ -38,18 +38,35 @@ function capacityConfig(env=process.env){
   return {profile,schools,classesPerSchool,studentsPerClass,classes:schools*classesPerSchool,
     students:schools*classesPerSchool*studentsPerClass,concurrency};
 }
+// Higher scale tests retain a single emulator/database but process distinct
+// legal 5k cohorts. Increase bounded demand without pretending all users
+// are simultaneous; a failed cohort stops further cohorts and levels.
+const scaleLimits=Object.freeze({'5000':60,'10000':72,'20000':84,'50000':96});
+function scaleConfig(env=process.env){
+  const scaleProfile=String(env.QR_SCALE_PROFILE??'');
+  if(!Object.hasOwn(scaleLimits,scaleProfile))throw Error('Choose explicit scale profile: 5000, 10000, 20000 or 50000.');
+  if(['QR_ADVANCED_PROFILE','QR_MULTI_SCHOOLS','QR_MULTI_CLASSES','QR_MULTI_STUDENTS','QR_MULTI_CONCURRENCY']
+    .some(k=>env[k]!==undefined))throw Error('Do not combine scale and other load options.');
+  const targetStudents=Number(scaleProfile),base=capacityConfig({QR_ADVANCED_PROFILE:'5000'});
+  return {scaleProfile,targetStudents,cohorts:targetStudents/base.students,
+    cohortConfig:{...base,scaleProfile,concurrency:scaleLimits[scaleProfile]}};
+}
 const pad=(n,width=2)=>String(n).padStart(width,'0');
-function planTenants(config){
+function planTenants(config,namespace=''){
   // Revalidate even when called outside the env parser.
-  assert.deepEqual(config.profile===undefined?multiSchoolConfig({
+  assert.deepEqual(config.scaleProfile?scaleConfig({QR_SCALE_PROFILE:config.scaleProfile}).cohortConfig:config.profile===undefined?multiSchoolConfig({
     QR_MULTI_SCHOOLS:config.schools,QR_MULTI_CLASSES:config.classesPerSchool,
     QR_MULTI_STUDENTS:config.studentsPerClass,QR_MULTI_CONCURRENCY:config.concurrency,
   }):capacityConfig({QR_ADVANCED_PROFILE:config.profile}),config);
+  const cohort=/^scale-(5000|10000|20000|50000)-c([0-9]{2})$/.exec(namespace);
+  assert.ok(config.scaleProfile?cohort?.[1]===config.scaleProfile&&Number(cohort[2])>=1&&
+    Number(cohort[2])<=Number(config.scaleProfile)/config.students:namespace==='','Invalid cohort namespace');
+  const ns=namespace?namespace+'-':'';
   const actor=(uid,role,schoolId)=>({uid,role,schoolId,email:uid+'@example.test'});
   const schools=Array.from({length:config.schools},(_,s)=>{
-    const schoolId='demo-ms-school-'+pad(s+1);
+    const schoolId='demo-ms-'+ns+'school-'+pad(s+1);
     const classes=Array.from({length:config.classesPerSchool},(_,c)=>{
-      const prefix='demo-ms-s'+pad(s+1)+'-c'+pad(c+1);
+      const prefix='demo-ms-'+ns+'s'+pad(s+1)+'-c'+pad(c+1);
       // Deliberately reuse the same lesson IDs in different schools to
       // exercise tenant scoping, while actors and canonical assignments differ.
       const lessonId='ms-live-'+pad(c+1);
@@ -61,7 +78,7 @@ function planTenants(config){
     });
     return {schoolId,classes,name:'Synthetic School '+pad(s+1)};
   });
-  const sharedLecturer=actor('demo-ms-shared-lecturer','lecturer',null);
+  const sharedLecturer=actor('demo-ms-'+ns+'shared-lecturer','lecturer',null);
   const classes=schools.flatMap(s=>s.classes);
   const actors=[...classes.flatMap(c=>[c.teacher,...c.students]),sharedLecturer];
   return {schools,classes,actors,sharedLecturer};
@@ -114,4 +131,4 @@ async function measuredPool(items,limit,work,onSample=()=>{}){
   assert.equal(active.size,0);
   return {results,peakInFlight,peakActiveSchools};
 }
-module.exports={multiSchoolConfig,capacityConfig,planTenants,interleave,splitStudents,measuredPool};
+module.exports={multiSchoolConfig,capacityConfig,scaleConfig,planTenants,interleave,splitStudents,measuredPool};

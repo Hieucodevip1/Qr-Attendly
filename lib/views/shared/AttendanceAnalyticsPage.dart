@@ -12,7 +12,7 @@ import 'package:qr_attendly/views/shared/AuthShell.dart';
 
 String _error(Object e){
   if(e is QrApiException&&['ANALYTICS_CHANGED','ANALYTICS_LINK_INVALID','PLATFORM_ADMIN_REQUIRED',
-    'SCHOOL_ADMIN_REQUIRED','ANALYTICS_UNAVAILABLE','INVALID_ANALYTICS_REQUEST'].contains(e.code))
+    'SCHOOL_ADMIN_REQUIRED','ANALYTICS_UNAVAILABLE','ANALYTICS_BUSY','INVALID_ANALYTICS_REQUEST'].contains(e.code))
     return ('analyticsErr_'+e.code).tr;
   return attendanceError(e);
 }

@@ -13,13 +13,11 @@ const {weekWindow}=require('../src/timetable.cjs');
 const {LoadMeter}=require('./helpers/load-runner.cjs');
 const {multiSchoolConfig,capacityConfig,planTenants,splitStudents,interleave,measuredPool}=require('./helpers/multi-school-load.cjs');
 
-const report={environment:'Local strict Firebase Account V2 Emulator; synthetic only',result:'failed',
+function newReport(){return {environment:'Local strict Firebase Account V2 Emulator; synthetic only',result:'failed',
   stages:[],checks:{isolation:0,duplicateOpenRejected:0,postCloseRejected:0,qrRotationRetries:0},
-  faults:{},schools:{}};
-const http=new LoadMeter(),logical=new LoadMeter(),timing=new LoadMeter();
-const schoolMetrics=new Map();
-const successHttp=new LoadMeter();
-let capacityStage=null;
+  faults:{},schools:{}};}
+let report,http,logical,timing,schoolMetrics,successHttp;
+let capacityStage=null,lastScale=null;
 const location={latitude:13,longitude:109,accuracy:5,mocked:false};
 const password='Synthetic-Multi-School-Only-2026!';
 const deviceFor=uid=>createHash('sha256').update('synthetic-multi-school:'+uid).digest('hex');
@@ -70,22 +68,24 @@ async function stage(name,items,concurrency,work){
   }finally{capacityStage=null;}
 }
 
-async function main(){
+async function main({config:overrideConfig,namespace='',fresh=true}={}){
   assertLocal();
   assert.equal(process.env.GCLOUD_PROJECT,projectId,'Explicit demo project required');
   assert.match(process.env.FIRESTORE_EMULATOR_HOST,/^(127\.0\.0\.1|localhost):8188$/);
   assert.match(process.env.FIREBASE_AUTH_EMULATOR_HOST,/^(127\.0\.0\.1|localhost):9099$/);
-  const config=process.env.QR_ADVANCED_PROFILE===undefined?multiSchoolConfig():capacityConfig();
+  const config=overrideConfig??(process.env.QR_ADVANCED_PROFILE===undefined?multiSchoolConfig():capacityConfig());
   report.config=config;
-  const plan=planTenants(config),{schools,classes,actors,sharedLecturer}=plan;
+  const plan=planTenants(config,namespace),{schools,classes,actors,sharedLecturer}=plan;
   if(!getApps().length)initializeApp({projectId});
   assert.ok(getApps().every(app=>app.options.projectId===projectId),'Non-demo Firebase app refused');
   const db=getFirestore(),auth=getAuth();
   // Require empty roots and zero accounts, not just absence of our own IDs.
   // Never delete, import, or overwrite an existing emulator/private demo.
-  const [roots,existingUsers]=await Promise.all([db.listCollections(),auth.listUsers(1)]);
-  assert.equal(roots.length,0,'Fresh empty Firestore emulator required');
-  assert.equal(existingUsers.users.length,0,'Fresh empty Auth emulator required');
+  if(fresh){
+    const [roots,existingUsers]=await Promise.all([db.listCollections(),auth.listUsers(1)]);
+    assert.equal(roots.length,0,'Fresh empty Firestore emulator required');
+    assert.equal(existingUsers.users.length,0,'Fresh empty Auth emulator required');
+  }else assert.ok(config.scaleProfile&&namespace,'Non-fresh data permitted only within the same sequential scale ladder');
   const apiBase='http://127.0.0.1:5001/'+projectId+'/asia-southeast1/qrApi';
   const authBase='http://'+process.env.FIREBASE_AUTH_EMULATOR_HOST+'/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=demo-api-key';
   const firestoreBase='http://'+process.env.FIRESTORE_EMULATOR_HOST+'/v1/projects/'+projectId+'/databases/(default)/documents/';
@@ -264,6 +264,7 @@ async function main(){
     deny(await read('cross-school-membership-rule',c,'users/'+u.uid+'/memberships/student__'+c.schoolId,other.uid),403,null,'Foreign membership direct rule');
   });
   const waves=splitStudents(classes);
+  let drainMixed=async()=>{};
   await stage('ramp-all-schools',waves.ramp,Math.min(config.concurrency,18),checkIn);
   if(!config.profile)await stage('peak-all-schools',waves.peak,config.concurrency,checkIn);
   else{
@@ -276,7 +277,14 @@ async function main(){
     const teacherReports=classes.map(c=>({...c.students[0],kind:'lecturer-report'}));
     const mixed=interleave([waves.peak.map(u=>({...u,kind:'scan'})),interleave([mixedReads,teacherReports])]);
     const completed={scan:0,schedule:0,inbox:0,'student-report':0,'lecturer-report':0};
-    await stage('mixed-peak-check-in-and-reads',mixed,config.concurrency,async item=>{
+    const deferred=[];
+    let draining=false;
+    const busy=(r,item)=>{
+      if(r.status!==503||r.body?.error?.code!=='ANALYTICS_BUSY')return false;
+      assert.equal(draining,false,'Admission still overloaded in bounded deferred drill');
+      deferred.push(item);return true;
+    };
+    const mixedWork=async item=>{
       const c=forStudent(item),prefix=scoped(c);
       if(item.kind==='scan')await checkIn(item);
       else if(item.kind==='schedule'){
@@ -286,25 +294,37 @@ async function main(){
         const data=ok(await api('mixed-inbox',c.schoolId,prefix+'/notifications/list',item.uid,{role:'student'}),'Mixed own inbox');
         assert.equal(data.items.filter(r=>r.lessonId===c.lessonId&&r.type==='attendance_open').length,1);
       }else if(item.kind==='student-report'){
-        const terms=ok(await api('mixed-assistant-terms',c.schoolId,prefix+'/analytics/terms',item.uid,{role:'student'}),'Assistant terms');
+        const catalogResponse=await api('mixed-assistant-terms',c.schoolId,prefix+'/analytics/terms',item.uid,{role:'student'});
+        if(busy(catalogResponse,item))return;
+        const terms=ok(catalogResponse,'Assistant terms');
         assert.ok(terms.terms.some(t=>t.semester===term.semester&&t.academicYear===term.academicYear));
-        const data=ok(await api('mixed-assistant-report',c.schoolId,prefix+'/analytics/report',item.uid,
-          {role:'student',term}), 'Assistant official report');
+        const response=await api('mixed-assistant-report',c.schoolId,prefix+'/analytics/report',item.uid,{role:'student',term});
+        if(busy(response,item))return;
+        const data=ok(response,'Assistant official report');
         assert.equal(data.schoolId,c.schoolId);
         assert.equal(data.role,'student');assert.equal(data.totals.counts.present,1);
         assert.ok(data.groups.every(g=>g.students===undefined));
         assert.equal(data.nextCursor,null);
       }else{
         assert.equal(item.kind,'lecturer-report');
-        const data=ok(await api('mixed-lecturer-report',c.schoolId,prefix+'/analytics/report',c.teacher.uid,
-          {role:'lecturer',term}), 'Assigned lecturer analytics');
+        const response=await api('mixed-lecturer-report',c.schoolId,prefix+'/analytics/report',c.teacher.uid,{role:'lecturer',term});
+        if(busy(response,item))return;
+        const data=ok(response,'Assigned lecturer analytics');
         assert.deepEqual(data.groups.flatMap(g=>g.students.map(s=>s.uid)).sort(),c.students.map(s=>s.uid).sort());
         assert.equal(Object.values(data.totals.counts).reduce((n,v)=>n+v,0),c.students.length);
       }
       completed[item.kind]++;
-    });
-    for(const kind of Object.keys(completed))assert.equal(completed[kind],mixed.filter(task=>task.kind===kind).length);
-    report.checks.mixedOperations=completed;
+    };
+    await stage('mixed-peak-check-in-and-reads',mixed,config.concurrency,mixedWork);
+    report.checks.mixedDeferred=deferred.length;
+    drainMixed=async()=>{
+      // Report explicit 503 counts during the mixed stage. Only these reads
+      // get one separate post-scan attempt, no writes or unexplained failures.
+      draining=true;
+      if(deferred.length)await stage('deferred-analytics-after-qr',deferred,4,mixedWork);
+      for(const kind of Object.keys(completed))assert.equal(completed[kind],mixed.filter(task=>task.kind===kind).length);
+      report.checks.mixedOperations=completed;
+    };
   }
   // The last wave simulates ONE tenant administratively unavailable. It is
   // deliberately not a regional Firebase outage. Other schools keep taking
@@ -355,6 +375,7 @@ async function main(){
   }
   await stage('restored-tenant-check-ins',held,config.concurrency,checkIn);
   report.faults.restoredStudents=held.length;
+  await drainMixed();
   report.checks.combinedTeachingAfter=await combined();
 
   const allStudents=[...waves.ramp,...waves.peak,...waves.fault];
@@ -447,33 +468,58 @@ async function main(){
   console.log('PASS multi-school reconciliation:',JSON.stringify({checks:report.checks,faults:report.faults}));
 }
 
-main().catch(e=>{
+async function runMultiSchool(options={}){
+  // No caller can opt out of freshness without a previously successful
+  // cohort of this exact scale target in the same process.
+  if(options.namespace){
+    const profile=options.config?.scaleProfile;
+    const index=Number(options.namespace.slice(-2));
+    assert.ok(profile&&options.namespace.startsWith('scale-'+profile+'-c'));
+    if(options.fresh===false)assert.ok(lastScale?.profile===profile&&lastScale.index===index-1,'Previous scale cohort must pass first');
+    else assert.equal(index,1,'First cohort requires a fresh emulator');
+  }else assert.notEqual(options.fresh,false,'Fresh emulator required');
+  lastScale=null;
+  report=newReport();http=new LoadMeter();logical=new LoadMeter();timing=new LoadMeter();
+  schoolMetrics=new Map();successHttp=new LoadMeter();capacityStage=null;inFlightHttp=0;peakHttp=0;
+  await main(options).catch(e=>{
   report.result='failed';
   // Only synthetic identifiers and assertion labels enter this report;
   // suppress raw tokens, stack traces and upstream response bodies.
   console.error('Multi-school drill failed:',String(e?.message||'Unknown failure').slice(0,400));
-  process.exitCode=1;
+  report.error=String(e?.message||'Unknown failure').slice(0,400);
 }).finally(()=>{
   report.peakHttpInFlight=peakHttp;
   report.http=http.summary();
-  if(report.config?.profile)report.successfulHttp=successHttp.summary();
+  if(report.config?.profile){
+    report.successfulHttp=successHttp.summary();
+    // The Flutter HTTP client times out at 15 seconds. Keep slower successful
+    // emulator responses visible; they are not equivalent to client success.
+    report.successfulHttpAtOrAboveClientDeadline=successHttp.countsAtOrAbove(15000);
+  }
   report.logical=logical.summary();
   report.backendTiming=timing.summary();
   report.bySchool=Object.fromEntries([...schoolMetrics].map(([id,m])=>[id,{
     http:m.http.summary(),logical:m.logical.summary(),backendTiming:m.timing.summary(),
   }]));
-  if(process.env.QR_MULTI_REPORT_PATH)fs.writeFileSync(process.env.QR_MULTI_REPORT_PATH,JSON.stringify(report,null,2)+'\n',{mode:0o600});
+  const output=options.reportPath??process.env.QR_MULTI_REPORT_PATH;
+  if(output)fs.writeFileSync(output,JSON.stringify(report,null,2)+'\n',{mode:0o600});
   if(report.config?.profile){
     const labels=['open-qr','check-in','schedule-read','inbox-read','mixed-schedule','mixed-inbox',
       'mixed-assistant-terms','mixed-assistant-report','mixed-lecturer-report'];
     console.log('CAPACITY_SUMMARY '+JSON.stringify({profile:report.config.profile,result:report.result,
       students:report.config.students,peakHttpInFlight:report.peakHttpInFlight,recorded:report.checks.studentsRecorded??null,
-      mixedOperations:report.checks.mixedOperations??null,qrRotationRetries:report.checks.qrRotationRetries,
+      mixedOperations:report.checks.mixedOperations??null,mixedDeferred:report.checks.mixedDeferred??0,qrRotationRetries:report.checks.qrRotationRetries,
       http:Object.fromEntries(labels.filter(k=>report.http[k]).map(k=>[k,report.http[k]])),
       successfulHttp:Object.fromEntries(labels.filter(k=>report.successfulHttp[k]).map(k=>[k,report.successfulHttp[k]])),
+      successfulHttpAtOrAboveClientDeadline:report.successfulHttpAtOrAboveClientDeadline,
       logical:report.logical,backendTiming:report.backendTiming,
       stages:report.stages.map(s=>({stage:s.stage,result:s.result,items:s.items,peakInFlight:s.peakInFlight,
         durationMs:s.durationMs,logicalOperationsPerSecond:s.logicalOperationsPerSecond,harnessQueue:s.harnessQueue}))}));
   }
-  console.log('MULTI_SCHOOL_LOAD_REPORT '+JSON.stringify(report));
-});
+  if(!options.namespace)console.log('MULTI_SCHOOL_LOAD_REPORT '+JSON.stringify(report));
+  });
+  if(options.namespace&&report.result==='passed')lastScale={profile:options.config.scaleProfile,index:Number(options.namespace.slice(-2))};
+  return report;
+}
+if(require.main===module)runMultiSchool().then(r=>{if(r.result!=='passed')process.exitCode=1;}).catch(()=>{console.error('Capacity report could not complete.');process.exitCode=1;});
+module.exports={runMultiSchool};

@@ -38,6 +38,10 @@ class LoadMeter{
     rows.push({ms:elapsedMs,status:String(status)});
     this.rows.set(label,rows);
   }
+  countsAtOrAbove(milliseconds){
+    assert.ok(Number.isFinite(milliseconds)&&milliseconds>=0);
+    return Object.fromEntries([...this.rows.entries()].map(([label,rows])=>[label,rows.filter(r=>r.ms>=milliseconds).length]));
+  }
   summary(){
     return Object.fromEntries([...this.rows.entries()].map(([label,rows])=>{
       const sorted=rows.map(r=>r.ms).sort((a,b)=>a-b),statuses={};

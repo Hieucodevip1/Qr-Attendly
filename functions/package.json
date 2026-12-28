@@ -12,6 +12,7 @@
     "test:integration": "node --test test/integration-workflows.test.cjs",
     "test:emulator": "node test/emulator-smoke.cjs",
     "test:capacity": "node test/multi-school-load-emulator.cjs",
+    "test:scale": "node test/scale-ladder-emulator.cjs",
     "test:multi-school": "node test/multi-school-load-emulator.cjs",
     "demo:seed": "node scripts/seed-demo.cjs",
     "demo:validate-bundle": "node scripts/validate-demo-bundle.cjs",
