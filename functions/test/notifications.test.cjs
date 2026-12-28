@@ -27,7 +27,9 @@ function fixture(){
     if(r.sort){const [k,dir]=r.sort;rows=rows.filter(d=>d.data()[k]!==undefined);rows.sort((a,b)=>(a.data()[k]-b.data()[k])*(dir==='desc'?-1:1));}
     return {docs:rows.slice(0,r.size)};
   }
-  const db={collection:query,collectionGroup:n=>query(n,[],null,Infinity,true),runTransaction:async fn=>{
+  const transactionOptions=[];
+  const db={collection:query,collectionGroup:n=>query(n,[],null,Infinity,true),runTransaction:async(fn,options)=>{
+    transactionOptions.push(options);
     const changes=[];
     const result=await fn({get:async r=>get(r),
       create:(r,d)=>{assert.equal(docs.has(r.path),false);changes.push(()=>docs.set(r.path,d));},
@@ -35,12 +37,13 @@ function fixture(){
       update:(r,d)=>changes.push(()=>docs.set(r.path,{...docs.get(r.path),...d})),
       delete:r=>changes.push(()=>docs.delete(r.path)),
     });
+    if(options?.readOnly)assert.equal(changes.length,0,'read-only transaction attempted a write');
     changes.forEach(fn=>fn());return result;
   }};
   const events=()=>[...docs.entries()].filter(([p])=>p.includes('/notification_inboxes/'));
   const add=async(type,uid,role,extra={})=>db.runTransaction(async tx=>writeNotification(tx,ref(base),
     {schoolId,uid,role,eventKey:type+':'+uid,type,lessonId,lessonTitle:'Course',createdAt:clock(),...extra}));
-  return {db,docs,ref,events,add,run:createNotificationRepository(db,clock),device:createPushDeviceRepository(db,clock)};
+  return {db,docs,ref,events,add,transactionOptions,run:createNotificationRepository(db,clock),device:createPushDeviceRepository(db,clock)};
 }
 test('strict client input rejects forged recipient, role, type and arbitrary push payload',()=>{
   assert.throws(()=>parseNotifications('list',{role:'student',uid:student}));
@@ -452,4 +455,19 @@ test('notification consent enables only an unset reminder master and preserves e
   assert.throws(()=>parseNotifications('enable-defaults',{role:'student',uid:teacher}));
   assert.throws(()=>parseNotifications('enable-defaults',{role:'admin'}));
   assert.deepEqual(parseNotifications('enable-defaults',settings),settings);
+});
+
+test('local default-off inbox uses one read-only snapshot; writes and account restrictions remain enforced',async()=>{
+  const {db,docs,transactionOptions,add}=fixture();
+  await add('attendance_open',student,'student',{expiresAt:new Date(when+60000)});
+  const run=createNotificationRepository(db,clock,{local:true});
+  const before=transactionOptions.length;
+  const result=await run(student,schoolId,'list',{role:'student'});
+  assert.equal(transactionOptions.length,before+1);
+  assert.deepEqual(transactionOptions.at(-1),{readOnly:true});
+  assert.equal(result.items.length,1);assert.equal(result.remindersEnabled,false);
+  await run(student,schoolId,'read',{role:'student',id:result.items[0].id});
+  assert.equal(transactionOptions.at(-1),undefined);
+  docs.set('account_controls/'+student,{status:'suspended'});
+  await assert.rejects(run(student,schoolId,'list',{role:'student'}),e=>e.code==='ACCOUNT_RESTRICTED');
 });

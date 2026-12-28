@@ -15,7 +15,7 @@ const invalid=()=>{throw new AttendanceError(400,'INVALID_NOTIFICATION','Invalid
 const denied=()=>{throw new AttendanceError(403,'MEMBERSHIP_REQUIRED','Active school membership required.');};
 const hash=value=>createHash('sha256').update(value).digest('hex');
 const memberRef=(db,uid,schoolId,role)=>db.collection('users').doc(uid).collection('memberships').doc(role+'__'+schoolId);
-const {scopeRef:schoolRef,scopeCollection,termArchived}=require('./class-scope.cjs');
+const {scopeRef:schoolRef,scopeCollection,termArchived,independentId}=require('./class-scope.cjs');
 const inbox=(school,uid,role)=>school.collection('notification_inboxes').doc(role+'__'+uid).collection('items');
 const pref=(school,uid)=>school.collection('notification_preferences').doc(uid);
 // Keep the old lecturer preference as a read-only migration fallback. Role
@@ -213,29 +213,16 @@ function createNotificationRepository(db,now=()=>new Date(),{local=false}={}){
   return async(uid,schoolId,action,data)=>{
     const school=schoolRef(db,schoolId),role=data.role,items=inbox(school,uid,role);
     const check=async tx=>{
-      const [s,m]=await Promise.all([tx.get(school),tx.get(memberRef(db,uid,schoolId,role))]);
-      if(!isSchool(s)||!isMember(m,schoolId,role))denied();
+      const refs=[controlRef(db,uid),school,memberRef(db,uid,schoolId,role)];
+      const [control,s,m]=await (tx.getAll?tx.getAll(...refs):Promise.all(refs.map(r=>tx.get(r))));
+      if(!accountOpen(control.data()))throw new AttendanceError(403,'ACCOUNT_RESTRICTED','Account access restricted.');
+      if(!isSchool(s)||!isMember(m,schoolId,role)||
+        (independentId(schoolId)&&(s.data().kind!=='independent'||m.data().kind!=='independent'||
+          (role==='lecturer'&&s.data().ownerUid!==uid))))denied();
     };
-    if(action==='list'&&local){
-      // The emulator does not schedule functions. Generate only this user's
-      // due reminders on refresh, using the same canonical authorization.
-      const allow=await db.runTransaction(async tx=>{
-        await check(tx);
-        return enabled(await tx.get(policy(school)))&&(await readSettings(tx,school,uid,role)).remindersEnabled;
-      });
-      if(allow){
-        try{
-          const stamp=now(),projection=school.collection('schedule_views').doc(uid)
-            .collection('roles').doc(role).collection('sessions');
-          const rows=(await projection.where('startAt','>=',new Date(stamp.getTime()-10*minute))
-            .where('startAt','<=',new Date(stamp.getTime()+30*minute)).orderBy('startAt').limit(50).get()).docs;
-          for(const row of rows)await createDueReminders(db,schoolId,row.id,now,{uid,role}).catch(()=>{});
-        }catch(_){ /* Keep the existing inbox usable if reminder generation fails. */ }
-      }
-    }
-    return db.runTransaction(async tx=>{
+    const perform=()=>db.runTransaction(async tx=>{
       await check(tx);
-      const p=await tx.get(policy(school)),personal=await readSettings(tx,school,uid,role);
+      const [p,personal]=await Promise.all([tx.get(policy(school)),readSettings(tx,school,uid,role)]);
       const settings={schoolRemindersEnabled:enabled(p),...personal};
       if(action==='enable-defaults'){
         // Explicit consent initializes only a previously unset master flag.
@@ -331,7 +318,21 @@ function createNotificationRepository(db,now=()=>new Date(),{local=false}={}){
       }));
       const visible=result.filter(Boolean);
       return {schoolId,role,...settings,items:visible,unread:visible.filter(d=>!d.read).length,truncated:rows.length>50};
-    });
+    },action==='list'||(action==='lesson-settings'&&!('enabled' in data))?{readOnly:true}:undefined);
+    const result=await perform();
+    if(action!=='list'||!local||!result.schoolRemindersEnabled||!result.remindersEnabled)return result;
+    // In local emulators only, generate due reminders for an opted-in user's
+    // own lessons. Default-off users now need just the one inbox snapshot,
+    // not a redundant permission/settings transaction. Re-read for consented
+    // users after reminder processing so scope is checked again.
+    try{
+      const stamp=now(),projection=school.collection('schedule_views').doc(uid)
+        .collection('roles').doc(role).collection('sessions');
+      const rows=(await projection.where('startAt','>=',new Date(stamp.getTime()-10*minute))
+        .where('startAt','<=',new Date(stamp.getTime()+30*minute)).orderBy('startAt').limit(50).get()).docs;
+      for(const row of rows)await createDueReminders(db,schoolId,row.id,now,{uid,role}).catch(()=>{});
+    }catch(_){ /* Keep the existing inbox usable if reminder generation fails. */ }
+    return perform();
   };
 }
 function createPushDeviceRepository(db,now=()=>new Date()){

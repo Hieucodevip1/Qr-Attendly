@@ -80,3 +80,23 @@ hay Firestore là điểm lỗi chung, nhân đôi API **không** giải quyết
 một dịch vụ cần staging được cấp quyền, tài nguyên/phí và kế hoạch tăng tải
 phù hợp, metrics CPU/RAM/queue/Firestore, cùng thử failover thực tế. Chỉ
 đề xuất hạ tầng dự phòng sau khi có số đo; không triển khai tự động.
+
+## Kết quả thử đầu tiên (run 52233979239)
+Bốn nhóm regression đạt; 1.000 sinh viên **không hoàn tất**:
+660 lượt check-in riêng biệt thành công trước khi dừng, 16 QR expiry cần
+refresh; một request lấy học kỳ của trợ lý bị timeout transport 35 s.
+P95 HTTP check-in thành công 3.572 s (660 mẫu); logical 10.169 s.
+Mixed schedule/inbox/student report/lecturer report p95 HTTP thành công
+25.962/26.648/26.403/25.904 s; repository report p95 1.028 s (student),
+2.426 s (lecturer); outside-handler report p95 25.619/23.768 s. Không
+khẳng định nguyên nhân hạ tầng cụ thể từ các percentile này. Không có busy
+503 trong lượt trên; bulkhead chưa được chứng minh hiệu quả trên cùng
+emulator runtime. Không xóa hay đổi chuẩn lỗi, không tăng timeout để đạt.
+Ladder 5k–50k bị skip, dev không merge.
+
+Vòng sửa tiếp: chuyển inbox/list, đọc cấu hình nhắc từng lớp và tổng lịch
+giảng dạy sang read-only; với người chưa bật nhắc, bỏ transaction kiểm tra
+lặp trong emulator, không bỏ kiểm tra account/membership hoặc thông báo
+thật. Đo pha của inbox và thêm dòng tóm tắt ngắn cho mỗi cohort. Các ghi
+thông báo/đánh dấu đọc vẫn atomic. Chạy lại mốc 1k cùng cap 48, giữ nguyên
+thời hạn QR, retry, timeout HTTP và mức công việc.

@@ -506,6 +506,14 @@ async function runMultiSchool(options={}){
   if(report.config?.profile){
     const labels=['open-qr','check-in','schedule-read','inbox-read','mixed-schedule','mixed-inbox',
       'mixed-assistant-terms','mixed-assistant-report','mixed-lecturer-report'];
+    console.log('CAPACITY_KEY_METRICS '+JSON.stringify({profile:report.config.profile,
+      scaleProfile:report.config.scaleProfile,namespace:options.namespace,result:report.result,
+      recorded:report.checks.studentsRecorded??null,peakHttpInFlight:peakHttp,error:report.error,
+      deferred:report.checks.mixedDeferred??0,qrRetries:report.checks.qrRotationRetries,
+      successfulHttpP95Ms:Object.fromEntries(labels.filter(k=>report.successfulHttp[k]).map(k=>[k,report.successfulHttp[k].p95Ms])),
+      checkInLogicalP95Ms:report.logical['complete-check-in']?.p95Ms,
+      clientDeadline:report.successfulHttpAtOrAboveClientDeadline,
+      responseStatuses:Object.fromEntries(labels.filter(k=>report.http[k]).map(k=>[k,report.http[k].statuses]))}));
     console.log('CAPACITY_SUMMARY '+JSON.stringify({profile:report.config.profile,result:report.result,
       students:report.config.students,peakHttpInFlight:report.peakHttpInFlight,recorded:report.checks.studentsRecorded??null,
       mixedOperations:report.checks.mixedOperations??null,mixedDeferred:report.checks.mixedDeferred??0,qrRotationRetries:report.checks.qrRotationRetries,

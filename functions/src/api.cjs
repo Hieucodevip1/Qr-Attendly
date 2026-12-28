@@ -215,10 +215,10 @@ function createApiHandler({verifyToken, repository, onError = () => {}, performa
           throw new ApiError(405,'METHOD_NOT_ALLOWED','Only POST is supported.');
         }
         const [,schoolId,action]=notificationMatch;
-        const uid=await authenticate(req);
+        const uid=await timed('auth',()=>authenticate(req));
         const data=parseNotifications(action,req.body);
-        await authorizeSchool(uid,schoolId,data.role);
-        return res.status(200).json(await repository.notifications(uid,schoolId,action,data));
+        await timed('access',()=>authorizeSchool(uid,schoolId,data.role));
+        return measuredSuccess(await timed('repository',()=>repository.notifications(uid,schoolId,action,data)));
       }
       const leaveMatch=/^\/v1\/schools\/([a-z0-9][a-z0-9-]{0,39})\/leave\/(week|lesson|submit|withdraw|review)$/.exec(path);
       if(leaveMatch){
