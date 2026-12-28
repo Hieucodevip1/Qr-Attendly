@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:qr_attendly/views/shared/WorkspaceLayout.dart';
+import 'package:qr_attendly/views/shared/WorkspaceComponents.dart';
+import 'package:qr_attendly/views/shared/SchoolAccountSignIn.dart' show profileText;
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
 import 'package:qr_attendly/services/AttendanceContext.dart';
@@ -69,7 +72,7 @@ class _AccountLifecyclePageState extends State<AccountLifecyclePage>{
     final status=_status?['status'];
     return Scaffold(appBar:AppBar(title:Text('accountLifecycleTitle'.tr),actions:[
       IconButton(onPressed:_busy?null:()=>_run('status'),icon:const Icon(Icons.refresh),tooltip:'workspaceRefresh'.tr)
-    ]),body:SafeArea(child:ListView(padding:const EdgeInsets.all(20),children:[
+    ]),body:WorkspaceDetailList(children:[
       if(_busy)const LinearProgressIndicator(),
       if(_errorText!=null)Text(_errorText!,style:TextStyle(color:Theme.of(context).colorScheme.error)),
       if(_status!=null)...[
@@ -83,7 +86,7 @@ class _AccountLifecyclePageState extends State<AccountLifecyclePage>{
         if(status=='deletion_pending')FilledButton(onPressed:_busy?null:()=>_run('cancel-deletion'),child:Text('accountCancelDeletion'.tr)),
         if(status=='closing')Text('accountClosureInProgress'.tr),
       ],
-    ])));
+    ]));
   }
 }
 class SchoolMembersPage extends StatefulWidget{
@@ -123,8 +126,9 @@ class _SchoolMembersPageState extends State<SchoolMembersPage>{
   @override
   Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:Text('schoolMembersTitle'.tr),actions:[
     IconButton(onPressed:_busy?null:()=>_load(),icon:const Icon(Icons.refresh)),
-  ]),body:SafeArea(child:ListView(padding:const EdgeInsets.all(16),children:[
-    Text(widget.schoolName,style:Theme.of(context).textTheme.titleLarge),
+  ]),body:WorkspaceDetailList(children:[
+    WorkspaceScopeHeader(icon: Icons.school_outlined, title: widget.schoolName,
+      scope: profileText('Quản lý thành viên trong trường', 'School membership management')),
     const SizedBox(height:8),
     SegmentedButton<bool>(segments:[ButtonSegment(value:false,label:Text('schoolMembersTitle'.tr)),ButtonSegment(value:true,label:Text('memberAudit'.tr))],
       selected:{_audit},onSelectionChanged:_busy?null:(v){setState(()=>_audit=v.first);_load();}),
@@ -147,7 +151,7 @@ class _SchoolMembersPageState extends State<SchoolMembersPage>{
           ]))),
     if(_cursor!=null)OutlinedButton(onPressed:_busy?null:()=>_load(more:true),child:Text('accountLoadMore'.tr)),
     if(!_busy&&_rows.isEmpty&&_errorText==null)Text('accountNoRows'.tr),
-  ])));
+  ]));
 }
 class PlatformAccountsPage extends StatefulWidget{
   final String uid;
@@ -190,7 +194,10 @@ class _PlatformAccountsPageState extends State<PlatformAccountsPage>{
   @override
   Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:Text('platformAccountsTitle'.tr),actions:[
     IconButton(onPressed:_busy?null:()=>_load(),icon:const Icon(Icons.refresh))
-  ]),body:SafeArea(child:ListView(padding:const EdgeInsets.all(16),children:[
+  ]),body:WorkspaceDetailList(children:[
+    WorkspaceScopeHeader(icon: Icons.admin_panel_settings_outlined, title: 'platformAccountsTitle'.tr,
+      scope: profileText('Quản lý tài khoản toàn hệ thống', 'Platform account management')),
+    const SizedBox(height: 14),
     SegmentedButton<bool>(segments:[ButtonSegment(value:false,label:Text('accountDirectory'.tr)),ButtonSegment(value:true,label:Text('accountDeletionRequests'.tr))],
       selected:{_deletions},onSelectionChanged:_busy?null:(v){setState(()=>_deletions=v.first);_load();}),
     if(!_deletions)...[
@@ -212,5 +219,5 @@ class _PlatformAccountsPageState extends State<PlatformAccountsPage>{
         ]))),
     if(_cursor!=null)OutlinedButton(onPressed:_busy?null:()=>_load(more:true),child:Text('accountLoadMore'.tr)),
     if(!_busy&&_rows.isEmpty&&_errorText==null)Text('accountNoRows'.tr),
-  ])));
+  ]));
 }

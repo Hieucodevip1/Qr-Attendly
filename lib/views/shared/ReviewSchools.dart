@@ -1,4 +1,4 @@
-import 'package:qr_attendly/views/shared/WorkspaceLayout.dart';
+import 'package:qr_attendly/views/shared/WorkspaceComponents.dart';
 import 'package:qr_attendly/views/shared/PortalAssistantPage.dart';
 import 'package:qr_attendly/views/shared/SchoolAnnouncementsPage.dart';
 import 'package:qr_attendly/config/account_v2.dart';
@@ -58,22 +58,10 @@ class _ReviewEntryState extends State<ReviewEntry> {
     return _ReviewAccess(platform, schools);
   }
 
-  Widget _action(BuildContext context, IconData icon, String title, VoidCallback open) {
-    final p = AuthPalette.of(context);
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: OutlinedButton(
-        style: OutlinedButton.styleFrom(foregroundColor: p.accent,
-          side: BorderSide(color: p.border), minimumSize: const Size.fromHeight(52)),
-        onPressed: open,
-        child: Row(mainAxisSize: MainAxisSize.max, children: [
-          Icon(icon, size: 20), const SizedBox(width: 12),
-          Expanded(child: Text(title, textAlign: TextAlign.start)),
-          Icon(Icons.chevron_right_rounded,color:p.muted,size:18),
-        ]),
-      ),
-    );
-  }
+  Widget _action(BuildContext context, IconData icon, String title, VoidCallback open,
+      {String? description, bool primary = false}) =>
+      WorkspaceActionCard(icon: icon, title: title, description: description,
+        primary: primary, onTap: open);
 
   @override
   Widget build(BuildContext context) => FutureBuilder<_ReviewAccess>(
@@ -86,57 +74,71 @@ class _ReviewEntryState extends State<ReviewEntry> {
       if (access == null || (!access.platform && access.schools.isEmpty)) {
         return const SizedBox.shrink();
       }
-      final p = AuthPalette.of(context);
       return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Text((access.platform ? 'schoolPlatformManagement' : 'schoolAdminManagement').tr,
-          style: TextStyle(color: p.ink, fontSize: 17, fontWeight: FontWeight.w700)),
-        const SizedBox(height: 10),
-        if (access.platform) WorkspaceActionGrid(children:[
-          if(RestApiConfig.configured)_action(context,Icons.support_agent_rounded,portalAssistantTitle,
-            ()=>Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>PortalAssistantPage(uid:widget.uid,platform:true)))),
-          if(RestApiConfig.configured)_action(context,Icons.monitor_heart_outlined,'operationsTitle'.tr,
-            ()=>Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>OperationsStatusPage(uid:widget.uid)))),
-          if(RestApiConfig.configured)_action(context,Icons.manage_accounts_outlined,'platformAccountsTitle'.tr,
-            ()=>Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>PlatformAccountsPage(uid:widget.uid)))),
-          if(RestApiConfig.configured)_action(context,Icons.bar_chart_rounded,'analyticsPlatform'.tr,
-            ()=>Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>PlatformAnalyticsPage(uid:widget.uid)))),
-          _action(context, Icons.account_balance_outlined, 'schoolRegistrationReview'.tr,
-            () => Navigator.of(context).push(MaterialPageRoute<void>(
-              builder: (_) => SchoolRegistrationReview(reviewer: widget.uid)))),
-          _action(context, Icons.fact_check_outlined, 'reviewSchools'.tr,
-            () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const _ReviewSchools()))),
-        ]),
-          for (final school in access.schools) ...[
-            const SizedBox(height:20),
-            Text(widget.schoolNames[school] ?? school, style: TextStyle(color: p.ink,fontWeight:FontWeight.w700)),
-            const SizedBox(height:8),
-            WorkspaceActionGrid(children:[
+        if (access.platform) ...[
+          WorkspaceScopeHeader(icon: Icons.admin_panel_settings_outlined,
+            title: 'schoolPlatformManagement'.tr,
+            scope: profileText('Phạm vi toàn hệ thống', 'Platform-wide scope')),
+          const SizedBox(height: 14),
+          WorkspaceActionSection(title: profileText('Vận hành hệ thống', 'System operations'), children: [
+            if(RestApiConfig.configured)_action(context,Icons.monitor_heart_outlined,'operationsTitle'.tr,
+              ()=>Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>OperationsStatusPage(uid:widget.uid))),
+              description:profileText('Tình trạng dịch vụ và đồng bộ.', 'Service and sync health.'),primary:true),
+            if(RestApiConfig.configured)_action(context,Icons.bar_chart_rounded,'analyticsPlatform'.tr,
+              ()=>Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>PlatformAnalyticsPage(uid:widget.uid)))),
+            if(RestApiConfig.configured)_action(context,Icons.support_agent_rounded,portalAssistantTitle,
+              ()=>Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>PortalAssistantPage(uid:widget.uid,platform:true)))),
+          ]),
+          if (RestApiConfig.configured) const SizedBox(height: 16),
+          WorkspaceActionSection(title: profileText('Tài khoản và trường', 'Accounts and schools'), children: [
+            if(RestApiConfig.configured)_action(context,Icons.manage_accounts_outlined,'platformAccountsTitle'.tr,
+              ()=>Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>PlatformAccountsPage(uid:widget.uid)))),
+            _action(context, Icons.account_balance_outlined, 'schoolRegistrationReview'.tr,
+              () => Navigator.of(context).push(MaterialPageRoute<void>(
+                builder: (_) => SchoolRegistrationReview(reviewer: widget.uid)))),
+            _action(context, Icons.fact_check_outlined, 'reviewSchools'.tr,
+              () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const _ReviewSchools()))),
+          ]),
+        ],
+        for (final school in access.schools) ...[
+          const SizedBox(height: 20),
+          WorkspaceScopeHeader(icon: Icons.school_outlined,
+            title: widget.schoolNames[school] ?? school,
+            scope: 'schoolAdminManagement'.tr),
+          const SizedBox(height: 14),
+          WorkspaceActionSection(title: profileText('Nhân sự và lớp học', 'People and classes'), children: [
             if(RestApiConfig.configured)_action(context,Icons.groups_outlined,'schoolMembersTitle'.tr,
               ()=>Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>SchoolMembersPage(
-                uid:widget.uid,schoolId:school,schoolName:widget.schoolNames[school]??school)))),
+                uid:widget.uid,schoolId:school,schoolName:widget.schoolNames[school]??school))),
+              description: profileText('Thành viên và nhật ký thay đổi.', 'Members and change history.'), primary:true),
             _action(context, Icons.fact_check_outlined, 'reviewSchools'.tr,
               () => Navigator.of(context).push(MaterialPageRoute<void>(
                 builder: (_) => _ReviewSchools(school: school)))),
-            if(RestApiConfig.configured)_action(context,Icons.support_agent_rounded,portalAssistantTitle,
-              ()=>Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>PortalAssistantPage(
-                uid:widget.uid,schoolId:school,schoolName:widget.schoolNames[school]??school)))),
-            if(RestApiConfig.configured)_action(context,Icons.campaign_outlined,announcementTitle,
-              ()=>Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>SchoolAnnouncementsPage(
-                uid:widget.uid,schoolId:school,role:'school_admin',schoolName:widget.schoolNames[school]??school)))),
-            if(RestApiConfig.configured)_action(context,Icons.bar_chart_rounded,'analyticsTitle'.tr,
-              ()=>Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>AttendanceAnalyticsPage(
-                uid:widget.uid,schoolId:school,role:'school_admin',schoolName:widget.schoolNames[school]??school)))),
-            if(RestApiConfig.configured)_action(context,Icons.sync_rounded,'schoolApiTitle'.tr,
-              ()=>Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>SchoolApiSyncPage(
-                uid:widget.uid,schoolId:school,schoolName:widget.schoolNames[school]??school)))),
-            if(RestApiConfig.configured)_action(context,Icons.warning_amber,profileText('Lịch cần kiểm tra','Schedule review'),
-              ()=>Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>TimetableReviewPage(uid:widget.uid,schoolId:school,role:'school_admin')))),
             _action(context, Icons.calendar_month_outlined, 'ttAdmin'.tr,
               () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) =>
                 SchoolTimetableAdmin(uid: widget.uid, schoolId: school, schoolName: widget.schoolNames[school] ?? school)))),
+            if(RestApiConfig.configured)_action(context,Icons.warning_amber,profileText('Lịch cần kiểm tra','Schedule review'),
+              ()=>Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>TimetableReviewPage(uid:widget.uid,schoolId:school,role:'school_admin')))),
+          ]),
+          if (RestApiConfig.configured) ...[
+            const SizedBox(height: 16),
+            WorkspaceActionSection(title: profileText('Thông báo và báo cáo', 'Communication and reporting'), children: [
+              _action(context,Icons.campaign_outlined,announcementTitle,
+                ()=>Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>SchoolAnnouncementsPage(
+                  uid:widget.uid,schoolId:school,role:'school_admin',schoolName:widget.schoolNames[school]??school)))),
+              _action(context,Icons.bar_chart_rounded,'analyticsTitle'.tr,
+                ()=>Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>AttendanceAnalyticsPage(
+                  uid:widget.uid,schoolId:school,role:'school_admin',schoolName:widget.schoolNames[school]??school)))),
+              _action(context,Icons.sync_rounded,'schoolApiTitle'.tr,
+                ()=>Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>SchoolApiSyncPage(
+                  uid:widget.uid,schoolId:school,schoolName:widget.schoolNames[school]??school)))),
+              _action(context,Icons.support_agent_rounded,portalAssistantTitle,
+                ()=>Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>PortalAssistantPage(
+                  uid:widget.uid,schoolId:school,schoolName:widget.schoolNames[school]??school)))),
             ]),
           ],
-        const SizedBox(height: 10),
+        ],
+        const SizedBox(height: 18),
       ]);
     },
   );
