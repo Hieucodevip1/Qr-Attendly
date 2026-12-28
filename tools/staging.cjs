@@ -161,6 +161,11 @@ async function main(argv) {
   makeBundle(root, output, id);
   console.log('Prepared isolated staging bundle:', output);
   if (command === 'deploy') {
+    // The isolated source directory must be independently installable; the
+    // Firebase CLI analyzes the entrypoint locally before deploying.
+    run('npm', ['ci','--omit=dev'], path.join(output,'functions'));
+    run('node', ['-e', "const a=require('.'); if(Object.keys(a).join()!=='qrStageApi')process.exit(1);"], path.join(output,'functions'), false,
+      {...process.env, QR_STAGING_PROJECT_ID:id});
     run('firebase', deployArgs(id), output, false, {...process.env, QR_STAGING_PROJECT_ID:id});
     await smoke(id);
     console.log('Staging health and authentication smoke passed.');

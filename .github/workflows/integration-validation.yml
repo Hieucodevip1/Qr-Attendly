@@ -43,6 +43,10 @@ jobs:
         run: npm --prefix functions ci
       - name: Run backend unit and integration tests
         run: npm --prefix functions test
+      - name: Verify staging entrypoint only exports the closed API
+        env:
+          QR_STAGING_PROJECT_ID: qr-attendly-stg-ci01
+        run: node -e "const a=require('./functions/staging-index.cjs'); if(Object.keys(a).join()!=='qrStageApi')process.exit(1);"
       - name: Install pinned Firebase CLI
         run: npm install --global firebase-tools@14.27.0
       - name: Test four roles against fresh local emulators
