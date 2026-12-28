@@ -2,6 +2,7 @@
 const {TimetableError,parseIso,weekWindow}=require('./timetable.cjs');
 const {millis}=require('./attendance.cjs');
 const {scopeRef,independentId,zone,termArchived,weekMs}=require('./class-scope.cjs');
+const {loadHeldWeek}=require('./timetable-conflicts.cjs');
 const fail=(status,code,message)=>{throw new TimetableError(status,code,message);};
 const validId=id=>typeof id==='string'&&/^[a-z0-9][a-z0-9-]{0,39}$/.test(id);
 const memberships=(db,uid)=>db.collection('users').doc(uid).collection('memberships');
@@ -61,11 +62,11 @@ async function assertLecturerAvailability(tx,db,uid,candidates,{excludeScopeId}=
       fail(409,'TEACHING_CONFLICT','The lecturer has another overlapping teaching lesson. Choose another time.');
   }
 }
-function createTeachingScheduleRepository(db,now,sessionDto){
+function createTeachingScheduleRepository(db,now,sessionDto,{reviewDemo=false}={}){
   return async(uid,weekStart)=>{
     const from=weekStart??weekWindow(now(),zone,0).from,to=new Date(from.getTime()+weekMs);
     const grants=await listGrants({get:r=>r.get()},db,uid);
-    const rows=[],schools=new Map();let unavailableCount=0;
+    const rows=[],reviewItems=[],schools=new Map();let unavailableCount=0;
     // Isolate errors per scope. Limit concurrency and total returned data.
     for(let i=0;i<grants.docs.length;i+=8){
       const results=await Promise.all(grants.docs.slice(i,i+8).map(async d=>{
@@ -78,6 +79,18 @@ function createTeachingScheduleRepository(db,now,sessionDto){
         const schoolKey=independent?'independent:'+name.normalize('NFC').trim().replace(/\s+/g,' ').toLowerCase():'school:'+s.id;
         const school={key:schoolKey,name,kind:independent?'independent':'official'};
         if(!schools.has(schoolKey))schools.set(schoolKey,school);
+        if(reviewDemo&&s.id==='demo-k46-school'){
+          try{
+            const held=await loadHeldWeek(db,uid,s.id,'lecturer',from,to,{enabled:true,limit:50});
+            if(held.truncated||held.unavailable)unavailableCount++;
+            for(const {id,data} of held.rows){
+              const dto=sessionDto(id,data);
+              if(!dto){unavailableCount++;continue;}
+              reviewItems.push({...dto,status:'pending_review',reason:'TIMETABLE_CONFLICT',scopeId:s.id,
+                schoolKey,schoolName:name,scopeKind:school.kind,archived:termArchived(s.root,now().getTime()),conflict:true});
+            }
+          }catch(_){unavailableCount++;}
+        }
         for(const {id,data} of s.rows){
           const dto=sessionDto(id,data);
           if(!dto){unavailableCount++;continue;}
@@ -88,11 +101,22 @@ function createTeachingScheduleRepository(db,now,sessionDto){
       }
     }
     rows.sort((a,b)=>a.startAt.localeCompare(b.startAt)||a.scopeId.localeCompare(b.scopeId)||a.id.localeCompare(b.id));
-    for(let i=0;i<rows.length;i++)if(rows[i].status!=='cancelled'){
-      for(let j=i+1;j<rows.length&&rows[j].startAt<rows[i].endAt;j++)if(rows[j].status!=='cancelled')rows[i].conflict=rows[j].conflict=true;
+    const display=[...rows,...reviewItems].sort((a,b)=>a.startAt.localeCompare(b.startAt)||a.scopeId.localeCompare(b.scopeId)||a.id.localeCompare(b.id));
+    for(let i=0;i<display.length;i++){
+      const a=display[i];
+      if(a.status==='cancelled')continue;
+      for(let j=i+1;j<display.length&&display[j].startAt<a.endAt;j++){
+        const b=display[j];if(b.status==='cancelled')continue;
+        a.conflict=b.conflict=true;
+        for(const [x,y] of [[a,b],[b,a]]){
+          const titles=x.conflictTitles??=[];
+          if(titles.length<12&&!titles.includes(y.title))titles.push(y.title);
+        }
+      }
     }
     return {weekStart:from.toISOString(),weekEnd:to.toISOString(),timeZone:zone,schools:[...schools.values()],items:rows,
-      conflictCount:rows.filter(r=>r.conflict).length,partial:grants.truncated||unavailableCount>0,unavailableCount};
+      ...(reviewItems.length?{reviewItems}:{}),
+      conflictCount:display.filter(r=>r.conflict).length,partial:grants.truncated||unavailableCount>0,unavailableCount};
   };
 }
 module.exports={parseTeachingWeek,createTeachingScheduleRepository,assertLecturerAvailability,readScheduleLock,touchScheduleLock};

@@ -100,8 +100,9 @@ Không deploy rules hoặc dữ liệu lên Firebase production trong bản UI n
 - `feature/realistic-school-demo`: dữ liệu trường riêng tư chỉ ở emulator local;
   tài khoản sinh viên/giảng viên khởi tạo bằng mã, đổi ngay hoặc thiết lập sau
   theo phiên; đại diện/admin vẫn bắt buộc đổi mật khẩu ban đầu.
-- `feature/timetable-conflict-display`: dự kiến hiển thị các tiết trùng với
-  cảnh báo, tách khỏi điểm danh vận hành đến khi được xử lý.
+- `feature/timetable-conflict-display`: hiển thị các tiết trùng với
+  cảnh báo tên môn trong phạm vi quyền, tách khỏi điểm danh vận hành đến khi
+  được xử lý. [Hướng dẫn](timetable-conflict-display.md).
 - `feature/onboarding-assistant`: dự kiến hướng dẫn đăng nhập, đăng ký,
   chọn trường và quyền ứng dụng theo đúng thao tác.
 - `feature/smart-academic-assistant`: dự kiến trợ lý hỏi đáp dữ liệu học tập,

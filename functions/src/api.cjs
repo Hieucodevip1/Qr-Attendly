@@ -339,6 +339,9 @@ function createApiHandler({verifyToken, repository, onError = () => {}, performa
       }
       const schedule = await timed('repository',()=>repository.schedule(uid,schoolId,role,rawOffset===undefined?undefined:Number(rawOffset)));
       return measuredSuccess({schoolId, role, source:schedule.source, items:schedule.items,
+        ...(schedule.reviewItems?.length?{reviewItems:schedule.reviewItems}:{}),
+        ...(schedule.reviewTruncated?{reviewTruncated:true}:{}),
+        ...(schedule.reviewUnavailable?{reviewUnavailable:true}:{}),
         ...(schedule.timeZone ? {timeZone:schedule.timeZone,weekStart:schedule.weekStart,weekEnd:schedule.weekEnd} : {}),
         ...(schedule.truncated ? {truncated:true} : {}),
         ...(schedule.serverNow ? {serverNow:schedule.serverNow} : {}),

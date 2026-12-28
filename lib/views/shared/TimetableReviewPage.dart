@@ -32,7 +32,7 @@ class _TimetableReviewPageState extends State<TimetableReviewPage>{
        Text(profileText('Buổi học chờ kiểm tra không được kích hoạt điểm danh hoặc nhắc lịch.','Held lessons are not eligible for attendance or reminders.')),
        if(items.isEmpty&&missing.isEmpty)Text(profileText('Không có buổi học cần kiểm tra.','No lessons need review.')),
        for(final item in items.whereType<Map>())ListTile(leading:const Icon(Icons.warning_amber),
-         title:Text(item['title'].toString()),subtitle:Text('${_date(item['startAt'])} – ${_date(item['endAt'])} · ${item['room']}\n${profileText('Trùng lịch — chờ xác nhận','Conflict — pending review')}')),
+         title:Text(item['title'].toString()),subtitle:Text('${_date(item['startAt'])} – ${_date(item['endAt'])} · ${item['room']}\n${_warning(item)}')),
        for(final item in missing.whereType<Map>())ListTile(leading:const Icon(Icons.event_busy),
          title:Text(item['title'].toString()),subtitle:Text('${item['classCode']} · ${profileText('Chưa xếp lịch','Not scheduled')}')),
        if(data['truncated']==true)Text(profileText('Danh sách giới hạn 100 mục.','List limited to 100 items.')),

@@ -18,6 +18,7 @@ const {controlRef,accountOpen}=require('./account-state.cjs');
 const {createOperationsRepository}=require('./operations.cjs');
 const {createProfileRepository}=require('./user-profiles.cjs');
 const {createTeachingScheduleRepository,assertLecturerAvailability,readScheduleLock,touchScheduleLock}=require('./teaching-schedule.cjs');
+const {loadHeldWeek,peerTitles}=require('./timetable-conflicts.cjs');
 
 function isoDate(value) {
   const date = value && typeof value.toDate === 'function' ? value.toDate() : null;
@@ -64,7 +65,7 @@ function createFirestoreRepository(db, now = () => new Date(), lookupNames=async
     claimSchoolApi:(uid,email)=>claimMemberships(db,uid,email,now),
     claimSchoolProvider:(identity,id)=>claimSchoolProvider(db,identity,id,now),
     smartTimetable:createSmartTimetableRepository(db,now),
-    teachingSchedule:createTeachingScheduleRepository(db,now,sessionDto),
+    teachingSchedule:createTeachingScheduleRepository(db,now,sessionDto,{reviewDemo:profileDemo}),
     notifications:createNotificationRepository(db,now,{local}),
     pushDevice:createPushDeviceRepository(db,now),
     attendance:createAttendanceRepository(db,now),
@@ -85,9 +86,11 @@ function createFirestoreRepository(db, now = () => new Date(), lookupNames=async
         school.collection('review_views').doc(uid).collection('roles').doc(role).collection('sessions');
       const held=await query.orderBy('startAt').limit(101).get();
       const unassigned=role==='school_admin'?await school.collection('unassigned_courses').limit(101).get():null;
-      return {schoolId,role,items:held.docs.slice(0,100).flatMap(doc=>{
-        const item=sessionDto(doc.id,doc.data());
-        return item?[{...item,status:'pending_review',reason:'TIMETABLE_CONFLICT'}]:[];
+      const raw=held.docs.slice(0,100).map(doc=>({id:doc.id,data:doc.data()}));
+      return {schoolId,role,items:raw.flatMap(row=>{
+        const item=sessionDto(row.id,row.data);
+        return item?[{...item,status:'pending_review',reason:'TIMETABLE_CONFLICT',
+          conflictTitles:peerTitles(row,raw,{schoolWide:role==='school_admin'})}]:[];
       }),unassigned:unassigned?unassigned.docs.slice(0,100).map(doc=>{
         const c=doc.data();return {sectionCode:c.sectionCode,title:c.title,classCode:c.classCode,status:'not_scheduled'};
       }):[],truncated:held.docs.length>100||(unassigned?.docs.length||0)>100};
@@ -285,7 +288,15 @@ function createFirestoreRepository(db, now = () => new Date(), lookupNames=async
         // no read-write transaction locks for a timetable display.
         },{readOnly:true});
       }
+      const held=await loadHeldWeek(db,uid,schoolId,role,from,to,{enabled:profileDemo&&config.data().mode==='demo'});
+      const reviewItems=held.rows.flatMap(row=>{
+        const item=sessionDto(row.id,row.data);
+        return item?[{...item,status:'pending_review',reason:'TIMETABLE_CONFLICT'}]:[];
+      });
       return {source:config.data().mode,items,
+        ...(reviewItems.length?{reviewItems}:{}),
+        ...(held.truncated?{reviewTruncated:true}:{}),
+        ...(held.unavailable?{reviewUnavailable:true}:{}),
         serverNow:new Date(serverInstant).toISOString(),
         ...(window?{timeZone,weekStart:window.weekStart,weekEnd:window.weekEnd}:{}),
         ...(scope?{termWeeks:window.termWeeks,termWeek:window.termWeek,currentTermWeek:window.currentTermWeek,archived:window.archived}:{}),

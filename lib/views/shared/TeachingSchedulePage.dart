@@ -69,12 +69,13 @@ class _TeachingSchedulePageState extends State<TeachingSchedulePage>{
   }
   Widget _lesson(Map l){
     final start=_vn(DateTime.parse(l['startAt'] as String)),end=_vn(DateTime.parse(l['endAt'] as String));
-    final cancelled=l['status']=='cancelled',conflict=l['conflict']==true;
+    final cancelled=l['status']=='cancelled',pending=l['status']=='pending_review',conflict=l['conflict']==true||pending;
+    final peers=(l['conflictTitles'] as List? ?? []).whereType<String>().toList();
     final palette=Theme.of(context).colorScheme;
     final index=(l['schoolKey'] as String).codeUnits.fold<int>(0,(a,b)=>a+b)%Colors.primaries.length;
     final color=conflict?palette.error:Colors.primaries[index];
     return Card(child:ListTile(
-      onTap:()=>_open(l),leading:Container(width:5,height:52,decoration:BoxDecoration(color:color,borderRadius:BorderRadius.circular(3))),
+      onTap:pending?null:()=>_open(l),leading:Container(width:5,height:52,decoration:BoxDecoration(color:color,borderRadius:BorderRadius.circular(3))),
       title:Text(l['title'] as String,style:TextStyle(decoration:cancelled?TextDecoration.lineThrough:null,fontWeight:FontWeight.w600)),
       subtitle:Text([
         '${DateFormat('HH:mm').format(start)} – ${DateFormat(start.day==end.day?'HH:mm':'dd/MM HH:mm').format(end)} · ${l['room']}',
@@ -82,7 +83,8 @@ class _TeachingSchedulePageState extends State<TeachingSchedulePage>{
         [l['courseCode'],l['sectionCode'],l['academicYear'],l['semester']].where((v)=>v is String&&v.isNotEmpty).join(' · '),
         if(cancelled)'teachingCancelled'.tr,
         if(l['archived']==true)'teachingArchived'.tr,
-        if(conflict)'teachingConflict'.tr,
+        if(conflict)peers.isEmpty?'ttConflictGeneric'.tr:'${'ttConflictWith'.tr} ${peers.join(', ')}',
+        if(pending)'ttConflictPending'.tr,
       ].where((s)=>s.isNotEmpty).join('\n')),
       trailing:Icon(conflict?Icons.warning_amber_rounded:Icons.chevron_right,color:color),
     ));
@@ -91,7 +93,10 @@ class _TeachingSchedulePageState extends State<TeachingSchedulePage>{
   Widget build(BuildContext context){
     final result=_result;
     final schools=(result?['schools'] as List? ?? []).cast<Map>();
-    final lessons=(result?['items'] as List? ?? []).cast<Map>().where((l)=>_filter.isEmpty||l['schoolKey']==_filter).toList();
+    final lessons=[...(result?['items'] as List? ?? []).cast<Map>(),
+      ...(result?['reviewItems'] as List? ?? []).whereType<Map>().where((l)=>l['status']=='pending_review')]
+      .where((l)=>_filter.isEmpty||l['schoolKey']==_filter).toList()
+      ..sort((a,b)=>(a['startAt'] as String).compareTo(b['startAt'] as String));
     final days=<String,List<Map>>{};
     for(final l in lessons){
       final day=_short(_vn(DateTime.parse(l['startAt'] as String)));

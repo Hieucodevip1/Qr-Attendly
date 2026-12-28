@@ -52,6 +52,16 @@ async function main(){
       const profile=(await req('/v1/me/profile',fresh)).body;
       eq(profile.mustChangePassword,false);eq(profile.initialPasswordPending,false);
       eq((await fetch(direct+membership,json(undefined,fresh))).status,200);
+      const schedule=await req('/v1/schools/'+plan.schoolId+'/schedule?role='+role+'&weekOffset=1',fresh);
+      eq(schedule.status,200);
+      eq(schedule.body.items.length,1);
+      eq(schedule.body.reviewItems.length,2);
+      eq(schedule.body.reviewItems.every(r=>r.status==='pending_review'&&!('attendance' in r)&&!('studentAttendance' in r)),true);
+      if(role==='lecturer'){
+        const teaching=await req('/v1/me/teaching-schedule?weekStart=2026-08-31',fresh);
+        eq(teaching.status,200);eq(teaching.body.reviewItems.length,2);
+        eq(teaching.body.conflictCount,2);
+      }
     }
     for(const role of ['school_admin','platform_admin']){
       const user=plan.users.find(u=>u.role===role);

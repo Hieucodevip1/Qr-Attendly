@@ -36,6 +36,7 @@ class ApiScheduleSession {
   final String id, title, room, courseCode, semester;
   final String status,cancellationReason,makeupOf,makeupLessonId;
   bool get cancelled=>status=='cancelled';
+  bool get pendingReview=>status=='pending_review';
   bool get isMakeup=>makeupOf.isNotEmpty;
   final String academicYear, sectionCode, classCode, groupCode, lecturerName;
   final num? credits;
@@ -75,7 +76,7 @@ class ApiScheduleSession {
     return ApiScheduleSession(id: id, title: title, room: room, startAt: start, endAt: end,
       courseCode: json['courseCode'] is String ? json['courseCode'] as String : '',
       semester: optionalText('semester', 80),
-      status:json['status']=='cancelled'?'cancelled':'scheduled',
+      status:['cancelled','pending_review'].contains(json['status'])?json['status'] as String:'scheduled',
       cancellationReason:optionalText('cancellationReason',300),makeupOf:optionalText('makeupOf',80),
       makeupLessonId:optionalText('makeupLessonId',80),
       academicYear: optionalText('academicYear', 30), sectionCode: optionalText('sectionCode', 80),
@@ -84,22 +85,33 @@ class ApiScheduleSession {
       credits: value is num && value.isFinite && value > 0 && value <= 60 ? value : null,
       periodStart: validPeriods ? pStart : null, periodEnd: validPeriods ? pEnd : null,
       academicWeek: optionalInt('academicWeek', 60),
-      attendance:AttendanceAvailability.tryFromJson(json['attendance']),
-      studentAttendance:StudentLessonAttendance.tryFromJson(json['studentAttendance']));
+      attendance:json['status']=='pending_review'?null:AttendanceAvailability.tryFromJson(json['attendance']),
+      studentAttendance:json['status']=='pending_review'?null:StudentLessonAttendance.tryFromJson(json['studentAttendance']));
   }
 }
 
 class ApiSchedule {
   final String schoolId, role, source;
-  final List<ApiScheduleSession> sessions;
+  final List<ApiScheduleSession> sessions,reviewSessions;
+  final bool reviewTruncated,reviewUnavailable;
   final String? timeZone, weekStart, weekEnd;
   final bool truncated,archived;
   final int? termWeeks,termWeek,currentTermWeek;
   final DateTime? serverNow;
   const ApiSchedule({
     required this.schoolId, required this.role, required this.source, required this.sessions,
+    this.reviewSessions=const [],this.reviewTruncated=false,this.reviewUnavailable=false,
     this.timeZone, this.weekStart, this.weekEnd, this.truncated = false,this.serverNow,this.termWeeks,this.termWeek,this.currentTermWeek,this.archived=false,
   });
+
+  /// Display-only rows never become operational sessions or attendance actions.
+  List<ApiScheduleSession> get displaySessions=>[...sessions,...reviewSessions];
+  List<String> conflictingTitles(ApiScheduleSession row){
+    if(row.cancelled)return const [];
+    return displaySessions.where((other)=>other.id!=row.id&&!other.cancelled&&
+      row.startAt.isBefore(other.endAt)&&other.startAt.isBefore(row.endAt))
+      .map((other)=>other.title).toSet().toList()..sort();
+  }
 
   bool get connected => source != 'unconfigured';
   bool get demo => source == 'demo';
@@ -116,14 +128,36 @@ class ApiSchedule {
     }
     final sessions = rows.map((row) {
       if (row is! Map<String, dynamic>) throw const FormatException('Invalid session.');
-      return ApiScheduleSession.fromJson(row);
+      final session=ApiScheduleSession.fromJson(row);
+      if(session.pendingReview)throw const FormatException('Review item in operational schedule.');
+      return session;
     }).toList(growable: false);
+    // A corrupt or unavailable review lane must not hide valid operational rows.
+    var reviewUnavailable=json['reviewUnavailable']==true;
+    final review=<ApiScheduleSession>[];
+    final rawReview=json['reviewItems'];
+    if(rawReview!=null){
+      try{
+        if(rawReview is! List||rawReview.length>50||source=='unconfigured')throw const FormatException('Invalid review lane.');
+        final ids=sessions.map((row)=>row.id).toSet();
+        for(final row in rawReview){
+          if(row is! Map<String,dynamic>||row['status']!='pending_review')throw const FormatException('Invalid review item.');
+          final pending=ApiScheduleSession.fromJson(row);
+          if(!ids.add(pending.id))throw const FormatException('Duplicate schedule item.');
+          review.add(pending);
+        }
+      }catch(_){
+        review.clear();
+        reviewUnavailable=true;
+      }
+    }
     final termWeeks=json['termWeeks'],termWeek=json['termWeek'],currentTermWeek=json['currentTermWeek'];
     if(termWeeks!=null&&(termWeeks is! int||termWeeks<1||termWeeks>24||termWeek is! int||
       termWeek<0||termWeek>=termWeeks||currentTermWeek is! int||currentTermWeek<0||currentTermWeek>=termWeeks))
       throw const FormatException('Invalid term week.');
     return ApiSchedule(schoolId: expectedSchool, role: expectedRole,
       source: source as String, sessions: List.unmodifiable(sessions),
+      reviewSessions:List.unmodifiable(review),reviewTruncated:json['reviewTruncated']==true,reviewUnavailable:reviewUnavailable,
       timeZone: json['timeZone'] as String?, weekStart: json['weekStart'] as String?,
       weekEnd: json['weekEnd'] as String?, truncated: json['truncated'] == true,
       serverNow: DateTime.tryParse(json['serverNow']?.toString()??'')?.toUtc(),

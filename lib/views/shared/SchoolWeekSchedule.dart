@@ -78,7 +78,7 @@ class _SchoolWeekScheduleState extends State<SchoolWeekSchedule> {
   }
 
   Widget? _attendanceAction(AuthPalette p, ApiScheduleSession row) {
-    if (widget.schedule.archived || row.cancelled || widget.schedule.role != 'lecturer' || widget.accountUid.isEmpty ||
+    if (widget.schedule.archived || row.cancelled || row.pendingReview || widget.schedule.role != 'lecturer' || widget.accountUid.isEmpty ||
         widget.schedule.serverNow == null || row.attendance == null) return null;
     final phase = row.attendance!.phase(_attendanceNow);
     final key = switch (phase) {
@@ -133,7 +133,7 @@ class _SchoolWeekScheduleState extends State<SchoolWeekSchedule> {
       ? today.subtract(Duration(days: today.weekday - DateTime.monday)).add(Duration(days: 7 * widget.weekOffset))
       : _day(parsed);
     final days = List.generate(7, (i) => monday.add(Duration(days: i)));
-    final rows = [...schedule.sessions]..sort((a,b) => a.startAt.compareTo(b.startAt));
+    final rows = schedule.displaySessions..sort((a,b) => a.startAt.compareTo(b.startAt));
     final byDay = <DateTime, List<ApiScheduleSession>>{
       for (final date in days) date: rows.where((row) => _day(local(row.startAt)) == date).toList(),
     };
@@ -211,6 +211,8 @@ class _SchoolWeekScheduleState extends State<SchoolWeekSchedule> {
         Text(timeLabel, style: TextStyle(color: p.muted, fontSize: 12)),
         if (schedule.truncated) Padding(padding: const EdgeInsets.only(top: 4),
           child: Text('ttTruncated'.tr, style: TextStyle(color: p.muted))),
+        if(schedule.reviewTruncated||schedule.reviewUnavailable)
+          _banner(p,(schedule.reviewUnavailable?'ttReviewUnavailable':'ttReviewTruncated').tr),
         const SizedBox(height: 12),
         if (showGrid)
           _weekGrid(p, days, byDay, today, local, timeLabel)
@@ -257,6 +259,8 @@ class _SchoolWeekScheduleState extends State<SchoolWeekSchedule> {
   Widget _sessionTile(AuthPalette p, ApiScheduleSession row, DateTime Function(DateTime) local,
       String timeLabel, {bool compact = false}) {
     final start = local(row.startAt), end = local(row.endAt);
+    final peers=widget.schedule.conflictingTitles(row);
+    final hasConflict=row.pendingReview||peers.isNotEmpty;
     final fmt = DateFormat('HH:mm');
     final period = _period(row);
     final metadata = [row.room, if (period.isNotEmpty) period].where((s) => s.isNotEmpty).join(' · ');
@@ -273,7 +277,13 @@ class _SchoolWeekScheduleState extends State<SchoolWeekSchedule> {
         const SizedBox(height:5),Text((row.cancelled?'lessonCancelled':'lessonMakeup').tr,
           style:TextStyle(color:row.cancelled?Colors.red:p.accent,fontWeight:FontWeight.w700)),
       ],
-      if(widget.schedule.role=='student'&&!row.cancelled)...[
+      if(hasConflict)...[
+        const SizedBox(height:6),
+        Text(peers.isNotEmpty?"⚠ ${'ttConflictWith'.tr} ${peers.join(', ')}":"⚠ ${'ttConflictGeneric'.tr}",
+          key:ValueKey('tt-conflict-${row.id}'),style:TextStyle(color:Theme.of(context).colorScheme.error,fontWeight:FontWeight.w700,fontSize:12)),
+        if(row.pendingReview)Text('ttConflictPending'.tr,style:TextStyle(color:p.muted,fontSize:11)),
+      ],
+      if(widget.schedule.role=='student'&&!row.cancelled&&!row.pendingReview)...[
         const SizedBox(height:7),
         _StudentStatusBadge(key:ValueKey('tt-student-status-${row.id}'),attendance:row.studentAttendance,
           now:_attendanceNow,startAt:row.startAt,endAt:row.endAt),
@@ -288,7 +298,7 @@ class _SchoolWeekScheduleState extends State<SchoolWeekSchedule> {
           style: TextStyle(color: p.muted, fontSize: 10)),
       ]));
     final detail = InkWell(key: ValueKey('tt-session-${row.id}'),
-        onTap: () async {
+        onTap: row.pendingReview?null:() async {
           await Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) =>
             SchoolSessionDetail(session: row, archived:widget.schedule.archived, schoolName: widget.schoolName, role: widget.schedule.role,
               schoolId:widget.schedule.schoolId,accountUid:widget.accountUid,
@@ -299,10 +309,10 @@ class _SchoolWeekScheduleState extends State<SchoolWeekSchedule> {
         child: Padding(padding: EdgeInsets.all(compact ? 9 : 12),
           child: compact ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             clock, const SizedBox(height: 8), info,
-            Align(alignment: Alignment.centerRight, child: Icon(Icons.chevron_right, color: p.accent, size: 18)),
+            if(!row.pendingReview)Align(alignment: Alignment.centerRight, child: Icon(Icons.chevron_right, color: p.accent, size: 18)),
           ]) : Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
             clock, const SizedBox(width: 11), Expanded(child: info),
-            Icon(Icons.chevron_right_rounded, color: p.accent, size: 20),
+            if(!row.pendingReview)Icon(Icons.chevron_right_rounded, color: p.accent, size: 20),
           ])));
     final action = _attendanceAction(p, row);
     return Material(color: p.panel, shape: RoundedRectangleBorder(

@@ -11,6 +11,7 @@ on:
       - feature/multi-school-load-testing
       - feature/staging-environment
       - feature/realistic-school-demo
+      - feature/timetable-conflict-display
 
 permissions:
   contents: read
