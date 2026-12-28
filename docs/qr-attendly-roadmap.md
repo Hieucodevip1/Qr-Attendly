@@ -111,3 +111,11 @@ Không deploy rules hoặc dữ liệu lên Firebase production trong bản UI n
   phân quyền, không dự đoán số liệu thiếu hay chỉnh sửa kết quả. Phiên bản
   đầu cho sinh viên/giảng viên, không dùng AI bên ngoài. [Hướng dẫn](smart-academic-assistant.md).
 - Kiểm thử và tích hợp từng nhánh vào dev khi CI xanh, không thay đổi main.
+
+## Kiểm thử tải nâng cao và khả năng chịu lỗi
+- `feature/advanced-system-resilience`: đo tải hỗn hợp QR, lịch, thông báo
+  và analytics 100/500/1000 sinh viên giả lập; chuẩn bị profile 5000 tùy chọn.
+- Đo độ trễ và mức song song thực; đối soát dữ liệu, kiểm tra cô lập lỗi
+  logic và quyền truy cập sau phục hồi.
+- Đánh giá điểm nghẽn trước khi quyết định thiết kế dự phòng; không thay đổi
+  main hoặc triển khai cloud. Xem [advanced-system-resilience.md](advanced-system-resilience.md).

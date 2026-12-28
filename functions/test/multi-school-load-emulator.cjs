@@ -11,13 +11,15 @@ const {getAuth}=require('firebase-admin/auth');
 const {assertLocal,projectId}=require('../scripts/seed-demo.cjs');
 const {weekWindow}=require('../src/timetable.cjs');
 const {LoadMeter}=require('./helpers/load-runner.cjs');
-const {multiSchoolConfig,planTenants,splitStudents,measuredPool}=require('./helpers/multi-school-load.cjs');
+const {multiSchoolConfig,capacityConfig,planTenants,splitStudents,interleave,measuredPool}=require('./helpers/multi-school-load.cjs');
 
 const report={environment:'Local strict Firebase Account V2 Emulator; synthetic only',result:'failed',
   stages:[],checks:{isolation:0,duplicateOpenRejected:0,postCloseRejected:0,qrRotationRetries:0},
   faults:{},schools:{}};
 const http=new LoadMeter(),logical=new LoadMeter(),timing=new LoadMeter();
 const schoolMetrics=new Map();
+const successHttp=new LoadMeter();
+let capacityStage=null;
 const location={latitude:13,longitude:109,accuracy:5,mocked:false};
 const password='Synthetic-Multi-School-Only-2026!';
 const deviceFor=uid=>createHash('sha256').update('synthetic-multi-school:'+uid).digest('hex');
@@ -32,26 +34,40 @@ function schoolMeter(id){
 function record(kind,id,label,ms,status){
   ({http,logical,timing})[kind].record(label,ms,status);
   schoolMeter(id)?.[kind].record(label,ms,status);
+  if(kind==='http'){
+    if(status===200)successHttp.record(label,ms,status);
+    if(capacityStage){
+      capacityStage.http.record(label,ms,status);
+      if(status===200)capacityStage.successHttp.record(label,ms,status);
+    }
+  }
 }
 async function stage(name,items,concurrency,work){
   const start=performance.now();
   let peakInFlight=0,peakActiveSchools=0;
+  const stats=report.config?.profile?{queue:new LoadMeter(),http:new LoadMeter(),successHttp:new LoadMeter()}:null;
+  capacityStage=stats;
+  const extra=()=>stats?{harnessQueue:stats.queue.summary().queue,http:stats.http.summary(),
+    successfulHttp:stats.successHttp.summary()}:{};
   try{
-    const outcome=await measuredPool(items,concurrency,work,s=>{
+    const outcome=await measuredPool(items,concurrency,(item,index)=>{
+      if(stats)stats.queue.record('queue',performance.now()-start,200);
+      return work(item,index);
+    },s=>{
       peakInFlight=Math.max(peakInFlight,s.inFlight);
       peakActiveSchools=Math.max(peakActiveSchools,s.activeSchools);
     });
     const durationMs=rnd(performance.now()-start);
     const result={stage:name,items:items.length,limit:concurrency,peakInFlight,peakActiveSchools,durationMs,
-      logicalOperationsPerSecond:durationMs?rnd(items.length*1000/durationMs):null,result:'passed'};
+      logicalOperationsPerSecond:durationMs?rnd(items.length*1000/durationMs):null,result:'passed',...extra()};
     report.stages.push(result);
     console.log('PASS multi-school stage:',JSON.stringify(result));
     return outcome.results;
   }catch(e){
     report.stages.push({stage:name,items:items.length,limit:concurrency,peakInFlight,peakActiveSchools,
-      durationMs:rnd(performance.now()-start),result:'failed'});
+      durationMs:rnd(performance.now()-start),result:'failed',...extra()});
     throw e;
-  }
+  }finally{capacityStage=null;}
 }
 
 async function main(){
@@ -59,7 +75,7 @@ async function main(){
   assert.equal(process.env.GCLOUD_PROJECT,projectId,'Explicit demo project required');
   assert.match(process.env.FIRESTORE_EMULATOR_HOST,/^(127\.0\.0\.1|localhost):8188$/);
   assert.match(process.env.FIREBASE_AUTH_EMULATOR_HOST,/^(127\.0\.0\.1|localhost):9099$/);
-  const config=multiSchoolConfig();
+  const config=process.env.QR_ADVANCED_PROFILE===undefined?multiSchoolConfig():capacityConfig();
   report.config=config;
   const plan=planTenants(config),{schools,classes,actors,sharedLecturer}=plan;
   if(!getApps().length)initializeApp({projectId});
@@ -249,7 +265,47 @@ async function main(){
   });
   const waves=splitStudents(classes);
   await stage('ramp-all-schools',waves.ramp,Math.min(config.concurrency,18),checkIn);
-  await stage('peak-all-schools',waves.peak,config.concurrency,checkIn);
+  if(!config.profile)await stage('peak-all-schools',waves.peak,config.concurrency,checkIn);
+  else{
+    // During live scans, already-recorded students open the timetable, inbox
+    // and actual assistant analytics, and lecturers open class analytics.
+    // The tasks share one bounded pool; no hidden background request burst.
+    const term={semester:'HK1',academicYear:'2026-2027',legacyYear:null};
+    const mixedReads=waves.ramp.slice(0,Math.ceil(waves.peak.length/2))
+      .map((u,i)=>({...u,kind:['schedule','inbox','student-report'][i%3]}));
+    const teacherReports=classes.map(c=>({...c.students[0],kind:'lecturer-report'}));
+    const mixed=interleave([waves.peak.map(u=>({...u,kind:'scan'})),interleave([mixedReads,teacherReports])]);
+    const completed={scan:0,schedule:0,inbox:0,'student-report':0,'lecturer-report':0};
+    await stage('mixed-peak-check-in-and-reads',mixed,config.concurrency,async item=>{
+      const c=forStudent(item),prefix=scoped(c);
+      if(item.kind==='scan')await checkIn(item);
+      else if(item.kind==='schedule'){
+        const data=ok(await api('mixed-schedule',c.schoolId,prefix+'/schedule?role=student',item.uid),'Mixed own schedule');
+        assert.equal(data.items.find(r=>r.id===c.lessonId)?.studentAttendance?.status,'present');
+      }else if(item.kind==='inbox'){
+        const data=ok(await api('mixed-inbox',c.schoolId,prefix+'/notifications/list',item.uid,{role:'student'}),'Mixed own inbox');
+        assert.equal(data.items.filter(r=>r.lessonId===c.lessonId&&r.type==='attendance_open').length,1);
+      }else if(item.kind==='student-report'){
+        const terms=ok(await api('mixed-assistant-terms',c.schoolId,prefix+'/analytics/terms',item.uid,{role:'student'}),'Assistant terms');
+        assert.ok(terms.terms.some(t=>t.semester===term.semester&&t.academicYear===term.academicYear));
+        const data=ok(await api('mixed-assistant-report',c.schoolId,prefix+'/analytics/report',item.uid,
+          {role:'student',term}), 'Assistant official report');
+        assert.equal(data.schoolId,c.schoolId);
+        assert.equal(data.role,'student');assert.equal(data.totals.counts.present,1);
+        assert.ok(data.groups.every(g=>g.students===undefined));
+        assert.equal(data.nextCursor,null);
+      }else{
+        assert.equal(item.kind,'lecturer-report');
+        const data=ok(await api('mixed-lecturer-report',c.schoolId,prefix+'/analytics/report',c.teacher.uid,
+          {role:'lecturer',term}), 'Assigned lecturer analytics');
+        assert.deepEqual(data.groups.flatMap(g=>g.students.map(s=>s.uid)).sort(),c.students.map(s=>s.uid).sort());
+        assert.equal(Object.values(data.totals.counts).reduce((n,v)=>n+v,0),c.students.length);
+      }
+      completed[item.kind]++;
+    });
+    for(const kind of Object.keys(completed))assert.equal(completed[kind],mixed.filter(task=>task.kind===kind).length);
+    report.checks.mixedOperations=completed;
+  }
   // The last wave simulates ONE tenant administratively unavailable. It is
   // deliberately not a regional Firebase outage. Other schools keep taking
   // check-ins and the shared lecturer receives a partial, scoped schedule.
@@ -400,11 +456,24 @@ main().catch(e=>{
 }).finally(()=>{
   report.peakHttpInFlight=peakHttp;
   report.http=http.summary();
+  if(report.config?.profile)report.successfulHttp=successHttp.summary();
   report.logical=logical.summary();
   report.backendTiming=timing.summary();
   report.bySchool=Object.fromEntries([...schoolMetrics].map(([id,m])=>[id,{
     http:m.http.summary(),logical:m.logical.summary(),backendTiming:m.timing.summary(),
   }]));
   if(process.env.QR_MULTI_REPORT_PATH)fs.writeFileSync(process.env.QR_MULTI_REPORT_PATH,JSON.stringify(report,null,2)+'\n',{mode:0o600});
+  if(report.config?.profile){
+    const labels=['open-qr','check-in','schedule-read','inbox-read','mixed-schedule','mixed-inbox',
+      'mixed-assistant-terms','mixed-assistant-report','mixed-lecturer-report'];
+    console.log('CAPACITY_SUMMARY '+JSON.stringify({profile:report.config.profile,result:report.result,
+      students:report.config.students,peakHttpInFlight:report.peakHttpInFlight,recorded:report.checks.studentsRecorded??null,
+      mixedOperations:report.checks.mixedOperations??null,qrRotationRetries:report.checks.qrRotationRetries,
+      http:Object.fromEntries(labels.filter(k=>report.http[k]).map(k=>[k,report.http[k]])),
+      successfulHttp:Object.fromEntries(labels.filter(k=>report.successfulHttp[k]).map(k=>[k,report.successfulHttp[k]])),
+      logical:report.logical,backendTiming:report.backendTiming,
+      stages:report.stages.map(s=>({stage:s.stage,result:s.result,items:s.items,peakInFlight:s.peakInFlight,
+        durationMs:s.durationMs,logicalOperationsPerSecond:s.logicalOperationsPerSecond,harnessQueue:s.harnessQueue}))}));
+  }
   console.log('MULTI_SCHOOL_LOAD_REPORT '+JSON.stringify(report));
 });

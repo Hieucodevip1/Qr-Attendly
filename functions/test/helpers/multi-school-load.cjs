@@ -20,13 +20,31 @@ function multiSchoolConfig(env=process.env){
   if(students>600)throw Error('Synthetic multi-school total must not exceed 600 students.');
   return {schools,classesPerSchool,studentsPerClass,classes,students,concurrency};
 }
+// Explicit readiness tiers; larger rosters are spread over independent
+// classes without changing the production 120-student roster constraint.
+// The concurrency is a bounded admission cap, not the number of identities.
+const capacityProfiles=Object.freeze({
+  '100':Object.freeze({schools:2,classesPerSchool:1,studentsPerClass:50,concurrency:24}),
+  '500':Object.freeze({schools:5,classesPerSchool:1,studentsPerClass:100,concurrency:36}),
+  '1000':Object.freeze({schools:5,classesPerSchool:2,studentsPerClass:100,concurrency:48}),
+  '5000':Object.freeze({schools:10,classesPerSchool:5,studentsPerClass:100,concurrency:60}),
+});
+function capacityConfig(env=process.env){
+  const profile=String(env.QR_ADVANCED_PROFILE??'');
+  if(!Object.hasOwn(capacityProfiles,profile))throw Error('Choose an explicit synthetic capacity tier: 100, 500, 1000 or 5000.');
+  if(['QR_MULTI_SCHOOLS','QR_MULTI_CLASSES','QR_MULTI_STUDENTS','QR_MULTI_CONCURRENCY']
+    .some(key=>env[key]!==undefined))throw Error('Do not combine advanced and standard load options.');
+  const {schools,classesPerSchool,studentsPerClass,concurrency}=capacityProfiles[profile];
+  return {profile,schools,classesPerSchool,studentsPerClass,classes:schools*classesPerSchool,
+    students:schools*classesPerSchool*studentsPerClass,concurrency};
+}
 const pad=(n,width=2)=>String(n).padStart(width,'0');
 function planTenants(config){
   // Revalidate even when called outside the env parser.
-  assert.deepEqual(multiSchoolConfig({
+  assert.deepEqual(config.profile===undefined?multiSchoolConfig({
     QR_MULTI_SCHOOLS:config.schools,QR_MULTI_CLASSES:config.classesPerSchool,
     QR_MULTI_STUDENTS:config.studentsPerClass,QR_MULTI_CONCURRENCY:config.concurrency,
-  }),config);
+  }):capacityConfig({QR_ADVANCED_PROFILE:config.profile}),config);
   const actor=(uid,role,schoolId)=>({uid,role,schoolId,email:uid+'@example.test'});
   const schools=Array.from({length:config.schools},(_,s)=>{
     const schoolId='demo-ms-school-'+pad(s+1);
@@ -96,4 +114,4 @@ async function measuredPool(items,limit,work,onSample=()=>{}){
   assert.equal(active.size,0);
   return {results,peakInFlight,peakActiveSchools};
 }
-module.exports={multiSchoolConfig,planTenants,interleave,splitStudents,measuredPool};
+module.exports={multiSchoolConfig,capacityConfig,planTenants,interleave,splitStudents,measuredPool};

@@ -14,6 +14,7 @@ on:
       - feature/timetable-conflict-display
       - feature/onboarding-assistant
       - feature/smart-academic-assistant
+      - feature/advanced-system-resilience
 
 permissions:
   contents: read
@@ -189,6 +190,70 @@ jobs:
         with:
           name: qr-multi-school-report
           path: ${{ runner.temp }}/qr-multi-school-report.json
+          if-no-files-found: warn
+          retention-days: 7
+
+  capacity:
+    name: Capacity ladder (synthetic mixed traffic)
+    if: github.ref == 'refs/heads/feature/advanced-system-resilience'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      GCLOUD_PROJECT: demo-qr-attendly
+      QR_PERF_TIMING: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: functions/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install backend dependencies and pinned Firebase CLI
+        run: |
+          npm --prefix functions ci
+          npm install --global firebase-tools@14.27.0
+      - name: Measure 100 synthetic students in a fresh emulator
+        env:
+          QR_ADVANCED_PROFILE: '100'
+          QR_MULTI_REPORT_PATH: ${{ runner.temp }}/qr-capacity-100.json
+        run: >-
+          firebase emulators:exec
+          --project demo-qr-attendly
+          --config firebase.account-v2-dev.json
+          --only auth,firestore,functions
+          "npm --prefix functions run test:capacity"
+      - name: Measure 500 synthetic students in a fresh emulator
+        env:
+          QR_ADVANCED_PROFILE: '500'
+          QR_MULTI_REPORT_PATH: ${{ runner.temp }}/qr-capacity-500.json
+        run: >-
+          firebase emulators:exec
+          --project demo-qr-attendly
+          --config firebase.account-v2-dev.json
+          --only auth,firestore,functions
+          "npm --prefix functions run test:capacity"
+      - name: Measure 1000 synthetic students in a fresh emulator
+        env:
+          QR_ADVANCED_PROFILE: '1000'
+          QR_MULTI_REPORT_PATH: ${{ runner.temp }}/qr-capacity-1000.json
+        run: >-
+          firebase emulators:exec
+          --project demo-qr-attendly
+          --config firebase.account-v2-dev.json
+          --only auth,firestore,functions
+          "npm --prefix functions run test:capacity"
+      - name: Preserve capacity reports including failed levels
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qr-capacity-reports
+          path: ${{ runner.temp }}/qr-capacity-*.json
           if-no-files-found: warn
           retention-days: 7
 
