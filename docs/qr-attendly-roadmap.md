@@ -86,3 +86,12 @@ Không deploy rules hoặc dữ liệu lên Firebase production trong bản UI n
   Dữ liệu tách khỏi trường chính thức và tự chuyển chỉ đọc khi kết thúc kỳ.
 - Xem [self-managed-classes-dev.md](self-managed-classes-dev.md) cho phạm vi,
   giới hạn và kiểm thử cần làm trước khi phát hành.
+
+## Mốc staging kín (release candidate)
+- Tách Firebase, API, rules và Web build khỏi project production. Chỉ dữ liệu
+  giả lập, tester được mời, không bật FCM/workers tích hợp thật.
+- Công cụ plan/prepare/deploy/smoke yêu cầu project staging cụ thể và xác nhận
+  trước khi ghi cloud; seed synthetic riêng, mật khẩu ngẫu nhiên.
+- Xem [staging-environment.md](staging-environment.md). Sau khi CI qua, cần
+  quản trị viên cấp project staging riêng và kiểm thử UAT trên cloud/thiết bị.
+  Chưa triển khai production, không merge main.

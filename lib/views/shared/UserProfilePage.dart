@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:qr_attendly/config/rest_api.dart';
+import 'package:qr_attendly/config/staging.dart';
 import 'package:qr_attendly/services/AttendanceContext.dart';
 import 'package:qr_attendly/services/OrgService.dart';
 import 'package:qr_attendly/views/shared/AuthSchoolPicker.dart';
@@ -184,17 +185,17 @@ class _UserProfilePageState extends State<UserProfilePage>{
          trailing:IconButton(onPressed:_busy?null:()=>setState(()=>_affiliations.removeAt(i)),icon:const Icon(Icons.delete_outline))),
        OutlinedButton.icon(onPressed:_busy||_affiliations.length>=10?null:()=>_affiliation(),icon:const Icon(Icons.add),label:Text(profileText('Thêm trường / hồ sơ tự khai','Add affiliation'))),
        FilledButton(onPressed:_busy?null:_save,child:Text(profileText('Lưu thông tin','Save profile'))),
-       if(!RestApiConfig.localDemo)OutlinedButton.icon(onPressed:_busy?null:_linkSchool,icon:const Icon(Icons.link),label:Text(profileText('Liên kết tài khoản trường','Link school account'))),
+       if(!StagingConfig.enabled&&!RestApiConfig.localDemo)OutlinedButton.icon(onPressed:_busy?null:_linkSchool,icon:const Icon(Icons.link),label:Text(profileText('Liên kết tài khoản trường','Link school account'))),
        const Divider(),
        Text(profileText('Bảo mật và khôi phục','Security and recovery'),style:Theme.of(context).textTheme.titleMedium),
        Text(recovery['emailVerified']==true?profileText('Email đăng nhập đã xác thực','Verified sign-in email'):profileText('Chưa có email khôi phục đã xác thực','No verified recovery email')),
        if(recovery['passwordProvider']==false)Text(profileText('Mật khẩu trường do nhà trường quản lý; dùng cổng khôi phục của trường.','School passwords are managed by the school identity provider.')),
        Text(recovery['phoneVerified']==true?profileText('Điện thoại đã xác thực','Verified recovery phone'):profileText('Điện thoại chưa xác thực','Phone not verified')),
        if(recovery['passwordProvider']==true)OutlinedButton(onPressed:_busy?null:_changePassword,child:Text(profileText('Đổi mật khẩu','Change password'))),
-       if(!RestApiConfig.localDemo&&recovery['googleLinked']!=true)OutlinedButton(onPressed:_busy?null:_linkGoogle,child:Text(profileText('Liên kết Gmail / Google','Link Google account'))),
-       if(!RestApiConfig.localDemo&&recovery['googleLinked']==true&&recovery['passwordProvider']==true)
+       if(!StagingConfig.enabled&&!RestApiConfig.localDemo&&recovery['googleLinked']!=true)OutlinedButton(onPressed:_busy?null:_linkGoogle,child:Text(profileText('Liên kết Gmail / Google','Link Google account'))),
+       if(!StagingConfig.enabled&&!RestApiConfig.localDemo&&recovery['googleLinked']==true&&recovery['passwordProvider']==true)
          OutlinedButton(onPressed:_busy?null:_resetWithGoogle,child:Text(profileText('Đặt lại mật khẩu bằng Google','Reset password using Google'))),
-       if(recovery['phoneVerified']!=true&&recovery['passwordProvider']==true)OutlinedButton(onPressed:_busy?null:_linkPhone,child:Text(profileText('Xác minh điện thoại','Verify recovery phone'))),
+       if(!StagingConfig.enabled&&recovery['phoneVerified']!=true&&recovery['passwordProvider']==true)OutlinedButton(onPressed:_busy?null:_linkPhone,child:Text(profileText('Xác minh điện thoại','Verify recovery phone'))),
        ],if(_error.isNotEmpty)Text(_error),if(_busy)const LinearProgressIndicator(),
        ]
      ]));

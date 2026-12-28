@@ -14,6 +14,7 @@ import 'package:qr_attendly/bindings/StudentBindings.dart';
 import 'package:qr_attendly/config/theme.dart';
 import 'package:qr_attendly/config/account_v2.dart';
 import 'package:qr_attendly/config/rest_api.dart';
+import 'package:qr_attendly/config/staging.dart';
 import 'package:qr_attendly/utils/showAlert.dart';
 import 'package:qr_attendly/views/shared/SchoolCatalog.dart';
 
@@ -67,6 +68,7 @@ import 'package:qr_attendly/views/lecturers/Schedule.dart';
 //Background initialization in push notification
 @pragma('vm:entry-point')
 Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
+  if (StagingConfig.enabled) return;
   if (Firebase.apps.isEmpty) {
     await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
   }
@@ -83,7 +85,29 @@ void main() async {
   // flutterfire config is supplied; keep the UI usable in that case.
   bool firebaseReady = false;
   try {
-    if (RestApiConfig.localDemo) {
+    if (StagingConfig.enabled) {
+      StagingConfig.validate(
+        project: StagingConfig.projectId,
+        key: StagingConfig.apiKey,
+        application: StagingConfig.appId,
+        sender: StagingConfig.senderId,
+        web: kIsWeb,
+        strict: AccountV2.strict,
+        localDemo: RestApiConfig.localDemo,
+        configuredBase: RestApiConfig.configuredBase,
+      );
+      await Firebase.initializeApp(options: const FirebaseOptions(
+        apiKey: StagingConfig.apiKey,
+        appId: StagingConfig.appId,
+        messagingSenderId: StagingConfig.senderId,
+        projectId: StagingConfig.projectId,
+        authDomain: '${StagingConfig.projectId}.firebaseapp.com',
+      ));
+      if (Firebase.app().options.projectId != StagingConfig.projectId ||
+          Firebase.app().options.appId != StagingConfig.appId) {
+        throw StateError('Unexpected staging project.');
+      }
+    } else if (RestApiConfig.localDemo) {
       // Local demo must never fall back to the real school Firebase project.
       if (!kIsWeb || !AccountV2.enabled) {
         throw StateError('Local demo requires Flutter Web and Account V2.');
@@ -106,6 +130,13 @@ void main() async {
     }
     firebaseReady = true;
   } catch (error) {
+    if (StagingConfig.enabled) {
+      runApp(const MaterialApp(home: Scaffold(body: Center(child: Padding(
+        padding: EdgeInsets.all(24),
+        child: Text('Staging unavailable. Check the isolated project configuration.'),
+      )))));
+      return;
+    }
     if (RestApiConfig.localDemo) {
       runApp(const MaterialApp(home: Scaffold(body: Center(child: Padding(
         padding: EdgeInsets.all(24),
@@ -123,9 +154,21 @@ void main() async {
   Get.put(SemesterController(), permanent: true); // Active semester (TKB)
   // Auth and role check
   final box = GetStorage();
-  final user = firebaseReady ? FirebaseAuth.instance.currentUser : null;
+  var user = firebaseReady ? FirebaseAuth.instance.currentUser : null;
+  if (StagingConfig.enabled && user != null) {
+    var allowed = false;
+    try {
+      final token = await user.getIdTokenResult(true);
+      allowed = StagingConfig.isTester(user.uid, user.email ?? '',
+          user.emailVerified, token.claims?['qr_staging_tester']);
+    } catch (_) { /* Fail closed if the invitation cannot be validated. */ }
+    if (!allowed) {
+      await FirebaseAuth.instance.signOut();
+      user = null;
+    }
+  }
   final role = box.read('role');
-  String initialRoute = '/';
+  String initialRoute = StagingConfig.enabled ? '/AccountSignIn' : '/';
   if (user != null && AccountV2.enabled) {
     // Restore identity, not a cached authorization scope.
     await box.remove('role');
@@ -175,10 +218,10 @@ class MyApp extends StatelessWidget {
             themeController.isDarkMode.value ? ThemeMode.dark : ThemeMode.light,
         getPages: [
           // Shared
-          GetPage(name: '/', page: () => WelcomePage()),
+          GetPage(name: '/', page: () => StagingConfig.enabled ? const AccountSignIn() : WelcomePage()),
           GetPage(name: '/AccountSignIn', page: () => const AccountSignIn()),
           if (AccountV2.enabled) ...[
-            GetPage(name: '/AccountSignUp', page: () => const AccountSignUp()),
+            GetPage(name: '/AccountSignUp', page: () => StagingConfig.enabled ? const AccountSignIn() : const AccountSignUp()),
             GetPage(name: '/AccountWorkspace', page: () => const AccountWorkspace()),
           ],
           GetPage(name: '/Settings', page: () => Settings()),
@@ -203,8 +246,8 @@ class MyApp extends StatelessWidget {
           // Students
           GetPage(name: '/StudentDashboard', page: () => StudentDashboard()),
           GetPage(name: '/StudentNavigation', page: () => StudentNavigation()),
-          GetPage(name: '/Signin_student', page: () => SigninStudent()),
-          GetPage(name: '/Signup_student', page: () => AccountV2.enabled ? const AccountSignUp() : SignupStudent()),
+          GetPage(name: '/Signin_student', page: () => StagingConfig.enabled ? const AccountSignIn() : SigninStudent()),
+          GetPage(name: '/Signup_student', page: () => StagingConfig.enabled ? const AccountSignIn() : AccountV2.enabled ? const AccountSignUp() : SignupStudent()),
           GetPage(name: '/Student_Profile', page: () => ProfileStudent()),
           GetPage(
             name: '/Modules',
@@ -236,8 +279,8 @@ class MyApp extends StatelessWidget {
           // Lectures
           GetPage(name: '/LectureDashboard', page: () => LectureDashboard()),
           GetPage(name: '/LectureNavigation', page: () => LectureNavigation()),
-          GetPage(name: '/Signin_lecture', page: () => SigninLecture()),
-          GetPage(name: '/Signup_lecture', page: () => AccountV2.enabled ? const AccountSignUp() : SignupLecture()),
+          GetPage(name: '/Signin_lecture', page: () => StagingConfig.enabled ? const AccountSignIn() : SigninLecture()),
+          GetPage(name: '/Signup_lecture', page: () => StagingConfig.enabled ? const AccountSignIn() : AccountV2.enabled ? const AccountSignUp() : SignupLecture()),
           GetPage(name: '/Lecture_Profile', page: () => ProfileLecture()),
           GetPage(name: '/GenerateQr', page: () => GenerateQr()),
           GetPage(name: '/Announcement', page: () => Announcement()),

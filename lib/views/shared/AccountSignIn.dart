@@ -9,6 +9,7 @@ import 'package:get_storage/get_storage.dart';
 import 'package:qr_attendly/controllers/Shared/UserSessionController.dart';
 import 'package:qr_attendly/config/account_v2.dart';
 import 'package:qr_attendly/config/rest_api.dart';
+import 'package:qr_attendly/config/staging.dart';
 import 'package:qr_attendly/utils/auth_feedback.dart';
 import 'package:qr_attendly/services/GoogleAccountService.dart';
 import 'package:qr_attendly/services/LegacyAccountService.dart';
@@ -46,7 +47,8 @@ class _AccountSignInState extends State<AccountSignIn> {
   void _authFailure(String code) =>
       _feedback(authFailureMessageKey(code, localDemo: RestApiConfig.localDemo));
 
-  bool get _validEmail => _email.text.trim().contains('@');
+  bool get _validEmail => StagingConfig.enabled
+      ? StagingConfig.fixtureEmail(_email.text.trim()) : _email.text.trim().contains('@');
 
   @override
   void dispose() {
@@ -84,6 +86,16 @@ class _AccountSignInState extends State<AccountSignIn> {
       await _clearLocalSession();
       if (!mounted) return;
       if (credential.user == null) { _feedback('authEmailLoginFailed'); return; }
+      if (StagingConfig.enabled) {
+        final user = credential.user!;
+        final token = await user.getIdTokenResult(true);
+        if (!StagingConfig.isTester(user.uid, user.email ?? '',
+            user.emailVerified, token.claims?['qr_staging_tester'])) {
+          _feedback('authEmailLoginFailed');
+          return;
+        }
+        if (!mounted) return;
+      }
       if (AccountV2.enabled) {
         completed = true;
         Get.offAllNamed('/AccountWorkspace');
@@ -169,6 +181,10 @@ class _AccountSignInState extends State<AccountSignIn> {
                 letterSpacing: -.6)),
               const SizedBox(height: 8),
               Text((AccountV2.enabled ? 'authV2SignInHint' : 'authEmailSignInHint').tr, style: TextStyle(color: p.muted, height: 1.45)),
+              if (StagingConfig.enabled)
+                Padding(padding: const EdgeInsets.only(top: 8),
+                  child: Text('STAGING — synthetic test accounts only',
+                    style: TextStyle(color: p.accent, fontWeight: FontWeight.bold))),
               const SizedBox(height: 24),
               AuthTextField(controller: _email, enabled: !_busy, onChanged: (_) => _clearFeedback(), label: 'email'.tr,
                 icon: Icons.email_outlined,
@@ -180,7 +196,7 @@ class _AccountSignInState extends State<AccountSignIn> {
                 icon: Icons.lock_outline_rounded, obscure: _obscure,
                 autofill: const [AutofillHints.password],
                 toggle: () => setState(() => _obscure = !_obscure)),
-              Align(alignment: Alignment.centerRight,
+              if (!StagingConfig.enabled) Align(alignment: Alignment.centerRight,
                 child: TextButton(onPressed: _busy ? null : _reset,
                   style: TextButton.styleFrom(foregroundColor: p.accent),
                   child: Text('forgotPassword'.tr))),
@@ -199,7 +215,7 @@ class _AccountSignInState extends State<AccountSignIn> {
                     ? const SizedBox(height: 20, width: 20,
                         child: CircularProgressIndicator(strokeWidth: 2))
                     : Text('signIn'.tr, style: const TextStyle(fontWeight: FontWeight.w700))),
-              if (AccountV2.enabled && GoogleAccountService.supported) ...[
+              if (!StagingConfig.enabled && AccountV2.enabled && GoogleAccountService.supported) ...[
                 const SizedBox(height: 12),
                 OutlinedButton.icon(
                   onPressed: _busy ? null : () => _authenticate(GoogleAccountService.signIn),
@@ -211,7 +227,7 @@ class _AccountSignInState extends State<AccountSignIn> {
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13))),
                 ),
               ],
-              if(AccountV2.enabled&&RestApiConfig.configured)...[
+              if(!StagingConfig.enabled&&AccountV2.enabled&&RestApiConfig.configured)...[
                 const SizedBox(height:8),
                 OutlinedButton.icon(onPressed:_busy?null:()=>Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>const SchoolAccountSignIn())),
                   icon:const Icon(Icons.school_outlined),label:Text(profileText('Đăng nhập tài khoản trường','School account sign-in'))),
@@ -234,7 +250,7 @@ class _AccountSignInState extends State<AccountSignIn> {
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13))),
               ),
               const SizedBox(height: 8),
-              TextButton(
+              if (!StagingConfig.enabled) TextButton(
                 onPressed: _busy ? null : () {
                   if (AccountV2.enabled) {
                     Get.toNamed('/AccountSignUp');
