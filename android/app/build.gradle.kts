@@ -27,20 +27,30 @@ val signingReady = validAppId && validProject &&
     apiBase == "https://asia-southeast1-$projectId.cloudfunctions.net/qrApi" &&
     file(keyPath.ifEmpty { "." }).isFile && File(keyPath).isAbsolute &&
     listOf(keyStorePassword, keyAliasValue, keyPasswordValue).all { it.isNotBlank() }
+val defines = (project.findProperty("dart-defines") as? String).orEmpty()
+    .split(",").filter { it.isNotBlank() }.map {
+        String(Base64.getDecoder().decode(it), Charsets.UTF_8)
+    }
+fun hasDefine(key: String, value: String) =
+    defines.filter { it.startsWith("$key=") } == listOf("$key=$value")
+fun disabled(key: String) = defines.none { it.startsWith("$key=") } || hasDefine(key, "false")
+val deviceDemo = hasDefine("QR_ANDROID_LOCAL_DEMO", "true")
+if (deviceDemo) {
+    check(hasDefine("QR_LOCAL_API_DEMO", "true") && hasDefine("QR_STRICT_ACCOUNT_V2", "true") &&
+        disabled("QR_STAGING") && disabled("QR_PRODUCTION_RELEASE") &&
+        defines.none { it.startsWith("QR_API_BASE_URL=") } &&
+        appId.isEmpty() && projectId.isEmpty() && apiBase.isEmpty() &&
+        gradle.startParameter.taskNames.any { it.contains("debug", ignoreCase = true) } &&
+        gradle.startParameter.taskNames.none { it.contains("release", ignoreCase = true) || it.contains("profile", ignoreCase = true) }
+    ) { "Android USB demo is debug-only and cannot use production configuration." }
+}
 fun verifyProductionRelease() {
     check(signingReady) { "Production release signing/configuration is missing or invalid. Run tools/release-check.cjs." }
-    val defines = (project.findProperty("dart-defines") as? String).orEmpty()
-        .split(",").filter { it.isNotBlank() }.map {
-            String(Base64.getDecoder().decode(it), Charsets.UTF_8)
-        }
-    fun hasDefine(key: String, value: String) =
-        defines.filter { it.startsWith("$key=") } == listOf("$key=$value")
-    fun disabled(key: String) = defines.none { it.startsWith("$key=") } || hasDefine(key, "false")
     check(hasDefine("QR_PRODUCTION_RELEASE", "true") &&
         hasDefine("QR_STRICT_ACCOUNT_V2", "true") &&
         hasDefine("QR_PRODUCTION_PROJECT_ID", projectId) &&
         hasDefine("QR_API_BASE_URL", apiBase) &&
-        disabled("QR_LOCAL_API_DEMO") && disabled("QR_STAGING")) {
+        disabled("QR_LOCAL_API_DEMO") && disabled("QR_STAGING") && disabled("QR_ANDROID_LOCAL_DEMO")) {
         "Production release requires strict Account V2, matching project/API, and no demo/staging flags."
     }
 }
@@ -64,7 +74,8 @@ android {
     }
 
     defaultConfig {
-        applicationId = if (validAppId) appId else "com.example.qrattend"
+        applicationId = if (deviceDemo) "com.example.qrattend.devtest" else if (validAppId) appId else "com.example.qrattend"
+        manifestPlaceholders["qrAppLabel"] = if (deviceDemo) "QR Attendly • Test" else "QR Attendly"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = 23

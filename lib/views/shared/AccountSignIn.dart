@@ -1,3 +1,4 @@
+import 'package:qr_attendly/config/android_device_demo.dart';
 import 'package:qr_attendly/views/shared/PhoneAccountRecovery.dart';
 import 'package:qr_attendly/views/shared/SchoolAccountSignIn.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -215,7 +216,7 @@ class _AccountSignInState extends State<AccountSignIn> {
                     ? const SizedBox(height: 20, width: 20,
                         child: CircularProgressIndicator(strokeWidth: 2))
                     : Text('signIn'.tr, style: const TextStyle(fontWeight: FontWeight.w700))),
-              if (!StagingConfig.enabled && AccountV2.enabled && GoogleAccountService.supported) ...[
+              if (!StagingConfig.enabled && !AndroidDeviceDemo.requested && AccountV2.enabled && GoogleAccountService.supported) ...[
                 const SizedBox(height: 12),
                 OutlinedButton.icon(
                   onPressed: _busy ? null : () => _authenticate(GoogleAccountService.signIn),
