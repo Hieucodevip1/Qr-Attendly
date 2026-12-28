@@ -1,3 +1,4 @@
+import 'package:qr_attendly/views/shared/WorkspaceLayout.dart';
 import 'package:qr_attendly/views/shared/SchoolAnnouncementsPage.dart';
 import 'package:qr_attendly/views/shared/UserProfilePage.dart';
 import 'package:qr_attendly/views/shared/AcademicAssistantPage.dart';
@@ -228,17 +229,36 @@ class _SchoolDashboardState extends State<SchoolDashboard> with WidgetsBindingOb
     ];
     const keys = ['home', 'schedule', 'qr', 'attendance', 'account'];
 
+    final wide=WorkspaceLayout.wideNavigation(MediaQuery.sizeOf(context).width,MediaQuery.textScalerOf(context).scale(1));
+    final content=Center(child:ConstrainedBox(
+      constraints:const BoxConstraints(maxWidth:1000),
+      child:ListView(key:ValueKey('dashboard-page-${keys[_selected]}'),
+        padding:EdgeInsets.fromLTRB(wide?32:16,24,wide?32:16,24),children:_page(p)),
+    ));
     return Scaffold(
-      backgroundColor: p.background,
-      body: SafeArea(bottom: false, child: Center(child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 880),
-        child: ListView(
-          key: ValueKey('dashboard-page-${keys[_selected]}'),
-          padding: const EdgeInsets.fromLTRB(20, 24, 20, 24),
-          children: _page(p),
-        ),
-      ))),
-      bottomNavigationBar: SafeArea(top: false, child: Padding(
+      backgroundColor:p.background,
+      body:SafeArea(bottom:wide,child:wide?Row(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+        Material(color:p.panel,child:SizedBox(width:248,child:SingleChildScrollView(
+          padding:const EdgeInsets.fromLTRB(16,24,16,20),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+            Row(children:[const AuthBrandMark(size:40),const SizedBox(width:10),
+              Expanded(child:Text('QR Attendly',style:TextStyle(color:p.ink,fontSize:19,fontWeight:FontWeight.w800)))]),
+            const SizedBox(height:24),
+            Text(widget.schoolName,style:TextStyle(color:p.ink,fontWeight:FontWeight.w700),maxLines:3,overflow:TextOverflow.ellipsis),
+            Text(widget.membership.role.tr,style:TextStyle(color:p.muted)),
+            TextButton.icon(onPressed:widget.onSwitchSchool,icon:const Icon(Icons.swap_horiz_rounded),
+              label:Text(profileText('Đổi trường / lớp','Switch school / class'))),
+            const Divider(height:24),
+            for(var i=0;i<labels.length;i++)Padding(padding:const EdgeInsets.only(bottom:6),child:_navItem(p,i,keys[i],labels[i],
+              _selected==i?selectedIcons[i]:icons[i],wide:true)),
+            const Divider(height:24),
+            ListTile(contentPadding:const EdgeInsets.symmetric(horizontal:8),leading:Icon(Icons.notifications_none_rounded,color:p.accent),
+              title:Text('dashboardNotifications'.tr),onTap:_openInbox,trailing:(_inbox?.unread??0)>0?Badge(label:Text('${_inbox!.unread}')):null),
+          ]),
+        ))),
+        VerticalDivider(width:1,thickness:1,color:p.border),
+        Expanded(child:content),
+      ]):content),
+      bottomNavigationBar: wide?null:SafeArea(top: false, child: Padding(
         padding: const EdgeInsets.fromLTRB(12, 6, 12, 8),
         child: Center(heightFactor: 1, child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 880),
@@ -260,7 +280,7 @@ class _SchoolDashboardState extends State<SchoolDashboard> with WidgetsBindingOb
     );
   }
 
-  Widget _navItem(AuthPalette p, int index, String key, String label, IconData icon) {
+  Widget _navItem(AuthPalette p, int index, String key, String label, IconData icon,{bool wide=false}) {
     final selected = _selected == index;
     final isQr = index == 2;
     final color = selected ? p.accent : p.muted;
@@ -269,6 +289,7 @@ class _SchoolDashboardState extends State<SchoolDashboard> with WidgetsBindingOb
       selected: selected,
       label: label,
       child: InkWell(
+        borderRadius:BorderRadius.circular(14),
         key: ValueKey('nav-$key'),
         onTap: () {
           if (index == 2 && !_lecturer && RestApiConfig.configured && widget.accountUid.isNotEmpty) {
@@ -278,7 +299,12 @@ class _SchoolDashboardState extends State<SchoolDashboard> with WidgetsBindingOb
             setState(() => _selected = index);
           }
         },
-        child: Padding(
+        child: wide?Container(
+          padding:const EdgeInsets.symmetric(horizontal:12,vertical:13),
+          decoration:BoxDecoration(color:selected?p.accentSoft:Colors.transparent,borderRadius:BorderRadius.circular(14)),
+          child:Row(children:[Icon(icon,color:isQr?p.accent:color,size:24),const SizedBox(width:12),
+            Expanded(child:ExcludeSemantics(child:Text(label,style:TextStyle(color:color,fontSize:14,fontWeight:selected?FontWeight.w700:FontWeight.w500))))]),
+        ):Padding(
           padding: const EdgeInsets.fromLTRB(2, 7, 2, 8),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             SizedBox(height: 48, child: Center(child: Container(
@@ -294,7 +320,7 @@ class _SchoolDashboardState extends State<SchoolDashboard> with WidgetsBindingOb
             const SizedBox(height: 2),
             ExcludeSemantics(child: Text(label,
               textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 10.5, height: 1.2, color: color,
+              style: TextStyle(fontSize: 11, height: 1.2, color: color,
                 fontWeight: selected ? FontWeight.w700 : FontWeight.w500))),
           ]),
         ),
@@ -414,37 +440,6 @@ class _SchoolDashboardState extends State<SchoolDashboard> with WidgetsBindingOb
       ),
     ]),
     const SizedBox(height: 20),
-    if(RestApiConfig.configured&&widget.accountUid.isNotEmpty&&
-      ['student','lecturer'].contains(widget.membership.role))...[
-      _actionTile(p,Icons.support_agent_rounded,profileText('Trợ lý học tập','Academic assistant'),
-        ()=>Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>AcademicAssistantPage(
-          schoolName:widget.schoolName,service:AcademicAssistantService(
-            uid:widget.accountUid,schoolId:widget.membership.schoolId,role:widget.membership.role,
-            weekOffset:widget.membership.academicTerm?.currentWeek??0,
-          ),
-        ))),key:const Key('academic-assistant')),
-      const SizedBox(height:12),
-    ],
-    if(RestApiConfig.configured&&widget.accountUid.isNotEmpty)...[
-      _actionTile(p,Icons.campaign_outlined,announcementTitle,()=>Navigator.of(context).push<void>(MaterialPageRoute(
-        builder:(_)=>SchoolAnnouncementsPage(uid:widget.accountUid,schoolId:widget.membership.schoolId,
-          role:widget.membership.role,schoolName:widget.schoolName)))),
-      const SizedBox(height:12),
-    ],
-    if(_lecturer&&RestApiConfig.configured&&widget.accountUid.isNotEmpty)...[
-      _actionTile(p,Icons.calendar_month_outlined,'teachingScheduleTitle'.tr,()=>Navigator.of(context).push<void>(MaterialPageRoute(
-        builder:(_)=>TeachingSchedulePage(uid:widget.accountUid)))),
-      const SizedBox(height:12),
-    ],
-    if(widget.membership.independent&&_lecturer&&!_archived)...[
-      _actionTile(p,Icons.calendar_month_outlined,'smartAppendLessons'.tr,()=>Navigator.of(context).push<bool>(MaterialPageRoute(
-        builder:(_)=>SmartTimetableImportPage(uid:widget.accountUid,initialSchool:widget.membership.independentTerm!.schoolName,
-          initialTerm:widget.membership.independentTerm)))),
-      const SizedBox(height:12),
-      _actionTile(p,Icons.qr_code_2,'independentInvite'.tr,()=>Navigator.of(context).push<void>(MaterialPageRoute(
-        builder:(_)=>IndependentInvitePage(uid:widget.accountUid,classId:widget.membership.schoolId)))),
-      const SizedBox(height:12),
-    ],
     if(activeScan!=null&&!_archived)...[
       _panel(p,child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
         Text('inboxType_attendance_open'.tr,style:TextStyle(color:p.ink,fontWeight:FontWeight.w800)),
@@ -464,6 +459,35 @@ class _SchoolDashboardState extends State<SchoolDashboard> with WidgetsBindingOb
       ])),
       const SizedBox(height:12),
     ],
+    WorkspaceActionGrid(children:[
+    if(RestApiConfig.configured&&widget.accountUid.isNotEmpty&&
+      ['student','lecturer'].contains(widget.membership.role))...[
+      _actionTile(p,Icons.support_agent_rounded,profileText('Trợ lý học tập','Academic assistant'),
+        ()=>Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>AcademicAssistantPage(
+          schoolName:widget.schoolName,service:AcademicAssistantService(
+            uid:widget.accountUid,schoolId:widget.membership.schoolId,role:widget.membership.role,
+            weekOffset:widget.membership.academicTerm?.currentWeek??0,
+          ),
+        ))),key:const Key('academic-assistant')),
+    ],
+    if(RestApiConfig.configured&&widget.accountUid.isNotEmpty)...[
+      _actionTile(p,Icons.campaign_outlined,announcementTitle,()=>Navigator.of(context).push<void>(MaterialPageRoute(
+        builder:(_)=>SchoolAnnouncementsPage(uid:widget.accountUid,schoolId:widget.membership.schoolId,
+          role:widget.membership.role,schoolName:widget.schoolName)))),
+    ],
+    if(_lecturer&&RestApiConfig.configured&&widget.accountUid.isNotEmpty)...[
+      _actionTile(p,Icons.calendar_month_outlined,'teachingScheduleTitle'.tr,()=>Navigator.of(context).push<void>(MaterialPageRoute(
+        builder:(_)=>TeachingSchedulePage(uid:widget.accountUid)))),
+    ],
+    if(widget.membership.independent&&_lecturer&&!_archived)...[
+      _actionTile(p,Icons.calendar_month_outlined,'smartAppendLessons'.tr,()=>Navigator.of(context).push<bool>(MaterialPageRoute(
+        builder:(_)=>SmartTimetableImportPage(uid:widget.accountUid,initialSchool:widget.membership.independentTerm!.schoolName,
+          initialTerm:widget.membership.independentTerm)))),
+      _actionTile(p,Icons.qr_code_2,'independentInvite'.tr,()=>Navigator.of(context).push<void>(MaterialPageRoute(
+        builder:(_)=>IndependentInvitePage(uid:widget.accountUid,classId:widget.membership.schoolId)))),
+    ],
+    ]),
+    const SizedBox(height:12),
     if (RestApiConfig.configured && widget.accountUid.isNotEmpty)
       AttendanceRecordsPanel(uid:widget.accountUid,schoolId:widget.membership.schoolId,role:widget.membership.role,summaryOnly:true,independentTerm:widget.membership.academicTerm)
     else _summaryCard(p),

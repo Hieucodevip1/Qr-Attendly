@@ -132,7 +132,7 @@ class _SchoolTimetableAdminState extends State<SchoolTimetableAdmin> {
     final p = AuthPalette.of(context);
     final members = roster?['members'] as List? ?? [];
     final rows = preview?['sessions'] as List? ?? [];
-    return PopScope(canPop: !busy, child: AuthShell(child: Column(
+    return PopScope(canPop: !busy, child: AuthShell(workspace:true,child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text('ttAdmin'.tr, style: TextStyle(color: p.ink, fontSize: 24, fontWeight: FontWeight.w800)),
