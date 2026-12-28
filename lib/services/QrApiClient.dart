@@ -295,6 +295,16 @@ class QrApiClient {
     return result;
   }
 
+  Future<Map<String,dynamic>> announcements({required String schoolId,required String role,
+    required String action,Map<String,dynamic> data=const {}})async{
+    if(!RegExp(r'^[a-z0-9][a-z0-9-]{0,39}$').hasMatch(schoolId)||
+      !['student','lecturer','school_admin'].contains(role)||!['list','targets','publish','retract'].contains(action)||
+      data.containsKey('role'))throw const QrApiException('INVALID_SCOPE');
+    final result=await _notificationPost('/v1/schools/$schoolId/announcements/$action',{'role':role,...data});
+    if(result['schoolId']!=schoolId||result['role']!=role)throw const FormatException('Invalid announcement scope.');
+    return result;
+  }
+
   Future<Map<String,dynamic>> attendanceAnalytics({required String schoolId,required String role,
     required String action,Map<String,dynamic> data=const {}})async{
     if(!RegExp(r'^[a-z0-9][a-z0-9-]{0,39}$').hasMatch(schoolId)||

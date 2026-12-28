@@ -7,6 +7,7 @@ const {parseLeave,leaveRole}=require('./leave-requests.cjs');
 
 const {parseNotifications,parsePushDevice}=require('./notifications.cjs');
 const {parseLessonChange}=require('./lesson-changes.cjs');
+const {parseAnnouncement}=require('./school-announcements.cjs');
 const {parseAnalytics}=require('./attendance-analytics.cjs');
 const {parseIndependent}=require('./independent-classes.cjs');
 const {parseSmartImport}=require('./smart-timetable-import.cjs');
@@ -249,6 +250,16 @@ function createApiHandler({verifyToken, repository, onError = () => {}, performa
         if(!req.body||typeof req.body!=='object'||Array.isArray(req.body)||Object.keys(req.body).length)
           throw new ApiError(400,'INVALID_ANALYTICS_REQUEST','Invalid platform analytics request.');
         return res.status(200).json(await repository.platformAnalytics(uid));
+      }
+      const announcementMatch=/^\/v1\/schools\/([a-z0-9][a-z0-9-]{0,39})\/announcements\/(list|targets|publish|retract)$/.exec(path);
+      if(announcementMatch){
+        if(req.method!=='POST'){res.set('Allow','POST');throw new ApiError(405,'METHOD_NOT_ALLOWED','Only POST is supported.');}
+        const [,schoolId,action]=announcementMatch,uid=await authenticate(req),data=parseAnnouncement(action,req.body);
+        if(data.role==='school_admin'){
+          if(independentId(schoolId)||!await repository.schoolAdmin(uid,schoolId))
+            throw new ApiError(403,'SCHOOL_ADMIN_REQUIRED','School administrator required.');
+        }else await authorizeSchool(uid,schoolId,data.role);
+        return res.status(200).json(await repository.announcements(uid,schoolId,action,data));
       }
       const analyticsMatch=/^\/v1\/schools\/([a-z0-9][a-z0-9-]{0,39})\/analytics\/(meta|terms|report|policy)$/.exec(path);
       if(analyticsMatch){

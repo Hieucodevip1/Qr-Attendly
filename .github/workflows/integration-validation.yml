@@ -12,6 +12,7 @@ on:
       - feature/staging-environment
       - feature/realistic-school-demo
       - feature/academic-risk-alerts
+      - feature/school-class-announcements
       - feature/timetable-conflict-display
       - feature/onboarding-assistant
       - feature/smart-academic-assistant
@@ -116,7 +117,7 @@ jobs:
 
   load-resilience:
     name: Synthetic load and resilience drill
-    if: github.ref != 'refs/heads/feature/smart-document-import' && github.ref != 'refs/heads/feature/academic-risk-alerts'
+    if: github.ref != 'refs/heads/feature/smart-document-import' && github.ref != 'refs/heads/feature/academic-risk-alerts' && github.ref != 'refs/heads/feature/school-class-announcements'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
@@ -161,7 +162,7 @@ jobs:
 
   multi-school:
     name: Synthetic multi-school load and isolation
-    if: github.ref != 'refs/heads/feature/smart-document-import' && github.ref != 'refs/heads/feature/academic-risk-alerts'
+    if: github.ref != 'refs/heads/feature/smart-document-import' && github.ref != 'refs/heads/feature/academic-risk-alerts' && github.ref != 'refs/heads/feature/school-class-announcements'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
