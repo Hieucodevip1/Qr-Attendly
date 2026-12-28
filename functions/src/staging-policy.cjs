@@ -44,7 +44,8 @@ function stagingRules(source) {
   if (source.split(signedIn).length !== 2 || source.split(publicRead).length !== 5) {
     throw new Error('Review staging rules overlay: strict rules source changed.');
   }
-  return source.replace(signedIn, [
+  // Function replacement keeps regex end anchors literal (no JS replacement tokens).
+  return source.replace(signedIn, () => [
     'return request.auth != null',
     "        && request.auth.uid.matches('^stg-[a-z0-9-]{1,100}$')",
     "        && request.auth.token.get('qr_staging_tester', false) == true",

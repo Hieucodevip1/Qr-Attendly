@@ -36,6 +36,10 @@ test('staging rule overlay is closed and fails if strict templates change', () =
   const original = fs.readFileSync(path.resolve(__dirname,'../../firestore.account-v2.rules'),'utf8');
   const rules = p.stagingRules(original);
   assert(!rules.includes('allow read: if true;'));
+  assert.equal(rules.split('\n').length, original.split('\n').length + 5);
+  assert.equal(rules.split("match /databases/{database}/documents").length, 2);
+  assert(rules.includes("request.auth.uid.matches('^stg-[a-z0-9-]{1,100}$')"));
+  assert(rules.includes("request.auth.token.get('email', '').matches('^[a-z0-9._+-]+@example[.]test$')"));
   assert(rules.includes("request.auth.token.get('qr_staging_tester', false) == true"));
   assert(rules.includes("request.auth.token.get('email_verified', false) == true"));
   assert(rules.includes('accountOpen(request.auth.uid) && passwordReady(request.auth.uid)'));
