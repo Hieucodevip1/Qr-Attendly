@@ -1,0 +1,12 @@
+{
+  "functions": {
+    "source": "functions",
+    "codebase": "qr-api",
+    "runtime": "nodejs22",
+    "ignore": ["node_modules", ".git", "firebase-debug.log", "firebase-debug.*.log", "test", "scripts", "**/*.local"]
+  },
+  "firestore": {
+    "rules": "firestore.account-v2.rules",
+    "indexes": "firestore.indexes.json"
+  }
+}

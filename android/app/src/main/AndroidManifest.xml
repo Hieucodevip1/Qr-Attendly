@@ -17,7 +17,7 @@
 
 
     <application
-        android:label="QR Attendly"
+        android:label="${qrAppLabel}"
         android:name="${applicationName}"
         android:icon="@mipmap/launcher_icon"
         android:enableOnBackInvokedCallback="true">

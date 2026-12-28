@@ -13,6 +13,7 @@ import 'package:qr_attendly/bindings/SharedBindings.dart';
 import 'package:qr_attendly/bindings/StudentBindings.dart';
 import 'package:qr_attendly/config/theme.dart';
 import 'package:qr_attendly/config/account_v2.dart';
+import 'package:qr_attendly/config/android_device_demo.dart';
 import 'package:qr_attendly/config/rest_api.dart';
 import 'package:qr_attendly/config/staging.dart';
 import 'package:qr_attendly/config/production_release.dart';
@@ -69,7 +70,7 @@ import 'package:qr_attendly/views/lecturers/Schedule.dart';
 //Background initialization in push notification
 @pragma('vm:entry-point')
 Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
-  if (StagingConfig.enabled) return;
+  if (StagingConfig.enabled || RestApiConfig.localDemo || AndroidDeviceDemo.requested) return;
   if (ProductionRelease.enabled) {
     ProductionRelease.validateCurrent(
       firebaseProject: Firebase.apps.isEmpty
@@ -93,6 +94,7 @@ void main() async {
   // flutterfire config is supplied; keep the UI usable in that case.
   bool firebaseReady = false;
   try {
+    if (AndroidDeviceDemo.requested) AndroidDeviceDemo.validateCurrent();
     if (ProductionRelease.enabled) {
       ProductionRelease.validateCurrent(
         firebaseProject: DefaultFirebaseOptions.currentPlatform.projectId,
@@ -121,22 +123,41 @@ void main() async {
         throw StateError('Unexpected staging project.');
       }
     } else if (RestApiConfig.localDemo) {
-      // Local demo must never fall back to the real school Firebase project.
-      if (!kIsWeb || !AccountV2.enabled) {
-        throw StateError('Local demo requires Flutter Web and Account V2.');
+      // Native mode is separately guarded and uses a different Android package.
+      if ((!kIsWeb && !AndroidDeviceDemo.requested) || !AccountV2.enabled) {
+        throw StateError('Local demo requires Flutter Web or explicit Android debug QA.');
       }
-      await Firebase.initializeApp(options: const FirebaseOptions(
-        apiKey: 'demo-api-key',
-        appId: '1:123456789012:web:0000000000000000000000',
-        messagingSenderId: '123456789012',
-        projectId: RestApiConfig.demoProject,
-        authDomain: 'demo-qr-attendly.firebaseapp.com',
-      ));
-      if (Firebase.app().options.projectId != RestApiConfig.demoProject) {
-        throw StateError('Unexpected demo project.');
+      if (AndroidDeviceDemo.requested) {
+        await Firebase.initializeApp(options: const FirebaseOptions(
+          apiKey: AndroidDeviceDemo.apiKey,
+          appId: AndroidDeviceDemo.appId,
+          messagingSenderId: AndroidDeviceDemo.sender,
+          projectId: RestApiConfig.demoProject,
+          storageBucket: 'demo-qr-attendly.invalid',
+        ));
+        final options = Firebase.app().options;
+        AndroidDeviceDemo.verifyFirebase(project: options.projectId,
+          app: options.appId, key: options.apiKey);
+        // Disable FlutterFire's automatic Android emulator host substitution.
+        // Physical phones use adb reverse; all connections stay on loopback.
+        await FirebaseAuth.instance.useAuthEmulator('127.0.0.1', 9099,
+          automaticHostMapping: false);
+        FirebaseFirestore.instance.useFirestoreEmulator('127.0.0.1', 8188,
+          automaticHostMapping: false);
+      } else {
+        await Firebase.initializeApp(options: const FirebaseOptions(
+          apiKey: 'demo-api-key',
+          appId: '1:123456789012:web:0000000000000000000000',
+          messagingSenderId: '123456789012',
+          projectId: RestApiConfig.demoProject,
+          authDomain: 'demo-qr-attendly.firebaseapp.com',
+        ));
+        if (Firebase.app().options.projectId != RestApiConfig.demoProject) {
+          throw StateError('Unexpected demo project.');
+        }
+        await FirebaseAuth.instance.useAuthEmulator('127.0.0.1', 9099);
+        FirebaseFirestore.instance.useFirestoreEmulator('127.0.0.1', 8188);
       }
-      await FirebaseAuth.instance.useAuthEmulator('127.0.0.1', 9099);
-      FirebaseFirestore.instance.useFirestoreEmulator('127.0.0.1', 8188);
     } else {
       await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
       if (ProductionRelease.enabled) {
@@ -146,6 +167,13 @@ void main() async {
     }
     firebaseReady = true;
   } catch (error) {
+    if (AndroidDeviceDemo.requested) {
+      runApp(const MaterialApp(home: Scaffold(body: Center(child: Padding(
+        padding: EdgeInsets.all(24),
+        child: Text('Android USB demo unavailable. Use the synthetic debug APK and start the loopback emulators.'),
+      )))));
+      return;
+    }
     if (ProductionRelease.enabled) {
       runApp(const MaterialApp(home: Scaffold(body: Center(child: Padding(
         padding: EdgeInsets.all(24),
@@ -191,7 +219,7 @@ void main() async {
     }
   }
   final role = box.read('role');
-  String initialRoute = StagingConfig.enabled ? '/AccountSignIn' : '/';
+  String initialRoute = StagingConfig.enabled || AndroidDeviceDemo.requested ? '/AccountSignIn' : '/';
   if (user != null && AccountV2.enabled) {
     // Restore identity, not a cached authorization scope.
     await box.remove('role');

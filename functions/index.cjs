@@ -15,6 +15,7 @@ const {getFirestore,FieldPath} = require('firebase-admin/firestore');
 const {runAccountDeletionJobs}=require('./src/account-lifecycle.cjs');
 const {monitorWorker}=require('./src/operations.cjs');
 const {createApiHandler} = require('./src/api.cjs');
+const {apiCors}=require('./src/production-config.cjs');
 const {createFirestoreRepository} = require('./src/firestore-repository.cjs');
 
 initializeApp();
@@ -22,8 +23,8 @@ const local=process.env.FUNCTIONS_EMULATOR==='true'||!!process.env.FIRESTORE_EMU
 
 exports.qrApi = onRequest({
   region: 'asia-southeast1',
-  // Development browser origins only. Add the real web host explicitly later.
-  cors: [/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/],
+  // Cloud web requests require an explicit HTTPS origin allowlist.
+  cors: apiCors(local,process.env.QR_PRODUCTION_WEB_ORIGINS,()=>console.warn('Invalid web origin configuration; web CORS disabled.')),
   maxInstances: 3,
   timeoutSeconds: 30,
   memory: '256MiB',
