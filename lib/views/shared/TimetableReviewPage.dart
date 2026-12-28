@@ -21,6 +21,13 @@ class _TimetableReviewPageState extends State<TimetableReviewPage>{
    String pad(int n)=>n.toString().padLeft(2,'0');
    return '${pad(v.day)}/${pad(v.month)}/${v.year} ${pad(v.hour)}:${pad(v.minute)}';
  }
+ String _warning(Map item){
+   final raw=item['conflictTitles'];
+   final peers=raw is List?raw.whereType<String>().where((title)=>title.trim().isNotEmpty).toList():<String>[];
+   final pending=profileText('Trùng lịch — chờ xác nhận','Conflict — pending review');
+   if(peers.isEmpty)return pending;
+   return '$pending · ${profileText('Trùng với:','Overlaps with:')} ${peers.join(', ')}';
+ }
  @override Widget build(BuildContext context)=>Scaffold(
    appBar:AppBar(title:Text(profileText('Lịch cần kiểm tra','Schedule review')),actions:[
      IconButton(onPressed:()=>setState(()=>_result=_load()),icon:const Icon(Icons.refresh))]),

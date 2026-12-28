@@ -69,7 +69,8 @@ class _TeachingSchedulePageState extends State<TeachingSchedulePage>{
   }
   Widget _lesson(Map l){
     final start=_vn(DateTime.parse(l['startAt'] as String)),end=_vn(DateTime.parse(l['endAt'] as String));
-    final cancelled=l['status']=='cancelled',pending=l['status']=='pending_review',conflict=l['conflict']==true||pending;
+    final cancelled=l['status']=='cancelled',pending=l['status']=='pending_review';
+    final conflict=l['conflict']==true||pending;
     final peers=(l['conflictTitles'] as List? ?? []).whereType<String>().toList();
     final palette=Theme.of(context).colorScheme;
     final index=(l['schoolKey'] as String).codeUnits.fold<int>(0,(a,b)=>a+b)%Colors.primaries.length;
