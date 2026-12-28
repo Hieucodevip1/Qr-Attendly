@@ -159,7 +159,7 @@ class _SchoolWeekScheduleState extends State<SchoolWeekSchedule> {
       '${'ttSchoolTime'.tr}: ${schedule.timeZone}';
 
     return LayoutBuilder(builder: (context, constraints) {
-      final wide = constraints.maxWidth >= 650;
+      final wide = constraints.maxWidth >= 650 && MediaQuery.textScalerOf(context).scale(1) <= 1.5;
       final showGrid = wide && grid && !widget.todayOnly;
       return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         if(schedule.demo) ...[
@@ -199,13 +199,17 @@ class _SchoolWeekScheduleState extends State<SchoolWeekSchedule> {
               icon: Icon(showGrid ? Icons.view_agenda_outlined : Icons.view_week_outlined, size: 19),
               label: Text((showGrid ? 'ttAgenda' : 'ttGrid').tr)),
           ]),
-          if (!showGrid) Row(children: [
-            for (var i=0; i<days.length; i++) Expanded(child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 1),
-              child: _dayTile(p, days[i], dayKeys[i].tr, byDay[days[i]]!.length,
-                activeDay == days[i], today == days[i]),
-            )),
-          ]),
+          if (!showGrid) LayoutBuilder(builder: (context, bounds) {
+            final largeText = MediaQuery.textScalerOf(context).scale(1) > 1.3;
+            final columns = bounds.maxWidth >= 350 && !largeText ? 7 : 4;
+            const gap = 4.0;
+            final width = (bounds.maxWidth - gap * (columns - 1)) / columns;
+            return Wrap(spacing: gap, runSpacing: gap, children: [
+              for (var i=0; i<days.length; i++) SizedBox(width: width,
+                child: _dayTile(p, days[i], dayKeys[i].tr, byDay[days[i]]!.length,
+                  activeDay == days[i], today == days[i])),
+            ]);
+          }),
         ]), padding: const EdgeInsets.all(9)),
         if (!widget.todayOnly) const SizedBox(height: 12),
         Text(timeLabel, style: TextStyle(color: p.muted, fontSize: 12)),
@@ -309,7 +313,8 @@ class _SchoolWeekScheduleState extends State<SchoolWeekSchedule> {
           if (mounted) widget.onRefresh();
         },
         child: Padding(padding: EdgeInsets.all(compact ? 9 : 12),
-          child: compact ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          child: compact || MediaQuery.textScalerOf(context).scale(1) > 1.5
+            ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             clock, const SizedBox(height: 8), info,
             if(!row.pendingReview)Align(alignment: Alignment.centerRight, child: Icon(Icons.chevron_right, color: p.accent, size: 18)),
           ]) : Row(crossAxisAlignment: CrossAxisAlignment.start, children: [

@@ -21,3 +21,22 @@ class WorkspaceActionGrid extends StatelessWidget {
     ]);
   });
 }
+
+/// A responsive page list for detailed profile and management screens.
+class WorkspaceDetailList extends StatelessWidget {
+  final List<Widget> children;
+  const WorkspaceDetailList({super.key, required this.children});
+
+  @override
+  Widget build(BuildContext context) => SafeArea(
+        child: LayoutBuilder(builder: (context, constraints) {
+          final padding = constraints.maxWidth < 380 ? 12.0 : 20.0;
+          final side = ((constraints.maxWidth - 1000) / 2)
+              .clamp(padding, double.infinity).toDouble();
+          return ListView(
+            padding: EdgeInsets.fromLTRB(side, 16, side, 28),
+            children: children,
+          );
+        }),
+      );
+}

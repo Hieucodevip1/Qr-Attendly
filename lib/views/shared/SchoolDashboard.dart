@@ -1,4 +1,5 @@
 import 'package:qr_attendly/views/shared/WorkspaceLayout.dart';
+import 'package:qr_attendly/views/shared/WorkspaceComponents.dart';
 import 'package:qr_attendly/views/shared/SchoolAnnouncementsPage.dart';
 import 'package:qr_attendly/views/shared/UserProfilePage.dart';
 import 'package:qr_attendly/views/shared/AcademicAssistantPage.dart';
@@ -291,14 +292,7 @@ class _SchoolDashboardState extends State<SchoolDashboard> with WidgetsBindingOb
       child: InkWell(
         borderRadius:BorderRadius.circular(14),
         key: ValueKey('nav-$key'),
-        onTap: () {
-          if (index == 2 && !_lecturer && RestApiConfig.configured && widget.accountUid.isNotEmpty) {
-            Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) =>
-              AttendanceStudentPage(uid: widget.accountUid, schoolId: widget.membership.schoolId)));
-          } else {
-            setState(() => _selected = index);
-          }
-        },
+        onTap: () => _selectPage(index),
         child: wide?Container(
           padding:const EdgeInsets.symmetric(horizontal:12,vertical:13),
           decoration:BoxDecoration(color:selected?p.accentSoft:Colors.transparent,borderRadius:BorderRadius.circular(14)),
@@ -326,6 +320,18 @@ class _SchoolDashboardState extends State<SchoolDashboard> with WidgetsBindingOb
         ),
       ),
     );
+  }
+
+  void _selectPage(int index) {
+    // Both bottom navigation and the primary home action follow the same
+    // membership/archive and API availability checks.
+    if (index == 2 && !_lecturer && !_archived &&
+        RestApiConfig.configured && widget.accountUid.isNotEmpty) {
+      Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) =>
+        AttendanceStudentPage(uid: widget.accountUid, schoolId: widget.membership.schoolId)));
+    } else {
+      setState(() => _selected = index);
+    }
   }
 
   List<Widget> _page(AuthPalette p) {
@@ -459,7 +465,36 @@ class _SchoolDashboardState extends State<SchoolDashboard> with WidgetsBindingOb
       ])),
       const SizedBox(height:12),
     ],
-    WorkspaceActionGrid(children:[
+    if (!_archived && activeScan == null) ...[
+      WorkspaceActionCard(
+        key: const Key('home-primary-attendance'),
+        icon: _lecturer ? Icons.qr_code_rounded : Icons.qr_code_scanner_rounded,
+        title: _lecturer ? 'attManage'.tr : 'dashboardScan'.tr,
+        description: _lecturer
+            ? profileText('Chọn buổi dạy để mở và quản lý phiên điểm danh.', 'Choose a lesson to open and manage attendance.')
+            : profileText('Quét mã của giảng viên khi phiên điểm danh đang mở.', 'Scan your lecturer’s code during an active session.'),
+        onTap: () => _selectPage(2),
+        primary: true,
+      ),
+      const SizedBox(height: 20),
+    ],
+    Row(children: [
+      Expanded(child: Text((_lecturer ? 'dashboardTeachingToday' : 'dashboardToday').tr,
+        style: _sectionTitle(p))),
+      TextButton(onPressed: () => setState(() => _selected = 1),
+        child: Text('dashboardViewAll'.tr, style: TextStyle(color: p.accent, fontSize: 12))),
+    ]),
+    const SizedBox(height: 8),
+    if (RestApiConfig.configured)
+      SchoolSchedulePanel(uid: widget.accountUid, schoolId: widget.membership.schoolId,
+        role: widget.membership.role, todayOnly: true, schoolName: widget.schoolName)
+    else _connectionCard(p, Icons.calendar_today_outlined, 'dashboardScheduleUnavailable'.tr),
+    const SizedBox(height:20),
+    if (RestApiConfig.configured && widget.accountUid.isNotEmpty)
+      AttendanceRecordsPanel(uid:widget.accountUid,schoolId:widget.membership.schoolId,role:widget.membership.role,summaryOnly:true,independentTerm:widget.membership.academicTerm)
+    else _summaryCard(p),
+    const SizedBox(height: 22),
+    WorkspaceActionSection(title:_lecturer ? profileText('Công cụ giảng dạy','Teaching tools') : profileText('Công cụ học tập','Academic tools'),children:[
     if(RestApiConfig.configured&&widget.accountUid.isNotEmpty&&
       ['student','lecturer'].contains(widget.membership.role))...[
       _actionTile(p,Icons.support_agent_rounded,profileText('Trợ lý học tập','Academic assistant'),
@@ -487,22 +522,6 @@ class _SchoolDashboardState extends State<SchoolDashboard> with WidgetsBindingOb
         builder:(_)=>IndependentInvitePage(uid:widget.accountUid,classId:widget.membership.schoolId)))),
     ],
     ]),
-    const SizedBox(height:12),
-    if (RestApiConfig.configured && widget.accountUid.isNotEmpty)
-      AttendanceRecordsPanel(uid:widget.accountUid,schoolId:widget.membership.schoolId,role:widget.membership.role,summaryOnly:true,independentTerm:widget.membership.academicTerm)
-    else _summaryCard(p),
-    const SizedBox(height: 22),
-    Row(children: [
-      Expanded(child: Text((_lecturer ? 'dashboardTeachingToday' : 'dashboardToday').tr,
-        style: _sectionTitle(p))),
-      TextButton(onPressed: () => setState(() => _selected = 1),
-        child: Text('dashboardViewAll'.tr, style: TextStyle(color: p.accent, fontSize: 12))),
-    ]),
-    const SizedBox(height: 8),
-    if (RestApiConfig.configured)
-      SchoolSchedulePanel(uid: widget.accountUid, schoolId: widget.membership.schoolId,
-        role: widget.membership.role, todayOnly: true, schoolName: widget.schoolName)
-    else _connectionCard(p, Icons.calendar_today_outlined, 'dashboardScheduleUnavailable'.tr),
     const SizedBox(height: 20),
     _actionTile(p, Icons.event_busy_outlined, (_lecturer ? 'attLeaveRequests' : 'dashboardLeave').tr, _openLeave),
     const SizedBox(height: 12),
@@ -559,10 +578,13 @@ class _SchoolDashboardState extends State<SchoolDashboard> with WidgetsBindingOb
     ])),
     const SizedBox(height: 16),
     if(RestApiConfig.configured)...[
-      _actionTile(p,Icons.person_outline,profileText('Thông tin cá nhân','Personal profile'),()=>Navigator.of(context).push<void>(
-        MaterialPageRoute(builder:(_)=>UserProfilePage(uid:widget.accountUid)))),
-      _actionTile(p,Icons.warning_amber,profileText('Lịch cần kiểm tra','Schedule review'),()=>Navigator.of(context).push<void>(
-        MaterialPageRoute(builder:(_)=>TimetableReviewPage(uid:widget.accountUid,schoolId:widget.membership.schoolId,role:widget.membership.role)))),
+      WorkspaceActionGrid(children:[
+        _actionTile(p,Icons.person_outline,profileText('Thông tin cá nhân','Personal profile'),()=>Navigator.of(context).push<void>(
+          MaterialPageRoute(builder:(_)=>UserProfilePage(uid:widget.accountUid)))),
+        _actionTile(p,Icons.warning_amber,profileText('Lịch cần kiểm tra','Schedule review'),()=>Navigator.of(context).push<void>(
+          MaterialPageRoute(builder:(_)=>TimetableReviewPage(uid:widget.accountUid,schoolId:widget.membership.schoolId,role:widget.membership.role)))),
+      ]),
+      const SizedBox(height: 12),
     ],
     _actionTile(p, Icons.swap_horiz_rounded, 'dashboardSwitchSchool'.tr, widget.onSwitchSchool,
       key: const Key('account-switch-school')),
@@ -603,25 +625,7 @@ class _SchoolDashboardState extends State<SchoolDashboard> with WidgetsBindingOb
   );
 
   Widget _actionTile(AuthPalette p, IconData icon, String label, VoidCallback onTap, {Key? key}) =>
-      Material(
-        color: p.panel,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18),
-          side: BorderSide(color: p.border)),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          key: key,
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.all(14),
-            child: Row(children: [
-              _tileIcon(p, icon),
-              const SizedBox(width: 12),
-              Expanded(child: Text(label, style: TextStyle(color: p.ink, fontWeight: FontWeight.w700))),
-              Icon(Icons.chevron_right_rounded, color: p.muted),
-            ]),
-          ),
-        ),
-      );
+      WorkspaceActionCard(key: key, icon: icon, title: label, onTap: onTap);
 
   void _openLeave() {
     if (RestApiConfig.configured && widget.accountUid.isNotEmpty) {
