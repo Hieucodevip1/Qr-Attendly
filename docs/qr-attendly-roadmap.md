@@ -106,6 +106,8 @@ Không deploy rules hoặc dữ liệu lên Firebase production trong bản UI n
 - `feature/onboarding-assistant`: hướng dẫn đăng nhập trường/cá nhân, đăng ký,
   lựa chọn và bỏ qua; ghi nhớ trên thiết bị, mở lại từ màn hình chào hoặc
   Cài đặt. Không tự cấp quyền camera/thông báo. [Hướng dẫn](onboarding-assistant.md).
-- `feature/smart-academic-assistant`: dự kiến trợ lý hỏi đáp dữ liệu học tập,
-  chỉ đọc theo quyền; lỗi trợ lý không làm gián đoạn chức năng khác.
+- `feature/smart-academic-assistant`: trợ lý hỏi đáp tiếng Việt/Anh về
+  điểm danh theo học kỳ/môn và lịch hôm nay/tuần này; chỉ đọc API đã được
+  phân quyền, không dự đoán số liệu thiếu hay chỉnh sửa kết quả. Phiên bản
+  đầu cho sinh viên/giảng viên, không dùng AI bên ngoài. [Hướng dẫn](smart-academic-assistant.md).
 - Kiểm thử và tích hợp từng nhánh vào dev khi CI xanh, không thay đổi main.

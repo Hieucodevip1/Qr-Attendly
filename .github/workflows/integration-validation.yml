@@ -13,6 +13,7 @@ on:
       - feature/realistic-school-demo
       - feature/timetable-conflict-display
       - feature/onboarding-assistant
+      - feature/smart-academic-assistant
 
 permissions:
   contents: read

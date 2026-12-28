@@ -1,4 +1,6 @@
 import 'package:qr_attendly/views/shared/UserProfilePage.dart';
+import 'package:qr_attendly/views/shared/AcademicAssistantPage.dart';
+import 'package:qr_attendly/services/AcademicAssistantService.dart';
 import 'package:qr_attendly/views/shared/TimetableReviewPage.dart';
 import 'package:qr_attendly/views/shared/SchoolAccountSignIn.dart';
 import 'package:qr_attendly/views/shared/SmartTimetableImportPage.dart';
@@ -411,6 +413,17 @@ class _SchoolDashboardState extends State<SchoolDashboard> with WidgetsBindingOb
       ),
     ]),
     const SizedBox(height: 20),
+    if(RestApiConfig.configured&&widget.accountUid.isNotEmpty&&
+      ['student','lecturer'].contains(widget.membership.role))...[
+      _actionTile(p,Icons.support_agent_rounded,profileText('Trợ lý học tập','Academic assistant'),
+        ()=>Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>AcademicAssistantPage(
+          schoolName:widget.schoolName,service:AcademicAssistantService(
+            uid:widget.accountUid,schoolId:widget.membership.schoolId,role:widget.membership.role,
+            weekOffset:widget.membership.academicTerm?.currentWeek??0,
+          ),
+        ))),key:const Key('academic-assistant')),
+      const SizedBox(height:12),
+    ],
     if(_lecturer&&RestApiConfig.configured&&widget.accountUid.isNotEmpty)...[
       _actionTile(p,Icons.calendar_month_outlined,'teachingScheduleTitle'.tr,()=>Navigator.of(context).push<void>(MaterialPageRoute(
         builder:(_)=>TeachingSchedulePage(uid:widget.accountUid)))),
