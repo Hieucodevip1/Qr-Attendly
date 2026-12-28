@@ -293,7 +293,18 @@ function createFirestoreRepository(db, now = () => new Date(), lookupNames=async
         const item=sessionDto(row.id,row.data);
         return item?[{...item,status:'pending_review',reason:'TIMETABLE_CONFLICT'}]:[];
       });
+      // Connector health is display metadata, not authorization. If telemetry
+      // is unavailable, keep the already authorized cached timetable visible.
+      let schoolSyncStale=false;
+      if(config.data().provider==='school_api'){
+        try{
+          const state=(await db.collection('school_api_sync').doc(schoolId).get()).data();
+          const last=millis(state?.lastSuccessAt);
+          schoolSyncStale=!Number.isFinite(last)||serverInstant-last>15*60000||state?.status==='error'||state?.hasMore===true;
+        }catch(_){schoolSyncStale=true;}
+      }
       return {source:config.data().mode,items,
+        ...(schoolSyncStale?{schoolSyncStale:true}:{}),
         ...(reviewItems.length?{reviewItems}:{}),
         ...(held.truncated?{reviewTruncated:true}:{}),
         ...(held.unavailable?{reviewUnavailable:true}:{}),

@@ -9,6 +9,7 @@ const {accountOpen,controlRef}=require('./account-state.cjs');
 const workers=Object.freeze({
   'lesson-reminders':8,
   'school-api-sync':20,
+  'school-attendance-sync':20,
   'account-deletion':20,
   'notification-push':null,
   'independent-push':null,
@@ -61,7 +62,7 @@ function workerStatus(id,data,now){
   return {id,status:stale?'stale':state,scheduled:limit!==null,
     lastAttemptAt:iso(data?.startedAt),lastFinishedAt:iso(data?.finishedAt),lastSuccessAt:iso(data?.lastSuccessAt),
     failed:count(data?.failed),truncated:data?.truncated===true,
-    ...(id==='school-api-sync'&&typeof data?.configured==='number'?{configured:count(data.configured)}:{})};
+    ...(['school-api-sync','school-attendance-sync'].includes(id)&&typeof data?.configured==='number'?{configured:count(data.configured)}:{})};
 }
 
 function createOperationsRepository(db,now=()=>new Date()){

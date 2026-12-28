@@ -15,6 +15,7 @@ on:
       - feature/onboarding-assistant
       - feature/smart-academic-assistant
       - feature/advanced-system-resilience
+      - feature/school-api-resilience
 
 permissions:
   contents: read
@@ -90,6 +91,14 @@ jobs:
           --config firebase.account-v2-dev.json
           --only auth,firestore,functions
           "node functions/test/security-emulator-smoke.cjs"
+
+      - name: Test school API resilience and durable attendance outbox
+        run: >-
+          firebase emulators:exec
+          --project demo-qr-attendly
+          --config firebase.account-v2-dev.json
+          --only auth,firestore
+          "node functions/test/school-api-resilience-emulator.cjs"
 
       - name: Verify closed staging Firestore rules with synthetic accounts
         run: |

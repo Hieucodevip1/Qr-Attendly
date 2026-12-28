@@ -366,12 +366,17 @@ test('school API queued sync isolates outage, preserves previously published tim
   assert.ok(f.docs.has('schools/actual/timetable_sessions/'+id));
   assert.ok(f.docs.has('schools/second/timetable_sessions/'+id));
   assert.equal((await f.repo.teachingSchedule('teacher',parseTeachingWeek({weekStart:'2027-01-04'}))).items.length,1);
+  const cached=await f.repo.schedule('teacher','actual','lecturer',1);
+  assert.equal(cached.schoolSyncStale,true);assert.equal(cached.items[0].id,id);
   f.docs.set('users/admin/school_admins/actual',{schoolId:'actual',role:'school_admin',status:'active'});
   const s=await f.repo.schoolApiAdmin('admin','actual','status');assert.equal(s.status,'error');assert.equal(s.errorCode,'SCHOOL_API_UNAVAILABLE');
   assert.equal('lease'in s,false);assert.equal('token'in s,false);
   assert.equal((await f.repo.schoolApiAdmin('admin','actual','request')).requestPending,true);
   const requested=[];
   const next=events.concat(schoolApiEvent(3,'lesson',{...schoolApiLesson,id:'stat-fri-1',startAt:'2027-01-08T08:00:00+07:00',endAt:'2027-01-08T10:00:00+07:00'}));
+  const blocked=await runSchoolSync(f.db,schoolApiConfig(),{now:f.now,fetcher:fetchSchool('actual',next,{requested})});
+  assert.equal(blocked.status,'skipped');assert.deepEqual(requested,[]);
+  f.advance(new Date(+f.docs.get('school_api_sync/actual').retryAt+1).toISOString());
   const retry=await runSchoolSync(f.db,schoolApiConfig(),{now:f.now,fetcher:fetchSchool('actual',next,{requested})});
   assert.equal(retry.status,'success');assert.equal(retry.cursor,3);assert.deepEqual(requested,[2]);
   assert.equal(f.docs.get('school_api_sync/actual').lessonsCreated,2);

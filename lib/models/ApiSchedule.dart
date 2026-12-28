@@ -93,14 +93,14 @@ class ApiScheduleSession {
 class ApiSchedule {
   final String schoolId, role, source;
   final List<ApiScheduleSession> sessions,reviewSessions;
-  final bool reviewTruncated,reviewUnavailable;
+  final bool reviewTruncated,reviewUnavailable,schoolSyncStale;
   final String? timeZone, weekStart, weekEnd;
   final bool truncated,archived;
   final int? termWeeks,termWeek,currentTermWeek;
   final DateTime? serverNow;
   const ApiSchedule({
     required this.schoolId, required this.role, required this.source, required this.sessions,
-    this.reviewSessions=const [],this.reviewTruncated=false,this.reviewUnavailable=false,
+    this.reviewSessions=const [],this.reviewTruncated=false,this.reviewUnavailable=false,this.schoolSyncStale=false,
     this.timeZone, this.weekStart, this.weekEnd, this.truncated = false,this.serverNow,this.termWeeks,this.termWeek,this.currentTermWeek,this.archived=false,
   });
 
@@ -157,7 +157,7 @@ class ApiSchedule {
       throw const FormatException('Invalid term week.');
     return ApiSchedule(schoolId: expectedSchool, role: expectedRole,
       source: source as String, sessions: List.unmodifiable(sessions),
-      reviewSessions:List.unmodifiable(review),reviewTruncated:json['reviewTruncated']==true,reviewUnavailable:reviewUnavailable,
+      reviewSessions:List.unmodifiable(review),reviewTruncated:json['reviewTruncated']==true,reviewUnavailable:reviewUnavailable,schoolSyncStale:json['schoolSyncStale']==true,
       timeZone: json['timeZone'] as String?, weekStart: json['weekStart'] as String?,
       weekEnd: json['weekEnd'] as String?, truncated: json['truncated'] == true,
       serverNow: DateTime.tryParse(json['serverNow']?.toString()??'')?.toUtc(),

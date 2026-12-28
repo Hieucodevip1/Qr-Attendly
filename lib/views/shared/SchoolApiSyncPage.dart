@@ -50,6 +50,8 @@ class _SchoolApiSyncPageState extends State<SchoolApiSyncPage>{
   Widget build(BuildContext context){
     final status=_status,configured=status?['configured']==true;
     final colors=Theme.of(context).colorScheme;
+    final delivery=status?['attendance'];
+
     return Scaffold(appBar:AppBar(title:Text('schoolApiTitle'.tr),actions:[
       IconButton(onPressed:_busy?null:()=>_load(),icon:const Icon(Icons.refresh),tooltip:'workspaceRefresh'.tr)
     ]),body:SafeArea(child:Center(child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:650),
@@ -73,6 +75,8 @@ class _SchoolApiSyncPageState extends State<SchoolApiSyncPage>{
               _row('schoolApiLessonsCancelled',status['lessonsCancelled']),
               _row('schoolApiPastSkipped',status['pastSkipped']),
               if(status['hasMore']==true)Text('schoolApiBacklog'.tr),
+              if(status['stale']==true)Text('schoolApiStale'.tr,style:TextStyle(color:colors.error)),
+              if(status['circuitState']=='open')Text('schoolApiCircuitOpen'.tr,style:TextStyle(color:colors.error)),
               if(status['requestPending']==true)Text('schoolApiQueued'.tr),
               if(status['errorCode']!=null)...[
                 const Divider(),Text(_errorText(status['errorCode']),style:TextStyle(color:colors.error)),
@@ -81,6 +85,17 @@ class _SchoolApiSyncPageState extends State<SchoolApiSyncPage>{
               ],
             ]else Padding(padding:const EdgeInsets.only(top:12),child:Text('schoolApiSetupHint'.tr)),
           ]))),
+          if(delivery is Map)...[
+            Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+              Text('schoolApiAttendanceDelivery'.tr,style:Theme.of(context).textTheme.titleMedium),
+              if(delivery['enabled']!=true)Text('schoolApiAttendancePaused'.tr),
+              _row('schoolApiAttendanceLastSuccess',_date(delivery['lastSuccessAt'])),
+              if(delivery['pending']==true)Text('schoolApiAttendancePending'.tr),
+              if(delivery['needsReview']==true)Text('schoolApiAttendanceReview'.tr,style:TextStyle(color:colors.error)),
+              if(delivery['circuitState']=='open')Text('schoolApiCircuitOpen'.tr),
+              if(delivery['retryAt']!=null)_row('schoolApiRetry',_date(delivery['retryAt'])),
+            ]))),
+          ],
           if(configured)FilledButton.icon(onPressed:_busy||status['requestPending']==true?null:()=>_load(request:true),
             icon:const Icon(Icons.sync_rounded),label:Text('schoolApiRequest'.tr)),
           const SizedBox(height:12),Text('schoolApiCredentialHint'.tr,style:Theme.of(context).textTheme.bodySmall),

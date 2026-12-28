@@ -104,7 +104,7 @@ test('status REST checks authenticated identity, blocks three non-platform roles
   assert.equal((await request('platform',{},'POST')).status,405);
   const result=await request('platform');
   assert.equal(result.status,200);
-  assert.equal(result.body.items.length,5);
+  assert.equal(result.body.items.length,6);
   assert.equal(result.body.items.find(i=>i.id==='school-api-sync').status,'unknown');
   assert.deepEqual(result.body.deletionQueue,{count:50,truncated:true});
   assert.deepEqual(result.body.connectorErrors,{count:1,truncated:false});

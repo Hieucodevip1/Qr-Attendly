@@ -3,6 +3,7 @@ const {accountOpen,controlRef}=require('./account-state.cjs');
 const {scopeRef,independentId,assertTermWritable,termArchived}=require('./class-scope.cjs');
 const {AttendanceError,newRound,roundView,active,verifyQr,verifyLocation,deviceKey,recordStatus,millis,graceMinutes,attendanceBounds}=require('./attendance.cjs');
 const {writeNotification,activeRecipients}=require('./notifications.cjs');
+const {prepareAttendanceOutbox}=require('./school-attendance-outbox.cjs');
 const error=(status,code,message)=>{throw new AttendanceError(status,code,message);};
 
 function createAttendanceRepository(db,now=()=>new Date()) {
@@ -61,10 +62,13 @@ function createAttendanceRepository(db,now=()=>new Date()) {
         const distance=verifyLocation(round,data);
         const status=recordStatus(round,instant);
         const recordedAt=new Date(instant);
+        const outbox=await prepareAttendanceOutbox(tx,db,{schoolId,uid,member,lesson,lessonId:round.lessonId,
+          roundId:data.token.sessionId,status,kind,recordedAt});
         // No exact student coordinates or raw device IDs are retained.
         tx.create(recordRef,{uid,status,kind,recordedAt,distanceMeters:distance,
           accuracyMeters:Math.round(data.accuracy),method:'qr_gps'});
         tx.create(deviceRef,{uid});
+        if(outbox)tx.create(outbox.ref,outbox.data);
         return {schoolId,lessonId:round.lessonId,lessonTitle:String(lesson.title||''),
           sessionId:data.token.sessionId,kind,status,recordedAt:recordedAt.toISOString(),alreadyRecorded:false};
       }

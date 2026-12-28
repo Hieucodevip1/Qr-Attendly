@@ -342,6 +342,7 @@ function createApiHandler({verifyToken, repository, onError = () => {}, performa
         ...(schedule.reviewItems?.length?{reviewItems:schedule.reviewItems}:{}),
         ...(schedule.reviewTruncated?{reviewTruncated:true}:{}),
         ...(schedule.reviewUnavailable?{reviewUnavailable:true}:{}),
+        ...(schedule.schoolSyncStale?{schoolSyncStale:true}:{}),
         ...(schedule.timeZone ? {timeZone:schedule.timeZone,weekStart:schedule.weekStart,weekEnd:schedule.weekEnd} : {}),
         ...(schedule.truncated ? {truncated:true} : {}),
         ...(schedule.serverNow ? {serverNow:schedule.serverNow} : {}),

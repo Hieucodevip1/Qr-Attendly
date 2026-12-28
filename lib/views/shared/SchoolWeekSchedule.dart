@@ -211,6 +211,8 @@ class _SchoolWeekScheduleState extends State<SchoolWeekSchedule> {
         Text(timeLabel, style: TextStyle(color: p.muted, fontSize: 12)),
         if (schedule.truncated) Padding(padding: const EdgeInsets.only(top: 4),
           child: Text('ttTruncated'.tr, style: TextStyle(color: p.muted))),
+        if(schedule.schoolSyncStale)
+          _banner(p,'schoolApiStale'.tr),
         if(schedule.reviewTruncated||schedule.reviewUnavailable)
           _banner(p,(schedule.reviewUnavailable?'ttReviewUnavailable':'ttReviewTruncated').tr),
         const SizedBox(height: 12),

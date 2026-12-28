@@ -7,6 +7,7 @@ const {independentId}=require('./class-scope.cjs');
 const {readScheduleLock,touchScheduleLock}=require('./teaching-schedule.cjs');
 const {writeNotification,activeRecipients}=require('./notifications.cjs');
 const {parseOfficialProfile,authProviderOk}=require('./user-profiles.cjs');
+const {timeoutMs,parseEndpoint,unavailable,failurePolicy,successPolicy,cooling,probeState,mapSchools,readJson}=require('./school-api-policy.cjs');
 const provider='school_api',pendingPrefix='api-pending-';
 const hash=s=>createHash('sha256').update(s).digest('hex');
 const fail=(status,code,message)=>{throw new TimetableError(status,code,message);};
@@ -88,33 +89,27 @@ function parseConfigs(raw){
   const configs=[];let invalidCount=0;
   for(const c of input){
     try{
-      if(!fields(c,['schoolId','url','token'])||!schoolIdOk(c.schoolId)||counts.get(c.schoolId)!==1||
-        typeof c.token!=='string'||c.token.length<24||c.token.length>4096||!/^[\x21-\x7e]+$/.test(c.token)||
-        typeof c.url!=='string'||c.url.length>1000)throw Error();
-      const u=new URL(c.url);
-      if(u.protocol!=='https:'||u.username||u.password||u.search||u.hash||u.port||
-        !/^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i.test(u.hostname)||/^\d+(?:\.\d+)+$/.test(u.hostname)||
-        /(?:^|\.)(localhost|local|internal|test|invalid)$/i.test(u.hostname))throw Error();
-      configs.push({schoolId:c.schoolId,url:u.href,token:c.token});
+      if(!fields(c,['schoolId','url','token','timeoutMs','attendance'])||!schoolIdOk(c.schoolId)||counts.get(c.schoolId)!==1)throw Error();
+      const inbound=parseEndpoint(c);
+      // A bad optional outbound config must not disable a valid timetable feed.
+      let attendance;
+      if(c.attendance!==undefined){
+        try{
+          if(!fields(c.attendance,['url','token','timeoutMs']))throw Error();
+          attendance=parseEndpoint(c.attendance);
+        }catch(_){invalidCount++;}
+      }
+      configs.push({schoolId:c.schoolId,...inbound,...(attendance?{attendance}:{})});
     }catch(_){invalidCount++;}
   }
   return {configs,invalidCount};
 }
 async function fetchFeed(config,after,fetcher=globalThis.fetch){
   const url=new URL(config.url);url.searchParams.set('after',String(after));url.searchParams.set('limit','20');
-  const signal=AbortSignal.timeout(8000);
+  const signal=AbortSignal.timeout(timeoutMs(config.timeoutMs)??5000);
   let resp;try{resp=await fetcher(url,{method:'GET',headers:{Authorization:'Bearer '+config.token,Accept:'application/json'},
-    redirect:'error',signal});}catch(_){fail(503,'SCHOOL_API_UNAVAILABLE','School API unavailable.');}
-  if(!resp.ok||!resp.body||!/^application\/json(?:\s*;|$)/i.test(resp.headers.get('content-type')||''))
-    fail(503,'SCHOOL_API_UNAVAILABLE','School API unavailable.');
-  const reader=resp.body.getReader(),chunks=[];let bytes=0;
-  try{
-    for(;;){const {done,value}=await reader.read();if(done)break;
-      bytes+=value.byteLength;if(bytes>512*1024){await reader.cancel();invalid();}chunks.push(Buffer.from(value));
-    }
-  }catch(e){if(e instanceof TimetableError)throw e;fail(503,'SCHOOL_API_UNAVAILABLE','School API unavailable.');}
-  let raw;try{raw=JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch(_){invalid();}
-  return parseFeed(raw,config.schoolId,after);
+    redirect:'error',signal});}catch(_){throw unavailable();}
+  return parseFeed(await readJson(resp,512*1024,invalid),config.schoolId,after);
 }
 function projectionFields(l){
   return {title:l.title,room:l.room,courseCode:l.courseCode,semester:l.semester,...metadataDto(l),
@@ -157,7 +152,14 @@ async function applyMembers(tx,db,school,rows,stamp){
 async function applyLesson(tx,db,school,data,stamp){
   const schoolId=school.id,id=lessonId(data.id),ref=school.collection('timetable_sessions').doc(id),old=(await tx.get(ref)).data();
   const signature=hash(JSON.stringify(data));
-  if(old){if(old.provider!==provider||old.externalHash!==signature)review();return 'unchanged';}
+  const link=stateRef(db,schoolId).collection('lesson_links').doc(id);
+  if(old){
+    if(old.schoolId!==schoolId||old.provider!==provider||old.externalHash!==signature)review();
+    const existing=(await tx.get(link)).data();
+    if(existing&&(existing.schoolId!==schoolId||existing.localLessonId!==id||existing.externalLessonId!==data.id))review();
+    if(!existing)tx.create(link,{schoolId,localLessonId:id,externalLessonId:data.id});
+    return 'unchanged';
+  }
   if(data.fields.endAt<=stamp)return 'past';
   if(data.fields.startAt.getTime()>stamp.getTime()+370*86400000)review();
   const assigned=[{id:data.lecturerId,role:'lecturer'},...data.studentIds.map(id=>({id,role:'student'}))];
@@ -174,8 +176,10 @@ async function applyLesson(tx,db,school,data,stamp){
   if(new Set(linked.map(l=>l.uid)).size!==linked.length)review();
   const lecturerUid=links[0].uid??pendingUid(schoolId,data.lecturerId),studentUids=links.slice(1).filter(l=>l.uid).map(l=>l.uid);
   const lock=links[0].uid?await readScheduleLock(tx,db,lecturerUid):null;
+  if((await tx.get(link)).exists)review();
   // The school is authoritative. Imported overlaps are retained for review in
   // the aggregate calendar; existing manual writes still check the shared lock.
+  tx.create(link,{schoolId,localLessonId:id,externalLessonId:data.id});
   tx.create(ref,{...data.fields,schoolId,lecturerUid,studentUids,source:'manual',provider,externalHash:signature,importedAt:stamp});
   for(const l of links){
     if(l.uid)tx.create(projection(school,l.uid,l.role,id),data.fields);
@@ -339,10 +343,13 @@ async function claimSchoolProvider(db,identity,schoolId,now=()=>new Date()){
   if(!result.length)fail(409,'SCHOOL_LINK_UNAVAILABLE','School identity is unavailable or already linked. Contact the school.');
   return {linked:result,partial:result.some(r=>r.pending)};
 }
-function statusDto(id,s){
+function statusDto(id,s,stamp,attendance=null){
   return {schoolId:id,configured:s?.configured===true,status:s?.status||'unconfigured',cursor:s?.cursor||0,
     memberChanges:s?.memberChanges||0,lessonsCreated:s?.lessonsCreated||0,lessonsCancelled:s?.lessonsCancelled||0,pastSkipped:s?.pastSkipped||0,
     lastAttemptAt:iso(s?.lastAttemptAt),lastSuccessAt:iso(s?.lastSuccessAt),lastAppliedAt:iso(s?.lastAppliedAt),
+    circuitState:s?.circuitState||'closed',consecutiveFailures:s?.failures||0,
+    stale:s?.configured===true&&(!iso(s.lastSuccessAt)||stamp.getTime()-millis(s.lastSuccessAt)>15*60000||s.status==='error'||s.hasMore===true),
+    ...(attendance?{attendance}:{}),
     requestedAt:iso(s?.requestedAt),requestPending:s?.requestPending===true,retryAt:iso(s?.retryAt),errorCode:s?.errorCode||null,hasMore:s?.hasMore===true};
 }
 function createSchoolApiAdmin(db,now=()=>new Date()){
@@ -356,13 +363,21 @@ function createSchoolApiAdmin(db,now=()=>new Date()){
       if(!(grant?.role==='school_admin'&&grant.status==='active'&&grant.schoolId===schoolId)&&
         !(legacy?.role==='admin'&&legacy.schoolId===schoolId))fail(403,'SCHOOL_ADMIN_REQUIRED','School administrator required.');
       if(!activeSchool(root.data()))fail(404,'SCHOOL_UNAVAILABLE','School not available.');
-      if(action==='status')return statusDto(schoolId,old);
+      const stamp=now(),setting=(await tx.get(ref.collection('settings').doc('attendance'))).data();
+      let attendance=null;
+      if(setting){
+        const queue=ref.collection('attendance_outbox');
+        const pending=(await tx.get(queue.where('state','==','pending').limit(1))).docs.length>0;
+        const needsReview=(await tx.get(queue.where('state','==','dead_letter').limit(1))).docs.length>0;
+        attendance={enabled:setting.enabled===true,status:setting.status||'unknown',circuitState:setting.circuitState||'closed',
+          pending,needsReview,lastSuccessAt:iso(setting.lastSuccessAt),retryAt:iso(setting.retryAt)};
+      }
+      if(action==='status')return statusDto(schoolId,old,stamp,attendance);
       if(action!=='request'||old?.configured!==true)fail(409,'SYNC_NOT_CONFIGURED','School API not configured.');
-      const stamp=now();
       if(Number.isFinite(millis(old.requestedAt))&&stamp.getTime()-millis(old.requestedAt)<60000)
-        return statusDto(schoolId,old);
+        return statusDto(schoolId,old,stamp,attendance);
       tx.update(ref,{requestedAt:stamp,requestedBy:uid,requestPending:true});
-      return statusDto(schoolId,{...old,requestedAt:stamp,requestPending:true});
+      return statusDto(schoolId,{...old,requestedAt:stamp,requestPending:true},stamp,attendance);
     });
   };
 }
@@ -371,26 +386,26 @@ async function runSchoolSync(db,config,{now=()=>new Date(),fetcher=globalThis.fe
   const acquired=await db.runTransaction(async tx=>{
     const [s,root]=await tx.getAll(ref,schoolRef(db,id)),old=s.data()||{};
     if(!activeSchool(root.data()))return null;
-    if(millis(old.leaseUntil)>start.getTime()||(millis(old.retryAt)>start.getTime()&&!old.requestPending))return null;
+    if(millis(old.leaseUntil)>start.getTime()||cooling(old,start))return null;
     tx.set(ref,{configured:true,status:'running',cursor:old.cursor||0,lease,leaseUntil:new Date(start.getTime()+5*60000),
-      lastAttemptAt:start,requestPending:false,errorCode:null},{merge:true});
+      lastAttemptAt:start,requestPending:false,errorCode:null,circuitState:probeState(old)},{merge:true});
     return {cursor:old.cursor||0,failures:old.failures||0};
   });
   if(!acquired)return {schoolId:id,status:'skipped'};
-  let cursor=acquired.cursor,hasMore=false,errorCode=null;
+  let cursor=acquired.cursor,hasMore=false,errorCode=null,retryAfter=null;
   try{
     for(let page=0;page<maxPages;page++){
       const data=await fetchFeed(config,cursor,fetcher);hasMore=data.hasMore;
       for(const event of data.events){await applyEvent(db,id,lease,data.timeZone,event,now);cursor=event.sequence;}
       if(!hasMore)break;
     }
-  }catch(e){errorCode=e instanceof TimetableError?e.code:'SYNC_INTERNAL';}
-  const finish=now(),failures=errorCode?Math.min(10,acquired.failures+1):0;
+  }catch(e){errorCode=e instanceof TimetableError?e.code:'SYNC_INTERNAL';retryAfter=e.retryAfter;}
+  const finish=now();
   await db.runTransaction(async tx=>{
     const s=(await tx.get(ref)).data();
     if(s?.lease!==lease)return;
-    tx.update(ref,{status:errorCode?'error':'success',lease:null,leaseUntil:finish,errorCode,failures,hasMore,
-      retryAt:errorCode?new Date(finish.getTime()+Math.min(60,2**failures)*60000):null,
+    tx.update(ref,{status:errorCode?'error':'success',lease:null,leaseUntil:finish,errorCode,hasMore,
+      ...(errorCode?failurePolicy(id,acquired,finish,retryAfter):successPolicy()),
       ...(errorCode?{}:{lastSuccessAt:finish})});
   });
   return {schoolId:id,status:errorCode?'error':'success',cursor,errorCode};
@@ -414,15 +429,11 @@ async function drainSchoolClaims(db,schoolId,now=()=>new Date()){
   return failed;
 }
 async function runSchoolSyncs(db,configs,options={}){
-  const results=[];
-  for(let i=0;i<configs.length;i+=4){
-    results.push(...await Promise.all(configs.slice(i,i+4).map(async c=>{
-      let result;
-      try{result=await runSchoolSync(db,c,options);}catch(_){result={schoolId:c.schoolId,status:'error',errorCode:'SYNC_INTERNAL'};}
-      try{result.backfillFailures=await drainSchoolClaims(db,c.schoolId,options.now);}catch(_){result.backfillFailures=1;}
-      return result;
-    })));
-  }
-  return results;
+  return mapSchools(configs,async c=>{
+    let result;
+    try{result=await runSchoolSync(db,c,options);}catch(_){result={schoolId:c.schoolId,status:'error',errorCode:'SYNC_INTERNAL'};}
+    try{result.backfillFailures=await drainSchoolClaims(db,c.schoolId,options.now);}catch(_){result.backfillFailures=1;}
+    return result;
+  });
 }
 module.exports={parseFeed,parseConfigs,fetchFeed,runSchoolSync,runSchoolSyncs,createSchoolApiAdmin,claimMemberships,claimSchoolProvider,emailKey,lessonId};

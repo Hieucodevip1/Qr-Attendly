@@ -4,6 +4,7 @@ const {onDocumentCreated} = require('firebase-functions/v2/firestore');
 const {onSchedule} = require('firebase-functions/v2/scheduler');
 const {defineSecret}=require('firebase-functions/params');
 const {parseConfigs,runSchoolSyncs}=require('./src/school-api-integration.cjs');
+const {runSchoolAttendanceSyncs}=require('./src/school-attendance-outbox.cjs');
 const schoolApiSecret=defineSecret('QR_SCHOOL_API_CONFIG');
 const {getMessaging} = require('firebase-admin/messaging');
 const {deliverNotification,runReminders} = require('./src/notifications.cjs');
@@ -90,6 +91,22 @@ exports.qrSchoolApiSync=onSchedule({
     const backfillFailed=result.reduce((n,r)=>n+(r.backfillFailures||0),0);
     if(backfillFailed)console.warn('School API account backfill failures:',backfillFailed);
     return {failed:failed+backfillFailed+invalidCount,configured:configs.length};
+  },{summarize:r=>r});
+});
+
+// Separate scheduler and leases: a failing school attendance endpoint cannot
+// block schedule imports or QR check-in. No external delivery in emulators.
+exports.qrSchoolAttendanceSync=onSchedule({
+  schedule:'every 5 minutes',timeZone:'UTC',region:'asia-southeast1',
+  maxInstances:1,timeoutSeconds:540,memory:'512MiB',secrets:local?[]:[schoolApiSecret],
+},async()=>{
+  if(local)return;
+  const db=getFirestore();
+  await monitorWorker(db,'school-attendance-sync',async()=>{
+    const {configs,invalidCount}=parseConfigs(schoolApiSecret.value());
+    const results=await runSchoolAttendanceSyncs(db,configs);
+    const failed=results.filter(r=>['error','review','retry','lease_lost'].includes(r.status)).length;
+    return {failed:failed+invalidCount,configured:configs.filter(c=>c.attendance).length};
   },{summarize:r=>r});
 });
 

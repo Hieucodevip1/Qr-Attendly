@@ -40,6 +40,9 @@ async function main(){
     ['users/'+student+'/profile/current']:{displayName:'Synthetic Student'},
     ['push_devices/security-test']:{uid:student,marker:'synthetic-only'},
     ['school_api_sync/'+school]:{marker:'synthetic-only'},
+    ['school_api_sync/'+school+'/attendance_outbox/security-test']:{marker:'synthetic-only'},
+    ['school_api_sync/'+school+'/lesson_links/security-test']:{marker:'synthetic-only'},
+    ['school_api_sync/'+school+'/settings/attendance']:{enabled:false},
     ['school_api_identity_index/security-test/grants/security-test']:{marker:'synthetic-only'},
     ['system_health/security-test']:{marker:'synthetic-only'},
     ['demo_credentials/security-test']:{marker:'synthetic-only'},
@@ -115,12 +118,17 @@ async function main(){
     ['push tokens private','push_devices/security-test',platform,403],
     ['school API roster private',root+'/school_api_members/security-test',rep,403],
     ['school API sync private','school_api_sync/'+school,platform,403],
+    ['outbound receipts private','school_api_sync/'+school+'/attendance_outbox/security-test',rep,403],
+    ['official lesson mapping private','school_api_sync/'+school+'/lesson_links/security-test',lecturer,403],
+    ['outbound connector settings private','school_api_sync/'+school+'/settings/attendance',platform,403],
     ['school identity index private','school_api_identity_index/security-test/grants/security-test',rep,403],
     ['worker health private','system_health/security-test',platform,403],
     ['demo credential private','demo_credentials/security-test',platform,403],
     ['demo alias index private','demo_login_index/security-test',student,403],
     ['account controls private','account_controls/'+student,student,403],
   ])await read(label,path,actor,expected);
+  await commit('forged outbound receipt blocked',student,403,[create('school_api_sync/'+school+'/attendance_outbox/forged',{state:'pending'})]);
+  await commit('school representative cannot enable external export',rep,403,[update('school_api_sync/'+school+'/settings/attendance',{enabled:true})]);
   await commit('legacy profile self mutation blocked',student,403,[update('students/'+student,{name:'Synthetic Edit'})]);
   await commit('legacy attendance mutation blocked',lecturer,403,[update('session_attendance/security-old',{closed:true})]);
   await commit('legacy course mutation blocked',student,403,[update('courses/security-old',{title:'Synthetic Edit'})]);
