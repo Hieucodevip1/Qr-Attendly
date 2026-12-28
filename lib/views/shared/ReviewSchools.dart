@@ -1,3 +1,4 @@
+import 'package:qr_attendly/views/shared/WorkspaceLayout.dart';
 import 'package:qr_attendly/views/shared/PortalAssistantPage.dart';
 import 'package:qr_attendly/views/shared/SchoolAnnouncementsPage.dart';
 import 'package:qr_attendly/config/account_v2.dart';
@@ -63,11 +64,12 @@ class _ReviewEntryState extends State<ReviewEntry> {
       padding: const EdgeInsets.only(bottom: 8),
       child: OutlinedButton(
         style: OutlinedButton.styleFrom(foregroundColor: p.accent,
-          side: BorderSide(color: p.border), minimumSize: const Size.fromHeight(46)),
+          side: BorderSide(color: p.border), minimumSize: const Size.fromHeight(52)),
         onPressed: open,
-        child: Row(mainAxisSize: MainAxisSize.min, children: [
-          Icon(icon, size: 20), const SizedBox(width: 8),
-          Flexible(child: Text(title, textAlign: TextAlign.center)),
+        child: Row(mainAxisSize: MainAxisSize.max, children: [
+          Icon(icon, size: 20), const SizedBox(width: 12),
+          Expanded(child: Text(title, textAlign: TextAlign.start)),
+          Icon(Icons.chevron_right_rounded,color:p.muted,size:18),
         ]),
       ),
     );
@@ -89,7 +91,7 @@ class _ReviewEntryState extends State<ReviewEntry> {
         Text((access.platform ? 'schoolPlatformManagement' : 'schoolAdminManagement').tr,
           style: TextStyle(color: p.ink, fontSize: 17, fontWeight: FontWeight.w700)),
         const SizedBox(height: 10),
-        if (access.platform) ...[
+        if (access.platform) WorkspaceActionGrid(children:[
           if(RestApiConfig.configured)_action(context,Icons.support_agent_rounded,portalAssistantTitle,
             ()=>Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>PortalAssistantPage(uid:widget.uid,platform:true)))),
           if(RestApiConfig.configured)_action(context,Icons.monitor_heart_outlined,'operationsTitle'.tr,
@@ -103,9 +105,12 @@ class _ReviewEntryState extends State<ReviewEntry> {
               builder: (_) => SchoolRegistrationReview(reviewer: widget.uid)))),
           _action(context, Icons.fact_check_outlined, 'reviewSchools'.tr,
             () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const _ReviewSchools()))),
-        ],
+        ]),
           for (final school in access.schools) ...[
-            Text(widget.schoolNames[school] ?? school, style: TextStyle(color: p.muted)),
+            const SizedBox(height:20),
+            Text(widget.schoolNames[school] ?? school, style: TextStyle(color: p.ink,fontWeight:FontWeight.w700)),
+            const SizedBox(height:8),
+            WorkspaceActionGrid(children:[
             if(RestApiConfig.configured)_action(context,Icons.groups_outlined,'schoolMembersTitle'.tr,
               ()=>Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>SchoolMembersPage(
                 uid:widget.uid,schoolId:school,schoolName:widget.schoolNames[school]??school)))),
@@ -129,6 +134,7 @@ class _ReviewEntryState extends State<ReviewEntry> {
             _action(context, Icons.calendar_month_outlined, 'ttAdmin'.tr,
               () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) =>
                 SchoolTimetableAdmin(uid: widget.uid, schoolId: school, schoolName: widget.schoolNames[school] ?? school)))),
+            ]),
           ],
         const SizedBox(height: 10),
       ]);

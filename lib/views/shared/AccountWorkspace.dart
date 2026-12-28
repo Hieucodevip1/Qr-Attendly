@@ -351,7 +351,7 @@ class _AccountWorkspaceState extends State<AccountWorkspace> {
     final filtered=independent.where((m)=>(year.isEmpty||m.independentTerm!.academicYear==year)&&
       (_independentSemester.isEmpty||m.independentTerm!.semester==_independentSemester)).toList();
     return PopScope(canPop: !_busy, child: AuthShell(
-      showBack: false,
+      showBack: false,workspace:true,
       trailing: IconButton(
         onPressed: _busy || _loading ? null : _signOut,
         tooltip: 'signOut'.tr,

@@ -22,17 +22,17 @@ class AuthPalette {
     final dark = Theme.of(context).brightness == Brightness.dark;
     return dark
         ? const AuthPalette(
-            background: Color(0xFF0B1220), panel: Color(0xFF151F31),
+            background: Color(0xFF111822), panel: Color(0xFF1B2635),
             ink: Color(0xFFF1F5F9), muted: Color(0xFFB5C3D6),
-            border: Color(0xFF334155), field: Color(0xFF111A2B),
+            border: Color(0xFF3B4B60), field: Color(0xFF141F2D),
             accent: Color(0xFF91B7FF), accentSoft: Color(0xFF233A5D),
             button: Color(0xFF2563EB),
           )
         : const AuthPalette(
-            background: Color(0xFFEEF2F8), panel: Colors.white,
+            background: Color(0xFFF2F5F9), panel: Colors.white,
             ink: Color(0xFF142236), muted: Color(0xFF52657D),
             border: Color(0xFFDCE4EF), field: Color(0xFFF8FAFD),
-            accent: Color(0xFF1D4ED8), accentSoft: Color(0xFFE8F0FF),
+            accent: Color(0xFF1848B8), accentSoft: Color(0xFFE7EFFD),
             button: Color(0xFF2454D3),
           );
   }
@@ -41,8 +41,9 @@ class AuthPalette {
 class AuthShell extends StatelessWidget {
   final Widget child;
   final bool showBack;
+  final bool workspace;
   final Widget? trailing;
-  const AuthShell({super.key, required this.child, this.showBack = true, this.trailing});
+  const AuthShell({super.key, required this.child, this.showBack = true, this.trailing,this.workspace=false});
 
   @override
   Widget build(BuildContext context) {
@@ -52,14 +53,14 @@ class AuthShell extends StatelessWidget {
       body: SafeArea(
         child: LayoutBuilder(builder: (context, constraints) {
           return SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+            padding: EdgeInsets.fromLTRB(constraints.maxWidth<380?12:24, 12, constraints.maxWidth<380?12:24, 24),
             child: ConstrainedBox(
               constraints: BoxConstraints(
                 minHeight: (constraints.maxHeight - 36).clamp(0.0, double.infinity).toDouble(),
               ),
               child: Center(
                 child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 480),
+                  constraints: BoxConstraints(maxWidth: workspace?1040:480),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     mainAxisSize: MainAxisSize.min,
@@ -83,7 +84,7 @@ class AuthShell extends StatelessWidget {
                       ]),
                       const SizedBox(height: 28),
                       Container(
-                        padding: const EdgeInsets.all(24),
+                        padding: EdgeInsets.all(constraints.maxWidth<380?16:workspace&&constraints.maxWidth>=768?28:24),
                         decoration: BoxDecoration(
                           color: p.panel,
                           border: Border.all(color: p.border),

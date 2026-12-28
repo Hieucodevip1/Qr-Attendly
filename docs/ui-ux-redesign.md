@@ -1,0 +1,6 @@
+# Shared workspace visual refresh
+
+- Student and lecturer dashboards keep the mobile bottom navigation and direct QR action. A persistent sidebar appears on wide screens (960 logical pixels or more, provided enlarged text still fits). The active QR invitation is placed before secondary quick actions.
+- Shared natural-height action grids adapt to available space and text scale. Account workspace and school timetable administration use a wider content shell on desktops; platform administrator and school representative actions are grouped by authorized scope into one/two columns without changing permissions.
+- Existing branding, Vietnamese/English labels, dark-mode settings, navigation keys and legacy color-scheme meanings are preserved. Standard Material controls receive consistent 48-pixel touch targets, borders, focus outlines and a readable light/dark palette. Existing QR, notification and password behavior remains intact.
+- Widget tests cover compact 320-pixel and wide 1280-pixel layouts in both themes and the responsive breakpoint. The next release review must visually inspect four role flows, keyboard focus, large text, actual Android devices and mobile/web. This is a shared-shell and principal-navigation refresh, not a claim that every legacy screen was individually redesigned.
