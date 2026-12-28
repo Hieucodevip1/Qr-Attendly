@@ -9,6 +9,7 @@ import 'package:qr_attendly/models/IndependentTerm.dart';
 import 'package:qr_attendly/services/AttendanceContext.dart';
 import 'package:qr_attendly/services/QrApiClient.dart';
 import 'package:qr_attendly/utils/smart_timetable_file.dart';
+import 'package:qr_attendly/views/shared/TimetableDocumentReviewPage.dart';
 
 DateTime _vnNow()=>DateTime.now().toUtc().add(const Duration(hours:7));
 DateTime _nextMonday(){
@@ -66,8 +67,13 @@ class _SmartTimetableImportPageState extends State<SmartTimetableImportPage>{
     }catch(e){if(mounted)setState((){_failed=true;_message='smartFileError'.tr;});}
     finally{if(mounted)setState(()=>_busy=false);}
   }
-  Future<void> _printed()async{
-    final result=await Navigator.push<String>(context,MaterialPageRoute(builder:(_)=>_PrintedTimetablePage(initialSchool:widget.initialSchool)));
+  Future<void> _document()async{
+    final reviewed=await Navigator.push<String>(context,MaterialPageRoute(builder:(_)=>const TimetableDocumentReviewPage()));
+    if(mounted&&reviewed!=null)await _printed(reviewed:reviewed);
+  }
+  Future<void> _printed({String? reviewed})async{
+    final result=await Navigator.push<String>(context,MaterialPageRoute(builder:(_)=>PrintedTimetablePage(
+      initialSchool:widget.initialSchool,initialTerm:widget.initialTerm,initialText:reviewed??'',documentMode:reviewed!=null)));
     if(mounted&&result!=null)_replace(result);
   }
   Future<void> _run(String action)async{
@@ -124,7 +130,8 @@ class _SmartTimetableImportPageState extends State<SmartTimetableImportPage>{
         Text('smartImportIntro'.tr),const SizedBox(height:12),
         Wrap(spacing:8,runSpacing:8,children:[
           OutlinedButton.icon(onPressed:_busy?null:_pick,icon:const Icon(Icons.upload_file),label:Text('smartChooseFile'.tr)),
-          OutlinedButton.icon(onPressed:_busy?null:_printed,icon:const Icon(Icons.content_paste),label:Text('smartPrintedText'.tr)),
+          OutlinedButton.icon(onPressed:_busy?null:()=>_printed(),icon:const Icon(Icons.content_paste),label:Text('smartPrintedText'.tr)),
+          OutlinedButton.icon(onPressed:_busy?null:_document,icon:const Icon(Icons.document_scanner_outlined),label:Text('documentImport'.tr)),
           OutlinedButton.icon(onPressed:_busy?null:()=>_replace(_sample),icon:const Icon(Icons.table_chart_outlined),label:Text('smartExample'.tr)),
           TextButton.icon(onPressed:_busy?null:()async{await Clipboard.setData(ClipboardData(text:_sample));
             if(context.mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('smartCopiedTemplate'.tr)));},
@@ -149,41 +156,67 @@ class _SmartTimetableImportPageState extends State<SmartTimetableImportPage>{
       ]))))));
 }
 
-class _PrintedTimetablePage extends StatefulWidget{
-  final String initialSchool;
-  const _PrintedTimetablePage({required this.initialSchool});
+class PrintedTimetablePage extends StatefulWidget{
+  final String initialSchool,initialText;
+  final IndependentTerm? initialTerm;
+  final bool documentMode,official;
+  const PrintedTimetablePage({super.key,required this.initialSchool,this.initialText='',this.initialTerm,
+    this.documentMode=false,this.official=false});
   @override
-  State<_PrintedTimetablePage> createState()=>_PrintedTimetablePageState();
+  State<PrintedTimetablePage> createState()=>_PrintedTimetablePageState();
 }
-class _PrintedTimetablePageState extends State<_PrintedTimetablePage>{
+class _PrintedTimetablePageState extends State<PrintedTimetablePage>{
   late final _school=TextEditingController(text:widget.initialSchool);
-  final _yearInput=TextEditingController(text:_year()),_semester=TextEditingController(text:'2'),
-    _termStart=TextEditingController(text:_date(_nextMonday())),_weeks=TextEditingController(text:'19'),
-    _filter=TextEditingController(),_raw=TextEditingController(),
+  late final _yearInput=TextEditingController(text:widget.initialTerm?.academicYear??(widget.documentMode?'':_year())),
+    _semester=TextEditingController(text:widget.initialTerm?.semester??(widget.documentMode?'':'2')),
+    _termStart=TextEditingController(text:widget.initialTerm==null?(widget.documentMode?'':_date(_nextMonday())):
+      _date(widget.initialTerm!.startAt.toUtc().add(const Duration(hours:7)))),
+    _weeks=TextEditingController(text:widget.initialTerm?.weeks.toString()??(widget.documentMode?'':'19')),
+    _raw=TextEditingController(text:widget.initialText);
+  final _filter=TextEditingController(),_section=TextEditingController(),_teacher=TextEditingController(),
+    _students=TextEditingController(),_fromWeek=TextEditingController(),_toWeek=TextEditingController(),
     _periods=TextEditingController(text:Timetable.slots.map((p)=>'${p.period}=${p.start}-${p.end}').join('\n'));
   bool _confirmed=false;
   String? _error;
   @override
-  void dispose(){for(final c in [_school,_yearInput,_semester,_termStart,_weeks,_filter,_raw,_periods]){c.dispose();}super.dispose();}
+  void dispose(){for(final c in [_school,_yearInput,_semester,_termStart,_weeks,_filter,_raw,_periods,_section,_teacher,_students,_fromWeek,_toWeek]){c.dispose();}super.dispose();}
   Widget _input(TextEditingController controller,String key,{int lines=1})=>Padding(padding:const EdgeInsets.only(bottom:10),child:
-    TextField(controller:controller,minLines:lines,maxLines:lines,onChanged:(_)=>setState(()=>_confirmed=false),
+    TextField(controller:controller,minLines:lines,maxLines:lines,onChanged:(_)=>setState((){_confirmed=false;_error=null;}),
       decoration:InputDecoration(labelText:key.tr,border:const OutlineInputBorder())));
   void _convert(){
     try{
-      final csv=printedTimetableToCsv(text:_raw.text,schoolName:_school.text.trim(),academicYear:_yearInput.text.trim(),
-        semester:_semester.text.trim(),termStart:_termStart.text.trim(),termWeeks:int.parse(_weeks.text.trim()),
-        periodMap:_periods.text,lecturerFilter:_filter.text);
+      final school=_school.text.trim(),year=_yearInput.text.trim(),semester=_semester.text.trim(),term=_termStart.text.trim(),
+        weeks=int.parse(_weeks.text.trim());
+      String csv;
+      if(widget.documentMode||widget.official){
+        if(school.isEmpty||!RegExp(r'^20\d\d-20\d\d$').hasMatch(year)||!['1','2','3'].contains(semester)||
+          (widget.official&&_section.text.trim().isEmpty))throw const FormatException('Check school, year, semester (1/2/3), and exact section.');
+        final rows=parseReviewedDocumentTimetable(text:_raw.text,termStart:term,termWeeks:weeks,periodMap:_periods.text,
+          lecturerFilter:_filter.text,sectionFilter:widget.official?_section.text:'');
+        csv=widget.official?reviewedDocumentToOfficialCsv(rows:rows,academicYear:year,semester:semester,
+          termStart:term,termWeeks:weeks,lecturerUid:_teacher.text.trim(),studentUids:_students.text.split(RegExp(r'[|,\s]+')).where((s)=>s.isNotEmpty).toList(),
+          fromWeek:int.parse(_fromWeek.text.trim()),toWeek:int.parse(_toWeek.text.trim())):
+          reviewedDocumentToSmartCsv(rows:rows,schoolName:school,academicYear:year,semester:semester,termStart:term,termWeeks:weeks);
+      }else{
+        csv=printedTimetableToCsv(text:_raw.text,schoolName:school,academicYear:year,semester:semester,termStart:term,
+          termWeeks:weeks,periodMap:_periods.text,lecturerFilter:_filter.text);
+      }
       Navigator.pop(context,csv);
     }catch(e){setState(()=>_error=e is FormatException&&e.message.toString().isNotEmpty?e.message.toString():'smartFileError'.tr);}
   }
   @override
   Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:Text('smartPrintedText'.tr)),body:SafeArea(child:
     ListView(padding:const EdgeInsets.all(20),children:[
-      Text('smartPrintedHint'.tr),const SizedBox(height:12),
-      _input(_school,'independentSchool'),_input(_yearInput,'ttAcademicYear'),_input(_semester,'ttSemester'),
+      Text((widget.documentMode||widget.official?'documentStrictHint':'smartPrintedHint').tr),const SizedBox(height:12),
+      if(widget.official)Text(widget.initialSchool)else _input(_school,'independentSchool'),_input(_yearInput,'ttAcademicYear'),_input(_semester,'ttSemester'),
       _input(_termStart,'smartTermMonday'),_input(_weeks,'independentWeeks'),_input(_filter,'smartLecturerFilter'),
+      if(widget.official)...[
+        Text('documentOfficialAssignment'.tr),
+        _input(_section,'documentSection'),_input(_teacher,'documentLecturerUid'),_input(_students,'documentStudentUids',lines:3),
+        _input(_fromWeek,'documentFromWeek'),_input(_toWeek,'documentToWeek'),
+      ],
       _input(_periods,'smartPeriodMap',lines:8),_input(_raw,'smartPrintedPaste',lines:7),
-      CheckboxListTile(value:_confirmed,onChanged:(v)=>setState(()=>_confirmed=v??false),title:Text('smartConfirmPeriods'.tr)),
+      CheckboxListTile(value:_confirmed,onChanged:(v)=>setState(()=>_confirmed=v??false),title:Text((widget.documentMode||widget.official?'documentConfirmRanges':'smartConfirmPeriods').tr)),
       if(_error!=null)Text(_error!,style:TextStyle(color:Theme.of(context).colorScheme.error)),
       FilledButton(onPressed:_confirmed?_convert:null,child:Text('smartConvert'.tr)),
     ])));

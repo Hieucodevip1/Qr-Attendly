@@ -6,6 +6,9 @@ import 'package:get/get.dart';
 import 'package:qr_attendly/config/rest_api.dart';
 import 'package:qr_attendly/services/QrApiClient.dart';
 import 'package:qr_attendly/views/shared/AuthShell.dart';
+import 'package:qr_attendly/utils/smart_timetable_file.dart';
+import 'package:qr_attendly/views/shared/TimetableDocumentReviewPage.dart';
+import 'package:qr_attendly/views/shared/SmartTimetableImportPage.dart';
 import 'package:qr_attendly/views/shared/LessonChangePages.dart';
 
 class SchoolTimetableAdmin extends StatefulWidget {
@@ -80,17 +83,33 @@ class _SchoolTimetableAdminState extends State<SchoolTimetableAdmin> {
     setState(() { busy = true; message = null; });
     try {
       final result = await FilePicker.pickFiles(type: FileType.custom,
-        allowedExtensions: ['csv', 'tsv', 'txt'], withData: true);
+        allowedExtensions: ['csv', 'tsv', 'txt', 'xlsx'], withData: true);
       if (!mounted || result == null) return;
       final file = result.files.single;
-      if (file.bytes == null || file.size > 100000) throw const FormatException('Invalid file.');
-      final content = utf8.decode(file.bytes!);
+      final xlsx=file.extension?.toLowerCase()=='xlsx';
+      if (file.bytes == null || file.size > (xlsx?2*1024*1024:100000)) throw const FormatException('Invalid file.');
+      final content=xlsx?officialTimetableXlsxToCsv(file.bytes!):utf8.decode(file.bytes!);
+      if(utf8.encode(content).length>100000)throw const FormatException('Invalid file.');
       setState(() { csv.text = content; preview = null; });
     } catch (_) {
       if(mounted) setState(() { failed = true; message = 'ttFileError'.tr; });
     } finally {
       if(mounted) setState(() => busy = false);
     }
+  }
+
+  Future<void> document()async{
+    if(busy)return;
+    final currentZone=zone.text.trim();
+    if(currentZone.isNotEmpty&&currentZone!='Asia/Ho_Chi_Minh'){
+      setState((){failed=true;message='documentTimezoneError'.tr;});return;
+    }
+    final reviewed=await Navigator.push<String>(context,MaterialPageRoute(builder:(_)=>const TimetableDocumentReviewPage()));
+    if(!mounted||reviewed==null)return;
+    final result=await Navigator.push<String>(context,MaterialPageRoute(builder:(_)=>PrintedTimetablePage(
+      initialSchool:widget.schoolName,initialText:reviewed,documentMode:true,official:true)));
+    if(!mounted||result==null)return;
+    setState((){zone.text='Asia/Ho_Chi_Minh';csv.text=result;preview=null;message=null;failed=false;});
   }
 
   void sample() {
@@ -145,6 +164,7 @@ class _SchoolTimetableAdminState extends State<SchoolTimetableAdmin> {
           const SizedBox(height: 8),
           Wrap(spacing: 8, runSpacing: 8, children: [
             OutlinedButton.icon(onPressed: busy ? null : pick, icon: const Icon(Icons.upload_file), label: Text('ttChoose'.tr)),
+            OutlinedButton.icon(onPressed:busy?null:document,icon:const Icon(Icons.document_scanner_outlined),label:Text('documentImport'.tr)),
             if (RestApiConfig.localDemo && widget.schoolId == 'demo-api-school')
               OutlinedButton(onPressed: busy ? null : sample, child: Text('ttSample'.tr)),
           ]),

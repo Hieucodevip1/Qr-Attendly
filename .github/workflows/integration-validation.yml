@@ -16,6 +16,7 @@ on:
       - feature/smart-academic-assistant
       - feature/advanced-system-resilience
       - feature/school-api-resilience
+      - feature/smart-document-import
 
 permissions:
   contents: read
@@ -114,6 +115,7 @@ jobs:
 
   load-resilience:
     name: Synthetic load and resilience drill
+    if: github.ref != 'refs/heads/feature/smart-document-import'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
@@ -158,6 +160,7 @@ jobs:
 
   multi-school:
     name: Synthetic multi-school load and isolation
+    if: github.ref != 'refs/heads/feature/smart-document-import'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
@@ -269,7 +272,7 @@ jobs:
   flutter:
     name: Flutter analysis and tests
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
         with:
@@ -308,3 +311,12 @@ jobs:
         run: flutter build web --dart-define=QR_ACCOUNT_V2=true --dart-define=QR_LOCAL_API_DEMO=true --dart-define=QR_STRICT_ACCOUNT_V2=true
       - name: Build isolated staging web app with fake configuration (no deployment)
         run: node tools/staging.cjs ci-web
+
+      - name: Compile Android OCR integration (synthetic debug configuration)
+        if: github.ref == 'refs/heads/feature/smart-document-import'
+        run: |
+          test ! -e android/app/google-services.json
+          cat > android/app/google-services.json <<'JSON'
+          {"project_info":{"project_number":"123456789012","project_id":"demo-qr-attendly","storage_bucket":"demo-qr-attendly.invalid"},"client":[{"client_info":{"mobilesdk_app_id":"1:123456789012:android:abcdef1234567890","android_client_info":{"package_name":"com.example.qrattend"}},"api_key":[{"current_key":"AIzaSySyntheticOnlyNotARealFirebaseKey"}]}],"configuration_version":"1"}
+          JSON
+          flutter build apk --debug --dart-define=QR_LOCAL_API_DEMO=true
