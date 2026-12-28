@@ -1,3 +1,4 @@
+import 'package:qr_attendly/views/shared/SchoolAnnouncementsPage.dart';
 import 'package:qr_attendly/views/shared/UserProfilePage.dart';
 import 'package:qr_attendly/views/shared/AcademicAssistantPage.dart';
 import 'package:qr_attendly/services/AcademicAssistantService.dart';
@@ -422,6 +423,12 @@ class _SchoolDashboardState extends State<SchoolDashboard> with WidgetsBindingOb
             weekOffset:widget.membership.academicTerm?.currentWeek??0,
           ),
         ))),key:const Key('academic-assistant')),
+      const SizedBox(height:12),
+    ],
+    if(RestApiConfig.configured&&widget.accountUid.isNotEmpty)...[
+      _actionTile(p,Icons.campaign_outlined,announcementTitle,()=>Navigator.of(context).push<void>(MaterialPageRoute(
+        builder:(_)=>SchoolAnnouncementsPage(uid:widget.accountUid,schoolId:widget.membership.schoolId,
+          role:widget.membership.role,schoolName:widget.schoolName)))),
       const SizedBox(height:12),
     ],
     if(_lecturer&&RestApiConfig.configured&&widget.accountUid.isNotEmpty)...[

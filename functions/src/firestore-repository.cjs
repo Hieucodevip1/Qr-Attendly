@@ -6,6 +6,7 @@ const {createAttendanceRepository}=require('./attendance-repository.cjs');
 const {createAttendanceRecordsRepository,readLessonResults}=require('./attendance-records.cjs');
 const {createLeaveRepository}=require('./leave-requests.cjs');
 const {createLessonChangesRepository}=require('./lesson-changes.cjs');
+const {createAnnouncementRepository}=require('./school-announcements.cjs');
 const {createAttendanceAnalyticsRepository,createPlatformAnalyticsRepository}=require('./attendance-analytics.cjs');
 
 const {createNotificationRepository,createPushDeviceRepository}=require('./notifications.cjs');
@@ -72,6 +73,7 @@ function createFirestoreRepository(db, now = () => new Date(), lookupNames=async
     attendanceRecords:createAttendanceRecordsRepository(db,now,lookupNames),
     leave:createLeaveRepository(db,now,lookupNames),
     lessonChanges:createLessonChangesRepository(db,now,lookupNames),
+    announcements:createAnnouncementRepository(db,now),
     attendanceAnalytics:createAttendanceAnalyticsRepository(db,now,lookupNames),
     platformAnalytics:createPlatformAnalyticsRepository(db,now),
     async schoolAdmin(uid,schoolId) {

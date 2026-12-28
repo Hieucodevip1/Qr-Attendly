@@ -1,3 +1,4 @@
+import 'package:qr_attendly/views/shared/SchoolAnnouncementsPage.dart';
 import 'package:qr_attendly/config/account_v2.dart';
 import 'package:qr_attendly/views/shared/TimetableReviewPage.dart';
 import 'package:qr_attendly/views/shared/SchoolAccountSignIn.dart';
@@ -108,6 +109,9 @@ class _ReviewEntryState extends State<ReviewEntry> {
             _action(context, Icons.fact_check_outlined, 'reviewSchools'.tr,
               () => Navigator.of(context).push(MaterialPageRoute<void>(
                 builder: (_) => _ReviewSchools(school: school)))),
+            if(RestApiConfig.configured)_action(context,Icons.campaign_outlined,announcementTitle,
+              ()=>Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>SchoolAnnouncementsPage(
+                uid:widget.uid,schoolId:school,role:'school_admin',schoolName:widget.schoolNames[school]??school)))),
             if(RestApiConfig.configured)_action(context,Icons.bar_chart_rounded,'analyticsTitle'.tr,
               ()=>Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>AttendanceAnalyticsPage(
                 uid:widget.uid,schoolId:school,role:'school_admin',schoolName:widget.schoolNames[school]??school)))),
