@@ -8,6 +8,8 @@ import 'package:qr_flutter/qr_flutter.dart';
 import 'package:qr_attendly/config/rest_api.dart';
 import 'package:qr_attendly/models/AttendanceSession.dart';
 import 'package:qr_attendly/services/AttendanceContext.dart';
+import 'package:qr_attendly/services/AttendanceScanPermissions.dart';
+import 'package:qr_attendly/views/shared/AttendanceCameraPreview.dart';
 import 'package:qr_attendly/services/QrApiClient.dart';
 import 'package:qr_attendly/views/shared/AuthShell.dart';
 import 'package:qr_attendly/views/shared/CameraPermissionFeedback.dart';
@@ -18,12 +20,14 @@ Widget _panel(AuthPalette p, Widget child) => Container(
   decoration:BoxDecoration(color:p.panel,border:Border.all(color:p.border),
     borderRadius:BorderRadius.circular(18)),child:child);
 
-Widget _page(BuildContext context,String title,List<Widget> children) {
+Widget _page(BuildContext context,String title,List<Widget> children,{Future<void> Function()? onRefresh}) {
   final p=AuthPalette.of(context);
+  final list=ListView(padding:const EdgeInsets.all(18),
+    physics:onRefresh==null?null:const AlwaysScrollableScrollPhysics(),children:children);
   return Scaffold(backgroundColor:p.background,
     appBar:AppBar(backgroundColor:p.background,foregroundColor:p.ink,title:Text(title)),
     body:SafeArea(child:Center(child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:620),
-      child:ListView(padding:const EdgeInsets.all(18),children:children)))));
+      child:onRefresh==null?list:RefreshIndicator(color:p.accent,onRefresh:onRefresh,child:list)))));
 }
 
 class AttendanceLecturerPage extends StatefulWidget {
@@ -34,7 +38,7 @@ class AttendanceLecturerPage extends StatefulWidget {
   State<AttendanceLecturerPage> createState()=>_AttendanceLecturerPageState();
 }
 
-class _AttendanceLecturerPageState extends State<AttendanceLecturerPage> {
+class _AttendanceLecturerPageState extends State<AttendanceLecturerPage> with WidgetsBindingObserver {
   QrApiClient? client;
   AttendanceRound? round;
   Timer? timer;
@@ -42,7 +46,7 @@ class _AttendanceLecturerPageState extends State<AttendanceLecturerPage> {
   final reason=TextEditingController();
   DateTime? anchor;
   int radius=50,duration=5,lateAfter=2;
-  bool working=false,polling=false,demo=false;
+  bool working=false,polling=false,demo=false,_foreground=true;
   String? message;
   bool error=false;
 
@@ -59,9 +63,10 @@ class _AttendanceLecturerPageState extends State<AttendanceLecturerPage> {
   @override
   void initState(){
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) {if(mounted)refresh();});
     timer=Timer.periodic(const Duration(seconds:1),(_){
-      if(!mounted||round==null)return;
+      if(!mounted||!_foreground||ModalRoute.of(context)?.isCurrent!=true||round==null)return;
       setState((){});
       if(round?.active==true&&!working&&!polling&&(clock.elapsed.inSeconds>=5 || remaining(round?.qrExpiresAt)<=1))refresh();
     });
@@ -83,7 +88,7 @@ class _AttendanceLecturerPageState extends State<AttendanceLecturerPage> {
   }
 
   Future<void> refresh() async {
-    if(working||polling)return;
+    if(working||polling||!_foreground)return;
     setState(()=>polling=true);
     try {
       final result=await call('status',{});
@@ -130,7 +135,14 @@ class _AttendanceLecturerPageState extends State<AttendanceLecturerPage> {
   }
 
   @override
-  void dispose(){timer?.cancel();client?.close();clock.stop();reason.dispose();super.dispose();}
+  void didChangeAppLifecycleState(AppLifecycleState state){
+    _foreground=state==AppLifecycleState.resumed;
+    if(_foreground&&mounted&&ModalRoute.of(context)?.isCurrent==true){
+      setState((){});unawaited(refresh());
+    }
+  }
+  @override
+  void dispose(){WidgetsBinding.instance.removeObserver(this);timer?.cancel();client?.close();clock.stop();reason.dispose();super.dispose();}
 
   @override
   Widget build(BuildContext context){
@@ -209,133 +221,198 @@ class _AttendanceLecturerPageState extends State<AttendanceLecturerPage> {
         style:OutlinedButton.styleFrom(backgroundColor:p.panel,foregroundColor:p.accent,
           side:BorderSide(color:p.muted)),
         icon:const Icon(Icons.fact_check_outlined),label:Text('recRoster'.tr)),
-      TextButton.icon(onPressed:busy?null:refresh,icon:const Icon(Icons.refresh),label:Text('workspaceRefresh'.tr)),
-    ]);
+      if(error||MediaQuery.sizeOf(context).width>=700)TextButton.icon(onPressed:busy?null:refresh,icon:const Icon(Icons.refresh),label:Text('workspaceRefresh'.tr)),
+    ],onRefresh:refresh);
   }
 }
+
+typedef AttendancePreviewBuilder=Widget Function(ValueChanged<String> onCode,
+  ValueChanged<MobileScannerException> onError,VoidCallback onReady);
+typedef AttendanceSubmit=Future<AttendanceCheckIn> Function(String code,bool demo,bool Function() active);
 
 class AttendanceStudentPage extends StatefulWidget {
   final String uid,schoolId;
   final String? lessonId,lessonTitle;
+  final AttendanceScanPermissions permissions;
+  final AttendancePreviewBuilder? previewBuilder;
+  final AttendanceSubmit? submitForTest;
   const AttendanceStudentPage({super.key,required this.uid,required this.schoolId,
-    this.lessonId,this.lessonTitle});
-  @override
-  State<AttendanceStudentPage> createState()=>_AttendanceStudentPageState();
+    this.lessonId,this.lessonTitle,this.permissions=const AttendanceScanPermissions(),
+    this.previewBuilder,this.submitForTest});
+  @override State<AttendanceStudentPage> createState()=>_AttendanceStudentPageState();
 }
 
-class _AttendanceStudentPageState extends State<AttendanceStudentPage> {
+class _AttendanceStudentPageState extends State<AttendanceStudentPage> with WidgetsBindingObserver {
   QrApiClient? client;
-  Map<String,dynamic>? position;
-  DateTime? captured;
   AttendanceCheckIn? result;
   final pasted=TextEditingController();
-  // Demo-only pasted QR remains available without a camera. Real attendance
-  // starts the scanner (and therefore the OS request) only on this scan route.
-  bool busy=false,scanning=!RestApiConfig.localDemo,demo=false;
-  bool _cameraFailed=false;
+  bool busy=false,scanning=false,demo=false,_preparing=false,_ready=false,_cameraFailed=false,_foreground=true;
   String? message;
+  int _generation=0;
+  bool get _routeCurrent=>mounted&&ModalRoute.of(context)?.isCurrent==true;
+  bool get _desktopTest=>RestApiConfig.localDemo&&!widget.permissions.supportsCamera;
 
-  Future<Map<String,dynamic>> location() async {
-    final fresh=await captureAttendanceLocation(demo:demo);
-    position=fresh;captured=DateTime.now();
-    return fresh;
+  @override void initState(){
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    WidgetsBinding.instance.addPostFrameCallback((_){
+      if(mounted&&!_desktopTest)unawaited(startCamera());
+    });
   }
-  Future<void> startCamera() async {
-    if(busy||_cameraFailed)return;
-    setState((){scanning=true;message=null;result=null;});
-  }
-  Widget _cameraError(BuildContext _,MobileScannerException error,Widget? child){
-    if(!_cameraFailed){
-      _cameraFailed=true;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if(!mounted)return;
-        setState(()=>scanning=false);
-        returnFromCameraFailure(context,error);
-      });
+  @override void didChangeAppLifecycleState(AppLifecycleState state){
+    if(state==AppLifecycleState.inactive&&_preparing)return;
+    _foreground=state==AppLifecycleState.resumed;
+    // Permission system dialogs may temporarily make the app inactive.
+    // Do not restart or issue another permission request during preflight.
+    if(!_foreground&&mounted&&scanning&&_ready&&!_preparing){
+      _generation++;
+      setState((){scanning=false;_ready=false;message='attScanPaused'.tr;});
     }
-    return const ColoredBox(color:Colors.black,child:Center(child:Icon(Icons.no_photography_outlined,color:Colors.white)));
-  }
-  Future<void> submit(String qr) async {
-    if(busy||_cameraFailed)return;
-    setState((){busy=true;scanning=false;message=null;result=null;});
-    try {
-      requireAttendanceAccount(widget.uid);
-      if(!qr.startsWith('qra1.')||qr.length>120)throw const QrApiException('INVALID_QR');
-      final last=captured;
-      final recent=last!=null&&DateTime.now().difference(last).inSeconds>=0&&
-        DateTime.now().difference(last).inSeconds<=25;
-      final coords=recent&&position!=null?position!:await location();
-      final deviceId=await installationAttendanceId();
-      if(!mounted)return;
-      client??=attendanceClient(widget.uid);
-      final response=await client!.attendance(schoolId:widget.schoolId,action:'check-in',
-        data:{'qr':qr,'deviceId':deviceId,...coords,if(widget.lessonId!=null)'lessonId':widget.lessonId});
-      requireAttendanceAccount(widget.uid);
-      final checkIn=AttendanceCheckIn.fromJson(response,expectedLesson:widget.lessonId);
-      if(mounted)setState((){result=checkIn;pasted.clear();});
-    }catch(e){if(mounted)setState(()=>message=attendanceError(e));}
-    finally{if(mounted)setState(()=>busy=false);}
   }
 
-  @override
-  void dispose(){client?.close();pasted.dispose();super.dispose();}
+  void _failPermission(QrApiException error){
+    if(!_routeCurrent||_cameraFailed)return;
+    _generation++;
+    setState((){_cameraFailed=true;_preparing=false;scanning=false;_ready=false;message=attendanceError(error);});
+    returnFromScanPermissionFailure(context,error);
+  }
 
-  @override
-  Widget build(BuildContext context){
-    final p=AuthPalette.of(context);
-    final receipt=result;
+  Future<void> startCamera() async {
+    if(busy||_preparing||_cameraFailed||!_routeCurrent||!_foreground)return;
+    final generation=++_generation;
+    setState((){_preparing=true;scanning=false;_ready=false;message=null;result=null;});
+    try{
+      await widget.permissions.camera();
+      if(!_routeCurrent||generation!=_generation)return;
+      if(widget.permissions.nativeCameraPermission){
+        // Android asks camera first, then location. No preview until both grants.
+        await widget.permissions.location();
+        if(!_routeCurrent||generation!=_generation)return;
+      }
+      if(!_foreground){
+        setState((){message='attScanPaused'.tr;});return;
+      }
+      setState((){scanning=true;_ready=widget.permissions.nativeCameraPermission;});
+    }on QrApiException catch(e){if(generation==_generation)_failPermission(e);}
+    catch(_){if(generation==_generation)_failPermission(const QrApiException('CAMERA_UNAVAILABLE'));}
+    finally{if(mounted&&generation==_generation)setState(()=>_preparing=false);}
+  }
+
+  // On platforms where MobileScanner owns camera permission, wait until it is
+  // running, then request location before accepting the first barcode.
+  Future<void> _cameraReady()async{
+    if(!_routeCurrent||_cameraFailed||_ready||_preparing||!scanning)return;
+    final generation=_generation;
+    setState(()=>_preparing=true);
+    try{
+      await widget.permissions.location();
+      if(!_routeCurrent||generation!=_generation)return;
+      setState((){_ready=_foreground;scanning=_foreground;if(!_foreground)message='attScanPaused'.tr;});
+    }on QrApiException catch(e){if(generation==_generation)_failPermission(e);}
+    catch(_){if(generation==_generation)_failPermission(const QrApiException('LOCATION_UNAVAILABLE'));}
+    finally{if(mounted&&generation==_generation)setState(()=>_preparing=false);}
+  }
+
+  void _cameraError(MobileScannerException error){
+    if(!_routeCurrent||_cameraFailed)return;
+    _generation++;
+    setState((){_cameraFailed=true;scanning=false;_ready=false;_preparing=false;});
+    returnFromCameraFailure(context,error);
+  }
+
+  Future<AttendanceCheckIn> _send(String qr,bool demo,bool Function() active)async{
+    requireAttendanceAccount(widget.uid);
+    // Never reuse GPS from a previous attempt or collect it while previewing.
+    final coords=await captureAttendanceLocation(demo:demo,requestPermission:_desktopTest);
+    if(!active())throw const QrApiException('SCAN_CANCELLED');
+    final deviceId=await installationAttendanceId();
+    if(!active())throw const QrApiException('SCAN_CANCELLED');
+    requireAttendanceAccount(widget.uid);
+    client??=attendanceClient(widget.uid);
+    final response=await client!.attendance(schoolId:widget.schoolId,action:'check-in',
+      data:{'qr':qr,'deviceId':deviceId,...coords,if(widget.lessonId!=null)'lessonId':widget.lessonId});
+    requireAttendanceAccount(widget.uid);
+    return AttendanceCheckIn.fromJson(response,expectedLesson:widget.lessonId);
+  }
+
+  Future<void> submit(String qr,{bool pastedDemo=false}) async {
+    if(busy||_preparing||_cameraFailed||!_routeCurrent||!_foreground||
+       (pastedDemo?!_desktopTest:!scanning||!_ready))return;
+    if(!validAttendanceQr(qr)){
+      setState(()=>message='attErr_INVALID_QR'.tr);return;
+    }
+    final generation=++_generation;
+    bool active()=>_routeCurrent&&_foreground&&generation==_generation;
+    setState((){busy=true;scanning=false;_ready=false;message=null;result=null;});
+    try{
+      final checkIn=await (widget.submitForTest??_send)(qr,demo,active);
+      if(_routeCurrent&&generation==_generation)setState((){result=checkIn;pasted.clear();});
+    }on QrApiException catch(e){
+      if(_routeCurrent&&generation==_generation){
+        if(['LOCATION_DENIED','LOCATION_PERMANENTLY_DENIED','LOCATION_DISABLED'].contains(e.code)&&!_desktopTest)
+          _failPermission(e);
+        else setState(()=>message=attendanceError(e));
+      }
+    }catch(e){if(_routeCurrent&&generation==_generation)setState(()=>message=attendanceError(e));}
+    finally{if(mounted&&generation==_generation)setState(()=>busy=false);}
+  }
+
+  void _cancel(){
+    _generation++;
+    if(_routeCurrent)Navigator.maybePop(context);
+  }
+
+  @override void dispose(){
+    _generation++;WidgetsBinding.instance.removeObserver(this);client?.close();pasted.dispose();super.dispose();
+  }
+
+  @override Widget build(BuildContext context){
+    final p=AuthPalette.of(context),receipt=result;
+    final showCamera=scanning&&ModalRoute.of(context)?.isCurrent==true;
     return _page(context,'attStudentTitle'.tr,[
-      if(widget.lessonTitle!=null) Text(widget.lessonTitle!,style:TextStyle(color:p.ink,fontSize:21,fontWeight:FontWeight.w800)),
+      if(widget.lessonTitle!=null)Text(widget.lessonTitle!,style:TextStyle(color:p.ink,fontSize:21,fontWeight:FontWeight.w800)),
       const SizedBox(height:10),
-      if(receipt==null) _panel(p,Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      if(receipt==null)_panel(p,Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
         Text('attStudentIntro'.tr,style:TextStyle(color:p.ink,fontWeight:FontWeight.w600)),
-        const SizedBox(height:10),
-        Text('attLocationConsent'.tr,style:TextStyle(color:p.muted,fontSize:12)),
-        if(RestApiConfig.localDemo) CheckboxListTile(contentPadding:EdgeInsets.zero,
-          value:demo,onChanged:busy?null:(v)=>setState((){
-            demo=v??false;position=null;captured=null;
-          }),title:Text('attDemoPosition'.tr)),
+        const SizedBox(height:10),Text('attScanPermissionHint'.tr,style:TextStyle(color:p.muted,fontSize:12)),
+        if(RestApiConfig.localDemo)CheckboxListTile(contentPadding:EdgeInsets.zero,value:demo,
+          onChanged:busy||_preparing?null:(v)=>setState(()=>demo=v??false),title:Text('attDemoPosition'.tr)),
         const SizedBox(height:12),
-        if(scanning) ...[
+        if(showCamera)...[
           ClipRRect(borderRadius:BorderRadius.circular(14),child:SizedBox(height:320,
             child:Stack(fit:StackFit.expand,children:[
-              MobileScanner(errorBuilder:_cameraError,onDetect:(capture){
-                if(!scanning||busy||_cameraFailed)return;
-                final values=capture.barcodes;
-                if(values.isNotEmpty&&values.first.rawValue!=null)submit(values.first.rawValue!);
-              }),
-              IgnorePointer(child:Center(child:Container(width:200,height:200,
+              (widget.previewBuilder??(onCode,onError,onReady)=>AttendanceCameraPreview(
+                onCode:onCode,onError:onError,onReady:onReady))(
+                  (value)=>unawaited(submit(value)),_cameraError,()=>unawaited(_cameraReady())),
+              if(!_ready)const ColoredBox(color:Colors.black,child:Center(child:CircularProgressIndicator())),
+              if(_ready)IgnorePointer(child:Center(child:Container(width:200,height:200,
                 decoration:BoxDecoration(border:Border.all(color:Colors.white,width:2),
                   borderRadius:BorderRadius.circular(18))))),
             ]))),
-          Text('attScanHint'.tr,textAlign:TextAlign.center,style:TextStyle(color:p.muted)),
-          OutlinedButton(onPressed:()=>setState(()=>scanning=false),child:Text('cancel'.tr)),
-        ] else FilledButton.icon(onPressed:busy?null:startCamera,
-          style:FilledButton.styleFrom(backgroundColor:p.button,foregroundColor:Colors.white),
-          icon:const Icon(Icons.qr_code_scanner),label:Text('attStartCamera'.tr)),
-        if(RestApiConfig.localDemo) ...[
-          const SizedBox(height:12),
-          TextField(controller:pasted,enabled:!busy,decoration:InputDecoration(
-            labelText:'attPasteDemoQr'.tr,border:const OutlineInputBorder())),
-          OutlinedButton(onPressed:busy?null:()=>submit(pasted.text.trim()),child:Text('attSubmitDemoQr'.tr)),
+          Text((_ready?'attScanHint':'attScanPreparing').tr,textAlign:TextAlign.center,style:TextStyle(color:p.muted)),
+          OutlinedButton(onPressed:_cancel,child:Text('cancel'.tr)),
+        ]else if(!_desktopTest&&!busy&&!_preparing&&!_cameraFailed)
+          FilledButton.icon(onPressed:startCamera,icon:const Icon(Icons.qr_code_scanner),label:Text('attStartCamera'.tr)),
+        if(_desktopTest)...[
+          Text('attDesktopDemoOnly'.tr),
+          TextField(controller:pasted,enabled:!busy,decoration:InputDecoration(labelText:'attPasteDemoQr'.tr)),
+          OutlinedButton(onPressed:busy?null:()=>submit(pasted.text.trim(),pastedDemo:true),child:Text('attSubmitDemoQr'.tr)),
         ],
       ])),
-      if(busy)const Padding(padding:EdgeInsets.symmetric(vertical:16),child:LinearProgressIndicator()),
-      if(message!=null)Padding(padding:const EdgeInsets.only(top:12),child:Text(message!,style:const TextStyle(color:Colors.red))),
-      if(receipt!=null) _panel(p,Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      if(busy||_preparing)const Padding(padding:EdgeInsets.symmetric(vertical:16),child:LinearProgressIndicator()),
+      if(message!=null)Padding(padding:const EdgeInsets.only(top:12),child:Text(message!,style:TextStyle(color:Theme.of(context).colorScheme.error))),
+      if(receipt!=null)_panel(p,Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
         Icon(receipt.status=='late'?Icons.schedule:Icons.check_circle,color:receipt.status=='late'?Colors.orange:Colors.green,size:52),
         const SizedBox(height:10),
-        Text((receipt.kind=='supplemental'?'attSupplementalReceipt':receipt.status=='late'?'attLate':'attPresent').tr,textAlign:TextAlign.center,
-          style:TextStyle(color:p.ink,fontWeight:FontWeight.w800,fontSize:23)),
-        const SizedBox(height:8),
-        Text(receipt.lessonTitle,textAlign:TextAlign.center,style:TextStyle(color:p.ink)),
-        Text(DateFormat('dd/MM/yyyy HH:mm:ss').format(receipt.recordedAt.toLocal()),
-          textAlign:TextAlign.center,style:TextStyle(color:p.muted)),
-        if(receipt.kind=='supplemental') Text('attSupplementalReceiptHint'.tr,textAlign:TextAlign.center),
-        if(receipt.alreadyRecorded) Text('attAlreadyRecorded'.tr,textAlign:TextAlign.center),
-        const SizedBox(height:12),
+        Text((receipt.kind=='supplemental'?'attSupplementalReceipt':receipt.status=='late'?'attLate':'attPresent').tr,
+          textAlign:TextAlign.center,style:TextStyle(color:p.ink,fontWeight:FontWeight.w800,fontSize:23)),
+        const SizedBox(height:8),Text(receipt.lessonTitle,textAlign:TextAlign.center,style:TextStyle(color:p.ink)),
+        Text(DateFormat('dd/MM/yyyy HH:mm:ss').format(receipt.recordedAt.toLocal()),textAlign:TextAlign.center),
+        if(receipt.kind=='supplemental')Text('attSupplementalReceiptHint'.tr,textAlign:TextAlign.center),
+        if(receipt.alreadyRecorded)Text('attAlreadyRecorded'.tr,textAlign:TextAlign.center),
         FilledButton(onPressed:()=>Navigator.maybePop(context),child:Text('attDone'.tr)),
-        TextButton(onPressed:startCamera,child:Text('attScanAgain'.tr)),
+        if(_desktopTest)TextButton(onPressed:()=>setState(()=>result=null),child:Text('attScanAgain'.tr))
+        else TextButton(onPressed:startCamera,child:Text('attScanAgain'.tr)),
       ])),
     ]);
   }
