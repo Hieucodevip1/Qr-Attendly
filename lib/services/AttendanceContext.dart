@@ -5,6 +5,7 @@ import 'package:get/get.dart';
 import 'package:get_storage/get_storage.dart';
 import 'package:qr_attendly/config/rest_api.dart';
 import 'package:qr_attendly/services/QrApiClient.dart';
+import 'package:qr_attendly/services/AttendanceScanPermissions.dart';
 
 QrApiClient attendanceClient(String uid) {
   final auth = FirebaseAuth.instance;
@@ -23,20 +24,20 @@ void requireAttendanceAccount(String uid) {
   }
 }
 
-Future<Map<String,dynamic>> captureAttendanceLocation({required bool demo}) async {
+Future<Map<String,dynamic>> captureAttendanceLocation({required bool demo,bool requestPermission=true}) async {
   if (demo) {
     if (!RestApiConfig.localDemo) throw const QrApiException('INVALID_SCOPE');
     // Synthetic coordinates for local emulator tests only; never a GPS claim.
     return {'latitude':13.0,'longitude':109.0,'accuracy':5.0,'mocked':false};
   }
-  if (!await Geolocator.isLocationServiceEnabled()) throw const QrApiException('LOCATION_DISABLED');
-  var permission = await Geolocator.checkPermission();
-  if (permission == LocationPermission.denied) permission = await Geolocator.requestPermission();
-  if (permission == LocationPermission.denied || permission == LocationPermission.deniedForever) {
+  await const AttendanceScanPermissions().location(request:requestPermission);
+  final Position p;
+  try{
+    p=await Geolocator.getCurrentPosition(locationSettings:const LocationSettings(
+      accuracy:LocationAccuracy.high,timeLimit:Duration(seconds:12)));
+  }on PermissionDeniedException{
     throw const QrApiException('LOCATION_DENIED');
-  }
-  final p = await Geolocator.getCurrentPosition(locationSettings:const LocationSettings(
-    accuracy:LocationAccuracy.high,timeLimit:Duration(seconds:12)));
+  }catch(_){throw const QrApiException('LOCATION_UNAVAILABLE');}
   return {'latitude':p.latitude,'longitude':p.longitude,'accuracy':p.accuracy,'mocked':p.isMocked};
 }
 
@@ -55,7 +56,7 @@ Future<String> installationAttendanceId() async {
 
 String attendanceError(Object error) {
   if (error is QrApiException) {
-    const known={'LOCATION_DISABLED','LOCATION_DENIED','LOW_ACCURACY','MOCKED_LOCATION',
+    const known={'LOCATION_DISABLED','LOCATION_DENIED','LOCATION_PERMANENTLY_DENIED','LOCATION_UNAVAILABLE','CAMERA_DENIED','CAMERA_PERMANENTLY_DENIED','CAMERA_UNAVAILABLE','LOW_ACCURACY','MOCKED_LOCATION',
       'OUTSIDE_RADIUS','WRONG_LESSON','NOT_ASSIGNED','MEMBERSHIP_REQUIRED','OUTSIDE_LESSON_WINDOW',
       'SESSION_ALREADY_OPEN','SESSION_CLOSED','SESSION_CHANGED','SESSION_UNAVAILABLE','QR_EXPIRED','EXTENSION_REASON_REQUIRED',
       'INVALID_QR','INVALID_ATTENDANCE','DEVICE_USED','UNAUTHENTICATED','ACCOUNT_CHANGED','LESSON_CANCELLED'};
