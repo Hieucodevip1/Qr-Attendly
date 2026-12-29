@@ -26,6 +26,11 @@ String academicNormalize(String input) {
 
 bool _phrase(String text, String phrase) => (' $text ').contains(' $phrase ');
 
+// This phrase is resolved against the authenticated catalog by the page.
+// A standalone service caller must not silently answer the selected term.
+final academicPreviousTermPhrase=RegExp(r'\b(?:học k[ỳì] trước|k[ỳì] trước|hoc ky truoc|ky truoc|previous term|last semester)\b',caseSensitive:false);
+
+
 /// A bounded intent parser, not generative AI. Unsupported questions stay
 /// unsupported rather than guessing the user's intent or creating data.
 AcademicIntent academicIntent(String raw) {
@@ -42,7 +47,7 @@ AcademicIntent academicIntent(String raw) {
       has('di muon') || has('late') || has('di hoc') || has('present') ||
       has('ty le') || has('ti le') || has('rate') || has('diem danh') || has('attendance');
   // The term report must not silently answer a question about another period.
-  final dateSpecific = RegExp(r'\b\d{1,2}[/.-]\d{1,2}\b').hasMatch(raw) ||
+  final dateSpecific = academicPreviousTermPhrase.hasMatch(raw) || RegExp(r'\b\d{1,2}[/.-]\d{1,2}\b').hasMatch(raw) ||
       RegExp(r'\b(tuan|thang|week|month) \d{1,2}\b').hasMatch(q) ||
       ['hom qua','ngay mai','thang nay','thang truoc','yesterday','tomorrow',
         'last month','this month','tuan truoc','last week','ky truoc','previous term'].any(has);
@@ -83,7 +88,11 @@ AcademicAnswer academicAttendanceAnswer(AnalyticsReport report, {
   final scope = role == 'student' ? tr('Kết quả của bạn','Your records') : tr('Các lớp bạn phụ trách','Your assigned classes');
   var label = '$term · $scope';
   AcademicAnswer unavailable(String text) => AcademicAnswer(label, text, available: false);
-  if (!report.complete || report.meta?.source == 'unconfigured' || report.totals.unavailable > 0) {
+  if(report.meta?.source=='unconfigured'){
+    return unavailable(tr('Trường chưa kết nối dữ liệu thời khóa biểu và điểm danh.',
+      'The school timetable and attendance source is not configured.'));
+  }
+  if (!report.complete || report.totals.unavailable > 0) {
     return unavailable(tr('Dữ liệu chưa đầy đủ hoặc chưa kết nối. Tôi chưa thể đưa ra số liệu chính xác.',
       'The report is incomplete or unavailable. I cannot provide an exact count.'));
   }
@@ -91,8 +100,12 @@ AcademicAnswer academicAttendanceAnswer(AnalyticsReport report, {
     return unavailable(tr('Vai trò này chưa được hỗ trợ.','This role is not supported.'));
   }
   final q = academicNormalize(question);
-  final requestedTerm = RegExp(r'\bhk\s*0?[1-3]\b').firstMatch(q)?.group(0)?.replaceAll(' ','');
-  final selectedTerm = academicNormalize(report.term.semester).replaceAll(' ','');
+  // HK01 and HK1 are equivalent labels for question matching only. The
+  // exact server term identity (including year) is always used in requests.
+  String normalizeTerm(String value)=>academicNormalize(value).replaceAllMapped(
+    RegExp(r'\b(?:hk|hoc ky|semester|term)\s*0?([1-3])\b'),(m)=>'hk${m.group(1)}');
+  final requestedTerm = RegExp(r'\bhk[1-3]\b').firstMatch(normalizeTerm(question))?.group(0);
+  final selectedTerm = normalizeTerm(report.term.semester).replaceAll(' ','');
   final requestedYear = RegExp(r'\b20\d{2}\s*[-–/]\s*20\d{2}\b').firstMatch(question)?.group(0);
   if ((requestedTerm != null && requestedTerm != selectedTerm) ||
       (requestedYear != null && academicNormalize(requestedYear) != academicNormalize(report.term.academicYear))) {
@@ -121,10 +134,18 @@ AcademicAnswer academicAttendanceAnswer(AnalyticsReport report, {
     totals = groups.single.totals;
     label += ' · ${groups.single.title} [${groups.single.sectionCode}]';
   }
+  if(totals.lessons==0){
+    return unavailable(tr('Không có buổi học phù hợp trong kỳ đã chọn. Chưa có kết quả để thống kê.',
+      'There are no matching lessons in this term. No results to summarize.'));
+  }
   final counts = totals.counts;
   final unit = role == 'student' ? tr('buổi','lesson(s)') : tr('lượt sinh viên','student occurrences');
   final unknown = tr('Chờ kết quả: ${counts['pending']}. Chưa ghi nhận: ${counts['unrecorded']}. Nghỉ có phép: ${counts['excused']}. Không tính các mục này là vắng không phép.',
     'Pending: ${counts['pending']}. Unrecorded: ${counts['unrecorded']}. Excused: ${counts['excused']}. These do not count as unexcused absences.');
+  if(totals.counted==0&&(intent!=AcademicIntent.excused||counts['excused']==0)){
+    return unavailable(tr('Chưa có kết quả điểm danh đã chốt để trả lời chính xác.\n\n$unknown',
+      'No finalized attendance results are available for an exact answer.\n\n$unknown'));
+  }
   String main;
   switch (intent) {
     case AcademicIntent.absent:
@@ -194,12 +215,10 @@ AcademicAnswer academicScheduleAnswer(ApiSchedule schedule,{
 /// tasks, model providers or persistence of questions/answers.
 class AcademicAssistantService {
   final String uid, schoolId, role;
-  final int weekOffset;
   final QrApiClient Function(String) _clientFor;
   final void Function(String) _checkAccount;
   AcademicAssistantService({
     required this.uid, required this.schoolId, required this.role,
-    required this.weekOffset,
     QrApiClient Function(String)? clientFor,
     void Function(String)? checkAccount,
   }) : _clientFor = clientFor ?? attendanceClient,
@@ -207,32 +226,31 @@ class AcademicAssistantService {
     if (!['student','lecturer'].contains(role)) throw ArgumentError('Unsupported assistant role');
   }
 
-  Future<List<AnalyticsTerm>> terms() async {
-    final client = _clientFor(uid);
-    try {
+  /// A batch of bounded, authorized catalog pages. Preserve the cursor when
+  /// the history is very large; the UI can explicitly load older pages.
+  Future<AnalyticsTermCatalog> catalog({
+    AnalyticsTermCatalog? previous, required bool Function() active,
+  }) async {
+    final result=previous??AnalyticsTermCatalog();
+    if(result.complete)return result;
+    void authorize(){
+      if(!active())throw StateError('Assistant closed');
       _checkAccount(uid);
-      final terms = <AnalyticsTerm>[];
-      final keys = <String>{};
-      final cursors = <String>{};
-      String? cursor, version;
-      for (var i = 0; i < 4; i++) {
-        final raw = await client.attendanceAnalytics(schoolId:schoolId,role:role,action:'terms',
-          data:{if(cursor!=null)'cursor':cursor});
-        _checkAccount(uid);
-        final page = AnalyticsCatalog.fromJson(raw,schoolId,role);
-        if (page.meta.source == 'unconfigured') return const [];
-        if (version != null && version != page.meta.version) throw const FormatException('Term catalog changed.');
-        version = page.meta.version;
-        for (final term in page.terms) {
-          if (!keys.add(term.key)) throw const FormatException('Duplicate term.');
-          terms.add(term);
-        }
-        cursor = page.nextCursor;
-        if (cursor == null) return terms;
-        if (!cursors.add(cursor)) throw const FormatException('Repeated term cursor.');
+    }
+    authorize();
+    final client=_clientFor(uid);
+    try{
+      // 12 x 150 sessions per interaction; no unbounded scans or parallel fanout.
+      for(var i=0;i<12&&!result.complete;i++){
+        authorize();
+        final cursor=result.nextCursor;
+        final raw=await client.attendanceAnalytics(schoolId:schoolId,role:role,action:'terms',
+          data:{if(cursor!=null)'cursor':cursor,if(result.meta!=null)'version':result.meta!.version});
+        authorize();
+        result.append(AnalyticsCatalog.fromJson(raw,schoolId,role),requestedCursor:cursor);
       }
-      throw const FormatException('Term catalog is too large.');
-    } finally { client.close(); }
+      return result;
+    }finally{client.close();}
   }
 
   Future<AcademicAnswer> answer({
@@ -241,6 +259,8 @@ class AcademicAssistantService {
     AnalyticsTerm? term,
     String course = '',
     required bool Function() active,
+    String? catalogVersion,
+    void Function(int)? reportProgress,
   }) async {
     String tr(String vietnamese,String english) => vi ? vietnamese : english;
     final intent = academicIntent(question);
@@ -259,7 +279,10 @@ class AcademicAssistantService {
     final client = _clientFor(uid);
     try {
       if (intent == AcademicIntent.today || intent == AcademicIntent.week) {
-        final result = await client.schedule(schoolId:schoolId,role:role,weekOffset:weekOffset);
+        // Fixed-term scopes ask the server for its current academic week;
+        // ordinary schools use the relative calendar week zero.
+        final fixed=RegExp(r'^self-[a-f0-9]{32}$').hasMatch(schoolId)||['demo-personal-school','demo-k46-school'].contains(schoolId);
+        final result = await client.schedule(schoolId:schoolId,role:role,weekOffset:fixed?null:0);
         authorize();
         return academicScheduleAnswer(result,intent:intent,vi:vi,now:DateTime.now());
       }
@@ -267,18 +290,25 @@ class AcademicAssistantService {
       final report = AnalyticsReport(selectedTerm);
       // One request at a time; never show the partially accumulated result.
       // The existing analytics version/cursor validation detects changed data.
-      for (var i=0; i<25 && !report.complete; i++) {
+      // Sequential requests retain the server's bounded page sizes. Allow
+      // 800 lecturer or 3200 student occurrences, with visible progress and
+      // cancellation. Never interpret a partial report as a final count.
+      for (var i=0; i<200 && !report.complete; i++) {
         authorize();
         final cursor=report.nextCursor;
         final raw=await client.attendanceAnalytics(schoolId:schoolId,role:role,action:'report',data:{
           'term':selectedTerm.toJson(),
           if(cursor!=null)'cursor':cursor,
-          if(report.meta!=null)'version':report.meta!.version,
+          if(report.meta!=null||catalogVersion!=null)'version':report.meta?.version??catalogVersion!,
         });
         authorize();
         report.append(AnalyticsPage.fromJson(raw,schoolId,role,selectedTerm),requestedCursor:cursor);
+        reportProgress?.call(report.scanned);
       }
       authorize();
+      if(!report.complete)return AcademicAnswer('',tr(
+        'Báo cáo rất dài, đã đọc ${report.scanned} buổi nhưng chưa đầy đủ. Hãy mở mục Thống kê điểm danh để tiếp tục tải và xem kết quả.',
+        'The report is very large. ${report.scanned} occurrences were scanned but the report is incomplete. Open attendance statistics to continue loading.'),available:false);
       return academicAttendanceAnswer(report,intent:intent,role:role,question:question,course:course,vi:vi);
     } finally { client.close(); }
   }

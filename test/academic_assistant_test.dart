@@ -23,11 +23,13 @@ AnalyticsReport fixture({bool complete=true,int unavailable=0}){
   return report;
 }
 class FailingAssistant extends AcademicAssistantService {
-  FailingAssistant():super(uid:'synthetic',schoolId:'synthetic',role:'student',weekOffset:0);
-  @override Future<List<AnalyticsTerm>> terms() async =>
-    [const AnalyticsTerm(semester:'HK01',academicYear:'2026-2027')];
+  FailingAssistant():super(uid:'synthetic',schoolId:'synthetic',role:'student');
+  @override Future<AnalyticsTermCatalog> catalog({AnalyticsTermCatalog? previous,required bool Function() active}) async =>
+    AnalyticsTermCatalog()..append(AnalyticsCatalog(meta:AnalyticsMeta(source:'demo',version:'1',
+      warningPercent:80,minCounted:1,generatedAt:DateTime.utc(2026,12,28)),
+      terms:[const AnalyticsTerm(semester:'HK01',academicYear:'2026-2027')]));
   @override Future<AcademicAnswer> answer({required String question,required bool vi,
-    AnalyticsTerm? term,String course='',required bool Function() active}) async {
+    AnalyticsTerm? term,String course='',required bool Function() active,String? catalogVersion,void Function(int)? reportProgress}) async {
     throw StateError('Injected assistant outage');
   }
 }
@@ -83,7 +85,7 @@ void main(){
       'counts':{'absent':2,'present':1,'late':1,'excused':1,'pending':1,'unrecorded':1},
     };
     final service=AcademicAssistantService(uid:'synthetic',schoolId:'synthetic-school',
-      role:'student',weekOffset:0,checkAccount:(uid)=>expect(uid,'synthetic'),
+      role:'student',checkAccount:(uid)=>expect(uid,'synthetic'),
       clientFor:(uid)=>QrApiClient(baseUrl:'https://api.example.test',tokenProvider:(_)async=>'fixture',
         client:MockClient((request)async{
           calls++;

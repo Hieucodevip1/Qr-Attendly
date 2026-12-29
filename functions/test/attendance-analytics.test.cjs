@@ -242,3 +242,45 @@ test('HTTP analytics authorization validates role and school scope, platform bod
   assert.equal(await req('root','/v1/admin/analytics',{},'GET'),405);
   assert.equal(calls.length,2);
 });
+
+test('term pages repeat identities safely; scoped windows use server local day and reject changed version or revoked membership',async()=>{
+  const {docs,lesson,run}=fixture();
+  docs.set(base+'/api_config/schedule',{mode:'manual',timeZone:'Asia/Ho_Chi_Minh'});
+  // Same term appears on two 150-row pages; a different academic year is distinct.
+  const time=i=>new Date(Date.parse('2026-08-31T18:00:00Z')+i*86400000);
+  for(let i=0;i<171;i++){
+    const start=time(i);
+    lesson('long-'+i,{startAt:start,endAt:new Date(+start+3600000)});
+  }
+  const old=lesson('archive',{academicYear:'2025-2026',startAt:new Date('2025-09-01T01:00:00Z'),endAt:new Date('2025-09-01T02:00:00Z')});
+  const outsider=lesson('outsider-term',{semester:'PRIVATE',studentUids:[b]});
+  docs.set(projection(a,'student','outsider-term'),outsider);
+  const first=await run(a,'terms',{role:'student'});
+  assert.equal(first.today,'2026-12-28');
+  assert.ok(first.nextCursor);assert.ok(first.terms.some(t=>t.academicYear===term.academicYear));
+  const second=await run(a,'terms',{role:'student',cursor:first.nextCursor,version:first.version});
+  assert.ok(second.terms.some(t=>t.academicYear===term.academicYear));
+  assert.ok(second.terms.some(t=>t.academicYear===old.academicYear));
+  assert.equal([...first.terms,...second.terms].some(t=>t.semester==='PRIVATE'),false);
+  const windows=[...first.termWindows,...second.termWindows].filter(w=>w.term.academicYear===term.academicYear);
+  assert.equal(windows.map(w=>w.firstDay).sort()[0],'2026-09-01');
+  assert.equal(windows.map(w=>w.lastDay).sort().at(-1),'2027-02-18');
+  assert.ok(windows.every(w=>w.kind==='observed'));
+  await assert.rejects(run(a,'terms',{role:'student',cursor:'not-in-view',version:first.version}),code('ANALYTICS_CHANGED'));
+  docs.set(base+'/api_config/schedule',{...docs.get(base+'/api_config/schedule'),lastChangedAt:clock()});
+  await assert.rejects(run(a,'terms',{role:'student',cursor:first.nextCursor,version:first.version}),code('ANALYTICS_CHANGED'));
+  docs.delete('users/'+a+'/memberships/student__'+schoolId);
+  await assert.rejects(run(a,'terms',{role:'student'}),code('MEMBERSHIP_REQUIRED'));
+});
+
+test('isolated fixed-term membership uses configured academic dates rather than just the observed lesson span',async()=>{
+  const {docs,lesson,run}=fixture();
+  docs.set(base,{status:'active',kind:'personal_demo',demoSeedFingerprint:'fixture',
+    termStartAt:new Date('2026-08-23T17:00:00Z'),termEndAt:new Date('2027-01-24T17:00:00Z')});
+  docs.set(base+'/api_config/schedule',{mode:'demo',timeZone:'Asia/Ho_Chi_Minh'});
+  docs.set('users/'+a+'/memberships/student__'+schoolId,{schoolId,role:'student',status:'active',
+    academicYear:term.academicYear,semester:term.semester});
+  lesson('one');
+  const found=await run(a,'terms',{role:'student'});
+  assert.deepEqual(found.termWindows,[{term,kind:'configured',firstDay:'2026-08-24',lastDay:'2027-01-24'}]);
+});

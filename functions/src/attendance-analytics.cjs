@@ -1,5 +1,5 @@
 'use strict';
-const {scopeRef,independentId}=require('./class-scope.cjs');
+const {scopeRef,independentId,fixedTermScope}=require('./class-scope.cjs');
 const {randomBytes}=require('node:crypto');
 const {AttendanceError,millis,graceMinutes}=require('./attendance.cjs');
 const {countStatuses,readLessonResults}=require('./attendance-records.cjs');
@@ -17,7 +17,7 @@ const warningPercent=policy=>Number.isInteger(policy?.analyticsWarningPercent)&&
   policy.analyticsWarningPercent>=50&&policy.analyticsWarningPercent<=100?policy.analyticsWarningPercent:80;
 function parseAnalytics(action,body){
   if(!body||typeof body!=='object'||Array.isArray(body)||!roles.includes(body.role))invalid();
-  const fields={meta:['role'],terms:['role','cursor'],report:['role','term','cursor','version','groupId'],policy:['role','warningPercent']}[action];
+  const fields={meta:['role'],terms:['role','cursor','version'],report:['role','term','cursor','version','groupId'],policy:['role','warningPercent']}[action];
   if(!fields||Object.keys(body).some(key=>!fields.includes(key)))invalid();
   if(action==='policy'){
     if(body.role!=='school_admin'||!Number.isInteger(body.warningPercent)||body.warningPercent<50||body.warningPercent>100)invalid();
@@ -25,7 +25,12 @@ function parseAnalytics(action,body){
   }
   if(body.cursor!==undefined&&(typeof body.cursor!=='string'||!idPattern.test(body.cursor)))invalid();
   const base={role:body.role,...(body.cursor?{cursor:body.cursor}:{})};
-  if(action==='terms'||action==='meta')return base;
+  if(action==='terms'){
+    // Optional for legacy clients; new clients pin all continuation pages.
+    if(body.version!==undefined&&(typeof body.version!=='string'||!/^[0-9:]{1,150}$/.test(body.version)))invalid();
+    return {...base,...(body.version?{version:body.version}:{})};
+  }
+  if(action==='meta')return base;
   const t=body.term;
   if(!t||typeof t!=='object'||Array.isArray(t)||Object.keys(t).some(k=>!['semester','academicYear','legacyYear'].includes(k))||
     !text(t.semester,80)||typeof t.academicYear!=='string'||(t.academicYear!==''&&!text(t.academicYear,30))||
@@ -77,13 +82,14 @@ function addTotals(a,b){
   addCounts(a.counts,b.counts);
   for(const k of ['lessons','cancelled','makeups','unavailable'])a[k]+=b[k];
 }
-function versionOf(config,policy){
+function versionOf(config,policy,scope,member){
   // Update times are server timestamps; the fallback also works with emulator
   // fixtures. A timetable publication/cancellation invalidates an ongoing report.
-  const cv=config.updateTime,pv=policy.updateTime;
+  const cv=config.updateTime,pv=policy.updateTime,sv=scope?.updateTime,mv=member?.updateTime;
   const m=v=>Number.isFinite(millis(v))?Math.max(0,millis(v)):0;
   return [cv?.seconds??0,cv?.nanoseconds??0,pv?.seconds??0,pv?.nanoseconds??0,
-    m(config.data()?.lastImportedAt),m(config.data()?.lastChangedAt),warningPercent(policy.data())].join(':');
+    m(config.data()?.lastImportedAt),m(config.data()?.lastChangedAt),warningPercent(policy.data()),
+    sv?.seconds??0,sv?.nanoseconds??0,mv?.seconds??0,mv?.nanoseconds??0].join(':');
 }
 function createAttendanceAnalyticsRepository(db,now=()=>new Date(),lookupNames=async()=>new Map()){
   return async(uid,schoolId,action,data)=>{
@@ -95,12 +101,15 @@ function createAttendanceAnalyticsRepository(db,now=()=>new Date(),lookupNames=a
     const result=await db.runTransaction(async tx=>{
       const [s,c,p]=await tx.getAll(school,config,policy);
       if(!s.exists||(s.data().status!=null&&s.data().status!=='active'))fail(404,'SCHOOL_UNAVAILABLE','School not available.');
+      let member;
       if(role==='school_admin'){
         if(independentId(schoolId))fail(403,'SCHOOL_ADMIN_REQUIRED','School administrator required.');
         const [grant,legacy]=await tx.getAll(account.collection('school_admins').doc(schoolId),db.collection('admins').doc(uid));
         if(!isSchoolAdmin(grant,legacy,schoolId))fail(403,'SCHOOL_ADMIN_REQUIRED','School administrator required.');
-      }else if(!isMember(await tx.get(account.collection('memberships').doc(role+'__'+schoolId)),schoolId,role))
-        fail(403,'MEMBERSHIP_REQUIRED','Active school membership required.');
+      }else{
+        member=await tx.get(account.collection('memberships').doc(role+'__'+schoolId));
+        if(!isMember(member,schoolId,role))fail(403,'MEMBERSHIP_REQUIRED','Active school membership required.');
+      }
       const percent=warningPercent(p.data()),stamp=now(),cfg=c.data()||{};
       if(action==='policy'){
         if(role!=='school_admin')fail(403,'SCHOOL_ADMIN_REQUIRED','School administrator required.');
@@ -113,12 +122,21 @@ function createAttendanceAnalyticsRepository(db,now=()=>new Date(),lookupNames=a
         return {schoolId,role,warningPercent:data.warningPercent,minCounted};
       }
       const source=['demo','manual'].includes(cfg.mode)?cfg.mode:'unconfigured';
-      const zone=validTimeZone(cfg.timeZone)?cfg.timeZone:'UTC',version=versionOf(c,p);
+      const zone=validTimeZone(cfg.timeZone)?cfg.timeZone:'UTC',version=versionOf(c,p,s,member);
       const base={schoolId,role,source,timeZone:zone,version,warningPercent:percent,minCounted,generatedAt:stamp.toISOString()};
       if(action==='meta')return base;
-      if(action==='report'&&data.version&&data.version!==version)
+      if((action==='report'||action==='terms')&&data.version&&data.version!==version)
         fail(409,'ANALYTICS_CHANGED','Timetable or policy changed. Reload the report.');
-      if(source==='unconfigured')return action==='terms'?{...base,terms:[],nextCursor:null}:
+      // Return server-local calendar days, never rely on the device clock or
+      // infer official semester boundaries from a label.
+      let dayFormat;
+      const day=value=>{
+        dayFormat??=new Intl.DateTimeFormat('en-CA',{timeZone:zone,year:'numeric',month:'2-digit',day:'2-digit'});
+        const parts=dayFormat.formatToParts(new Date(value)),get=type=>parts.find(p=>p.type===type).value;
+        return get('year')+'-'+get('month')+'-'+get('day');
+      };
+      const today=action==='terms'?day(stamp.getTime()):undefined;
+      if(source==='unconfigured')return action==='terms'?{...base,terms:[],termWindows:[],today,nextCursor:null}:
         {...base,term:data.term,groups:[],totals:lessonTotals(),scanned:0,nextCursor:null};
       const page=action==='terms'?termPage:role==='student'?studentPage:staffPage;
       let q;
@@ -160,12 +178,28 @@ function createAttendanceAnalyticsRepository(db,now=()=>new Date(),lookupNames=a
         return {id:doc.id,metadata:lesson,lesson};
       }
       if(action==='terms'){
-        const terms=new Map();
+        const terms=new Map(),windows=new Map(),scope=s.data();
         for(const doc of assigned){
-          const t=termOf(context(doc).metadata,zone);
-          if(t)terms.set(keyOfTerm(t),t);
+          const metadata=context(doc).metadata,t=termOf(metadata,zone);
+          if(!t)continue;
+          const key=keyOfTerm(t);
+          terms.set(key,t);
+          // Project only authorized canonical rows. For makeup lessons use
+          // the original occurrence's term, not the replacement date.
+          let start=millis(metadata.startAt),end=millis(metadata.endAt),kind='observed';
+          const fixedStart=millis(scope.termStartAt),fixedEnd=millis(scope.termEndAt);
+          const fixedIdentity=scope.kind==='independent'?scope:member?.data();
+          if(fixedTermScope(scope)&&fixedIdentity?.academicYear===t.academicYear&&fixedIdentity?.semester===t.semester&&
+            Number.isFinite(fixedStart)&&Number.isFinite(fixedEnd)&&fixedEnd>fixedStart){
+            start=fixedStart;end=fixedEnd;kind='configured';
+          }
+          if(!Number.isFinite(end)||end<=start)continue;
+          const firstDay=day(start),lastDay=day(end-1),old=windows.get(key);
+          windows.set(key,{term:t,kind,firstDay:old&&old.firstDay<firstDay?old.firstDay:firstDay,
+            lastDay:old&&old.lastDay>lastDay?old.lastDay:lastDay});
         }
-        return {...base,terms:[...terms.values()],nextCursor};
+        // Keep the existing term identity DTO unchanged for older clients.
+        return {...base,terms:[...terms.values()],termWindows:[...windows.values()],today,nextCursor};
       }
       const groups=new Map(),totals=lessonTotals();
       for(const doc of assigned){
