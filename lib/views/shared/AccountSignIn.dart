@@ -1,3 +1,4 @@
+import 'package:qr_attendly/models/WorkspaceEntryIntent.dart';
 import 'package:qr_attendly/config/android_device_demo.dart';
 import 'package:qr_attendly/views/shared/PhoneAccountRecovery.dart';
 import 'package:qr_attendly/views/shared/SchoolAccountSignIn.dart';
@@ -99,7 +100,7 @@ class _AccountSignInState extends State<AccountSignIn> {
       }
       if (AccountV2.enabled) {
         completed = true;
-        Get.offAllNamed('/AccountWorkspace');
+        Get.offAllNamed('/AccountWorkspace', arguments: const WorkspaceEntryIntent.personal());
         return;
       }
       final access = await LegacyAccountService.resolveCurrentUser();

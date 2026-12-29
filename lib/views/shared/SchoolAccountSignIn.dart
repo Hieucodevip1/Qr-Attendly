@@ -1,3 +1,4 @@
+import 'package:qr_attendly/models/WorkspaceEntryIntent.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
@@ -56,7 +57,7 @@ class _SchoolAccountSignInState extends State<SchoolAccountSignIn>{
         }finally{client.close();}
       }
       if(!mounted||auth.currentUser?.uid!=uid)return;
-      completed=true;Get.offAllNamed('/AccountWorkspace');
+      completed=true;Get.offAllNamed('/AccountWorkspace', arguments: WorkspaceEntryIntent.school(school.id));
     }catch(_){
       if(mounted)setState(()=>_message=profileText('Không đăng nhập được. Kiểm tra tài khoản hoặc đăng nhập tài khoản cá nhân cũ để liên kết trường.','Unable to sign in. Check credentials or sign in to your existing personal account to link the school.'));
     }finally{
