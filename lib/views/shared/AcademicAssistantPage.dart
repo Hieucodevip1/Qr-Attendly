@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:qr_attendly/models/AttendanceAnalytics.dart';
 import 'package:qr_attendly/services/AcademicAssistantService.dart';
+import 'package:qr_attendly/services/QrApiClient.dart';
 
 String _t(String vi,String en) => Get.locale?.languageCode == 'vi' ? vi : en;
 
@@ -16,28 +17,80 @@ class AcademicAssistantPage extends StatefulWidget {
 class _AcademicAssistantPageState extends State<AcademicAssistantPage> {
   final _question=TextEditingController();
   final _course=TextEditingController();
-  List<AnalyticsTerm> _terms=const [];
+  AnalyticsTermCatalog? _catalog;
+  List<AnalyticsTerm> get _terms=>_catalog?.ordered??const [];
   AnalyticsTerm? _term;
   AcademicAnswer? _answer;
-  bool _loadingTerms=false,_asking=false,_termsFailed=false;
+  bool _loadingTerms=false,_asking=false,_manualTerm=false;
+  String? _termError;
+  int _generation=0,_scanned=0;
 
   @override
   void initState(){super.initState();_loadTerms();}
   @override
-  void dispose(){_question.dispose();_course.dispose();super.dispose();}
+  void didUpdateWidget(covariant AcademicAssistantPage old){
+    super.didUpdateWidget(old);
+    if(old.service.uid!=widget.service.uid||old.service.schoolId!=widget.service.schoolId||
+        old.service.role!=widget.service.role){
+      _generation++;
+      _catalog=null;_term=null;_answer=null;_termError=null;_scanned=0;
+      _loadingTerms=false;_asking=false;_manualTerm=false;_question.clear();_course.clear();
+      WidgetsBinding.instance.addPostFrameCallback((_){if(mounted)_loadTerms();});
+    }
+  }
+  @override
+  void dispose(){_generation++;_question.dispose();_course.dispose();super.dispose();}
 
-  Future<void> _loadTerms()async{
-    if(_loadingTerms||_asking)return;
-    setState((){_loadingTerms=true;_termsFailed=false;_answer=null;});
+  String _failure(Object error){
+    if(error is QrApiException){
+      if(error.status==403||error.status==401||['MEMBERSHIP_REQUIRED','ACCOUNT_CHANGED','UNAUTHENTICATED'].contains(error.code))
+        return _t('Phiên hoặc quyền truy cập đã thay đổi. Hãy đăng nhập lại hoặc kiểm tra quyền trường.',
+          'Your session or access changed. Sign in again or check school access.');
+      if(error.code=='ANALYTICS_CHANGED')return _t('Dữ liệu học kỳ vừa thay đổi. Hãy tải lại danh sách học kỳ.',
+        'Term data changed. Reload the term catalog.');
+    }
+    if(error is FormatException)return _t('Danh sách hoặc dữ liệu học kỳ không nhất quán. Hãy tải lại.',
+      'Term data is inconsistent. Reload the term catalog.');
+    return _t('Chưa lấy được dữ liệu hiện tại. Không có số liệu nào được suy đoán. Hãy thử lại.',
+      'Unable to retrieve current data. No count has been guessed. Try again.');
+  }
+
+  Future<void> _loadTerms({bool more=false})async{
+    if(_loadingTerms||_asking||more&&(_catalog?.complete!=false))return;
+    final generation=++_generation,service=widget.service,priorKey=_manualTerm?_term?.key:null;
+    bool active()=>mounted&&generation==_generation;
+    setState((){_loadingTerms=true;_termError=null;_answer=null;});
     try{
-      final result=await widget.service.terms();
-      if(mounted)setState((){
-        _terms=result;
-        _term=result.isEmpty?null:result.first;
+      final result=await service.catalog(previous:more?_catalog:null,active:active);
+      if(active())setState((){
+        _catalog=result;
+        _term=result.terms[priorKey]??result.recommended;
       });
-    }catch(_){
-      if(mounted)setState((){_terms=const [];_term=null;_termsFailed=true;});
-    }finally{if(mounted)setState(()=>_loadingTerms=false);}
+    }catch(e){
+      if(active())setState((){_catalog=null;_term=null;_termError=_failure(e);});
+    }finally{if(active())setState(()=>_loadingTerms=false);}
+  }
+
+  String _termHint(){
+    if(_loadingTerms)return _t('Đang tải học kỳ…','Loading terms…');
+    final catalog=_catalog,term=_term;
+    if(_termError!=null)return _termError!;
+    if(catalog?.meta?.source=='unconfigured')return _t('Trường chưa kết nối dữ liệu thời khóa biểu.','The school timetable is not configured.');
+    if(catalog==null||catalog.terms.isEmpty)return catalog?.complete==false?
+      _t('Chưa tìm thấy kỳ trên các trang đã tải. Tải thêm lịch sử.','No term found in these pages. Load more history.'):
+      _t('Chưa có lịch học hoặc học kỳ được gán trong phạm vi của bạn.','No timetable or assigned term in your scope.');
+    if(!catalog.complete)return _t('Danh mục còn trang cũ hơn; chưa xác nhận được học kỳ hiện tại.','More history is available; the current term is not yet confirmed.');
+    if(term==null)return _t('Hãy chọn một học kỳ.','Choose a term.');
+    final range=catalog.windows[term.key];
+    final status=catalog.status(term);
+    final label=switch(status){
+      'current'=>_t('Kỳ hiện tại theo lịch','Current term by timetable'),
+      'past'=>_t('Kỳ đã qua','Past term'),
+      'future'=>_t('Kỳ sắp tới','Upcoming term'),
+      'overlap'=>_t('Có nhiều kỳ trùng thời gian; kiểm tra kỳ đã chọn','Overlapping terms; check your selection'),
+      _=>_t('Chưa có mốc thời gian để xác định kỳ hiện tại','Insufficient dates to identify the current term'),
+    };
+    return range==null?label:'$label · ${range.firstDay} – ${range.lastDay}';
   }
 
   Future<void> _ask([String? text])async{
@@ -45,18 +98,41 @@ class _AcademicAssistantPageState extends State<AcademicAssistantPage> {
     if(text!=null)_question.text=text;
     final question=_question.text.trim();
     if(question.isEmpty)return;
+    var resolvedQuestion=question;
+    AnalyticsTerm? resolvedTerm;
+    if(academicPreviousTermPhrase.hasMatch(question)){
+      resolvedTerm=_catalog?.previousTerm;
+      if(resolvedTerm==null){
+        setState(()=>_answer=AcademicAnswer('',_t(
+          'Không xác định chắc chắn học kỳ trước. Hãy chọn kỳ cần xem trong danh sách rồi hỏi số buổi vắng hoặc tỷ lệ điểm danh.',
+          'The previous term cannot be determined reliably. Select the term in the list, then ask about absences or attendance rate.'),available:false));
+        return;
+      }
+      final label='${resolvedTerm.semester} ${resolvedTerm.academicYear.isEmpty?resolvedTerm.legacyYear:resolvedTerm.academicYear}';
+      resolvedQuestion=question.replaceAll(academicPreviousTermPhrase,label);
+    }
     FocusScope.of(context).unfocus();
-    final vi=Get.locale?.languageCode=='vi';
-    setState((){_asking=true;_answer=null;});
+    final vi=Get.locale?.languageCode=='vi',generation=++_generation,service=widget.service;
+    bool active()=>mounted&&generation==_generation;
+    setState((){_asking=true;_answer=null;_scanned=0;if(resolvedTerm!=null){_term=resolvedTerm;_manualTerm=true;}});
     try{
-      final answer=await widget.service.answer(question:question,term:_term,
-        course:_course.text.trim(),vi:vi,active:()=>mounted);
-      if(mounted)setState(()=>_answer=answer);
-    }catch(_){
-      if(mounted)setState(()=>_answer=AcademicAnswer('',_t(
-        'Chưa lấy được dữ liệu hiện tại. Không có số liệu nào được suy đoán. Hãy thử lại.',
-        'Unable to retrieve current data. No count has been guessed. Try again.'),available:false));
-    }finally{if(mounted)setState(()=>_asking=false);}
+      final answer=await service.answer(question:resolvedQuestion,term:_term,course:_course.text.trim(),
+        vi:vi,active:active,catalogVersion:_catalog?.meta?.version,
+        reportProgress:(n){if(active())setState(()=>_scanned=n);});
+      if(active())setState(()=>_answer=answer);
+    }catch(e){
+      if(active())setState((){
+        _answer=AcademicAnswer('',_failure(e),available:false);
+        if(e is FormatException||e is QrApiException&&(e.code=='ANALYTICS_CHANGED'||e.status==403||e.status==401)){
+          _catalog=null;_term=null;_termError=_failure(e);
+        }
+      });
+    }finally{if(active())setState(()=>_asking=false);}
+  }
+
+  void _cancel(){
+    _generation++;
+    setState((){_asking=false;_scanned=0;_answer=null;});
   }
 
   @override
@@ -94,15 +170,16 @@ class _AcademicAssistantPageState extends State<AcademicAssistantPage> {
                 child:Text('${term.semester} · ${term.academicYear.isEmpty?term.legacyYear:term.academicYear}',
                   overflow:TextOverflow.ellipsis))).toList(),
               onChanged:busy||_terms.isEmpty?null:(value){
-                if(value!=null)setState((){_term=_terms.singleWhere((term)=>term.key==value);_answer=null;});
+                if(value!=null)setState((){_term=_terms.singleWhere((term)=>term.key==value);_answer=null;_manualTerm=true;});
               },
             )),
             IconButton(onPressed:busy?null:_loadTerms,tooltip:_t('Tải lại học kỳ','Reload terms'),
               icon:const Icon(Icons.refresh)),
           ]),
-          if(_termsFailed||(!_loadingTerms&&_terms.isEmpty))Padding(
-            padding:const EdgeInsets.only(top:8),
-            child:Text(_t('Chưa có danh sách học kỳ. Bạn vẫn có thể hỏi lịch hiện tại.','Terms are unavailable. You can still ask about the current timetable.'))),
+          Padding(padding:const EdgeInsets.only(top:8),
+            child:Text(_termHint(),key:const Key('academic-term-status'))),
+          if(_catalog?.complete==false)TextButton(onPressed:busy?null:()=>_loadTerms(more:true),
+            child:Text(_t('Tải thêm học kỳ cũ','Load older terms'))),
           const SizedBox(height:12),
           TextField(controller:_course,enabled:!busy,maxLength:100,
             onChanged:(_)=>setState(()=>_answer=null),
@@ -120,6 +197,10 @@ class _AcademicAssistantPageState extends State<AcademicAssistantPage> {
             for(final q in suggestions) ActionChip(label:Text(q),onPressed:busy?null:()=>_ask(q)),
           ]),
           if(busy)const Padding(padding:EdgeInsets.symmetric(vertical:16),child:LinearProgressIndicator()),
+          if(_asking)...[
+            if(_scanned>0)Text(_t('Đã đọc $_scanned buổi, đang tổng hợp…','Scanned $_scanned occurrences, aggregating…')),
+            TextButton(onPressed:_cancel,child:Text(_t('Dừng','Stop'))),
+          ],
           if(_answer!=null)Card(child:Padding(padding:const EdgeInsets.all(16),
             child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
               Row(children:[Icon(Icons.support_agent_rounded,color:color.primary),const SizedBox(width:8),

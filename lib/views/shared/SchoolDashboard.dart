@@ -501,7 +501,6 @@ class _SchoolDashboardState extends State<SchoolDashboard> with WidgetsBindingOb
         ()=>Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>AcademicAssistantPage(
           schoolName:widget.schoolName,service:AcademicAssistantService(
             uid:widget.accountUid,schoolId:widget.membership.schoolId,role:widget.membership.role,
-            weekOffset:widget.membership.academicTerm?.currentWeek??0,
           ),
         ))),key:const Key('academic-assistant')),
     ],

@@ -122,30 +122,149 @@ String? _cursor(Object? value){
 }
 class AnalyticsMeta{
   final String source,version;
+  final String? timeZone;
   final int warningPercent,minCounted;
   final DateTime generatedAt;
   const AnalyticsMeta({required this.source,required this.version,required this.warningPercent,required this.minCounted,
-    required this.generatedAt});
+    required this.generatedAt,this.timeZone});
   factory AnalyticsMeta.fromJson(Map<String,dynamic> json,String schoolId,String role){
     final src=json['source'],version=json['version'],warning=json['warningPercent'],min=json['minCounted'];
     if(json['schoolId']!=schoolId||json['role']!=role||!['demo','manual','unconfigured'].contains(src)||
       version is! String||!RegExp(r'^[0-9:]{1,150}$').hasMatch(version)||
       warning is! int||warning<50||warning>100||min is! int||min<1||min>50)
       throw const FormatException('Invalid report scope.');
+    final zone=json['timeZone'];
+    if(zone!=null&&(zone is! String||zone.isEmpty||zone.length>100))throw const FormatException('Invalid analytics time zone.');
     return AnalyticsMeta(source:src as String,version:version,warningPercent:warning,minCounted:min,
-      generatedAt:recordDate(json['generatedAt']));
+      generatedAt:recordDate(json['generatedAt']),timeZone:zone as String?);
   }
+}
+// Date-only values are calculated by the server in the school's time zone.
+// Validate calendar days before comparing their canonical ISO strings.
+String _catalogDay(Object? value){
+  if(value is! String||!RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(value))
+    throw const FormatException('Invalid term date.');
+  final parsed=DateTime.tryParse(value);
+  if(parsed==null||parsed.toIso8601String().substring(0,10)!=value)
+    throw const FormatException('Invalid term date.');
+  return value;
+}
+class AnalyticsTermWindow{
+  final String firstDay,lastDay,kind;
+  const AnalyticsTermWindow({required this.firstDay,required this.lastDay,required this.kind});
+  factory AnalyticsTermWindow.fromJson(Map<String,dynamic> json){
+    final first=_catalogDay(json['firstDay']),last=_catalogDay(json['lastDay']),kind=json['kind'];
+    if(first.compareTo(last)>0||!['observed','configured'].contains(kind))
+      throw const FormatException('Invalid term window.');
+    return AnalyticsTermWindow(firstDay:first,lastDay:last,kind:kind as String);
+  }
+  AnalyticsTermWindow merge(AnalyticsTermWindow other){
+    if(kind!=other.kind||(kind=='configured'&&(firstDay!=other.firstDay||lastDay!=other.lastDay)))
+      throw const FormatException('Term calendar changed.');
+    return AnalyticsTermWindow(kind:kind,
+      firstDay:firstDay.compareTo(other.firstDay)<=0?firstDay:other.firstDay,
+      lastDay:lastDay.compareTo(other.lastDay)>=0?lastDay:other.lastDay);
+  }
+  bool includes(String day)=>firstDay.compareTo(day)<=0&&lastDay.compareTo(day)>=0;
 }
 class AnalyticsCatalog{
   final AnalyticsMeta meta;
   final List<AnalyticsTerm> terms;
-  final String? nextCursor;
-  const AnalyticsCatalog({required this.meta,required this.terms,this.nextCursor});
+  final Map<String,AnalyticsTermWindow> windows;
+  final String? nextCursor,today;
+  const AnalyticsCatalog({required this.meta,required this.terms,this.windows=const {},this.nextCursor,this.today});
   factory AnalyticsCatalog.fromJson(Map<String,dynamic> json,String schoolId,String role){
     final meta=AnalyticsMeta.fromJson(json,schoolId,role);
     final terms=recordItems(json['terms'],150).map(AnalyticsTerm.fromJson).toList(growable:false);
-    if(terms.map((t)=>t.key).toSet().length!=terms.length)throw const FormatException('Duplicate term.');
-    return AnalyticsCatalog(meta:meta,terms:terms,nextCursor:_cursor(json['nextCursor']));
+    final keys=terms.map((t)=>t.key).toSet(),windows=<String,AnalyticsTermWindow>{};
+    if(keys.length!=terms.length)throw const FormatException('Duplicate term.');
+    if(json.containsKey('termWindows')){
+      for(final entry in recordItems(json['termWindows'],150)){
+        final key=AnalyticsTerm.fromJson(_map(entry['term'])).key;
+        if(!keys.contains(key)||windows.containsKey(key))throw const FormatException('Invalid term calendar.');
+        windows[key]=AnalyticsTermWindow.fromJson(entry);
+      }
+    }
+    final today=json['today']==null?null:_catalogDay(json['today']);
+    final cursor=_cursor(json['nextCursor']);
+    if(meta.source=='unconfigured'&&(terms.isNotEmpty||cursor!=null)||windows.isNotEmpty&&today==null)
+      throw const FormatException('Invalid term catalog.');
+    return AnalyticsCatalog(meta:meta,terms:terms,windows:windows,nextCursor:cursor,today:today);
+  }
+}
+
+/// Shared accumulator for QIRI and attendance statistics. A term can appear
+/// on many pages, but cursor, version, source and time zone must remain stable.
+class AnalyticsTermCatalog{
+  final Map<String,AnalyticsTerm> terms={};
+  final Map<String,AnalyticsTermWindow> windows={};
+  final Set<String> _cursors={};
+  AnalyticsMeta? meta;
+  String? nextCursor,today;
+  bool started=false;
+  bool get complete=>started&&nextCursor==null;
+  void append(AnalyticsCatalog page,{String? requestedCursor}){
+    if(complete||requestedCursor!=nextCursor||
+      (meta!=null&&(meta!.version!=page.meta.version||meta!.source!=page.meta.source||
+        meta!.timeZone!=page.meta.timeZone||today!=page.today))||
+      (page.nextCursor!=null&&(_cursors.contains(page.nextCursor)||page.nextCursor==requestedCursor)))
+      throw const FormatException('Stale or duplicate term page.');
+    // Validate everything before changing visible state.
+    final merged=Map<String,AnalyticsTermWindow>.of(windows);
+    for(final entry in page.windows.entries){
+      merged[entry.key]=merged[entry.key]?.merge(entry.value)??entry.value;
+    }
+    for(final term in page.terms){terms[term.key]=term;}
+    windows..clear()..addAll(merged);
+    meta=page.meta;today=page.today;started=true;nextCursor=page.nextCursor;
+    if(nextCursor!=null)_cursors.add(nextCursor!);
+  }
+  List<AnalyticsTerm> get ordered{
+    final items=terms.values.toList();
+    // Backward compatibility: old API lacks windows; preserve server order.
+    if(windows.isEmpty)return items;
+    items.sort((a,b){
+      final aw=windows[a.key],bw=windows[b.key];
+      if(aw==null&&bw==null)return a.key.compareTo(b.key);
+      if(aw==null)return 1;
+      if(bw==null)return -1;
+      final byStart=bw.firstDay.compareTo(aw.firstDay);
+      return byStart!=0?byStart:a.key.compareTo(b.key);
+    });
+    return items;
+  }
+  // No "current" assertion on an incomplete catalog or an ambiguous overlap.
+  List<AnalyticsTerm> get currentCandidates=>!complete||today==null?const []:
+    ordered.where((t)=>windows[t.key]?.includes(today!)==true).toList();
+  AnalyticsTerm? get recommended{
+    final items=ordered;
+    if(items.isEmpty)return null;
+    if(!complete||today==null)return items.first;
+    final matches=currentCandidates;
+    if(matches.isNotEmpty)return matches.first;
+    final past=items.where((t)=>(windows[t.key]?.lastDay.compareTo(today!)??0)<0).toList()
+      ..sort((a,b)=>windows[b.key]!.lastDay.compareTo(windows[a.key]!.lastDay));
+    if(past.isNotEmpty)return past.first;
+    final future=items.where((t)=>(windows[t.key]?.firstDay.compareTo(today!)??0)>0).toList().reversed;
+    return future.isNotEmpty?future.first:items.first;
+  }
+  /// Resolve "previous term" only when the unique current date range and
+  /// a strictly earlier (non-overlapping) range are both known.
+  AnalyticsTerm? get previousTerm{
+    final current=currentCandidates;
+    if(current.length!=1||windows.length!=terms.length)return null;
+    final start=windows[current.single.key]!.firstDay;
+    final past=ordered.where((t)=>(windows[t.key]?.lastDay.compareTo(start)??0)<0).toList()
+      ..sort((a,b)=>windows[b.key]!.lastDay.compareTo(windows[a.key]!.lastDay));
+    if(past.isEmpty||past.length>1&&windows[past[0].key]!.lastDay==windows[past[1].key]!.lastDay)return null;
+    return past.first;
+  }
+  String status(AnalyticsTerm term){
+    if(!complete||today==null)return 'unknown';
+    final range=windows[term.key];
+    if(range==null)return 'unknown';
+    if(range.includes(today!))return currentCandidates.length==1?'current':'overlap';
+    return range.lastDay.compareTo(today!)<0?'past':'future';
   }
 }
 class AnalyticsPage{
@@ -187,7 +306,7 @@ class AnalyticsReport{
   AnalyticsReport(this.term);
   void append(AnalyticsPage page,{String? requestedCursor}){
     if(invalidated||complete||term.key!=page.term.key||requestedCursor!=nextCursor||
-      (meta!=null&&(meta!.version!=page.meta.version||meta!.source!=page.meta.source))||
+      (meta!=null&&(meta!.version!=page.meta.version||meta!.source!=page.meta.source||meta!.timeZone!=page.meta.timeZone))||
       (page.nextCursor!=null&&(_cursors.contains(page.nextCursor)||page.nextCursor==requestedCursor)))
       throw const FormatException('Stale or duplicate report page.');
     for(final group in page.groups){

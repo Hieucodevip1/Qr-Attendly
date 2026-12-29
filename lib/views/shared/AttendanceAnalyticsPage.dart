@@ -42,9 +42,12 @@ class AttendanceAnalyticsPage extends StatefulWidget{
   State<AttendanceAnalyticsPage> createState()=>_AttendanceAnalyticsPageState();
 }
 class _AttendanceAnalyticsPageState extends State<AttendanceAnalyticsPage>{
-  final terms=<String,AnalyticsTerm>{};
-  AnalyticsMeta? catalogMeta;
-  String? termCursor,selected,error,notice;
+  AnalyticsTermCatalog catalog=AnalyticsTermCatalog();
+  Map<String,AnalyticsTerm> get terms=>catalog.terms;
+  AnalyticsMeta? get catalogMeta=>catalog.meta;
+  String? get termCursor=>catalog.nextCursor;
+  String? selected,error,notice;
+  bool selectedExplicitly=false;
   AnalyticsReport? report;
   QrApiClient? client;
   bool loadingTerms=false,loadingReport=false,exporting=false,savingPolicy=false,pauseRequested=false;
@@ -68,17 +71,31 @@ class _AttendanceAnalyticsPageState extends State<AttendanceAnalyticsPage>{
     if(busy||more&&termCursor==null)return;
     setState((){loadingTerms=true;error=null;notice=null;});
     bool startReport=false;
+    final oldSelected=selectedExplicitly?selected:null;
+    final next=more?catalog:AnalyticsTermCatalog();
     try{
-      final page=AnalyticsCatalog.fromJson(await _call('terms',{if(more)'cursor':termCursor!}),widget.schoolId,widget.role);
+      // Student/lecturer catalogs usually complete in a few pages. School-wide
+      // catalogs remain paginated to bound school representative reads.
+      final limit=admin?1:12;
+      for(var i=0;i<limit&&!next.complete;i++){
+        final cursor=next.nextCursor;
+        final page=AnalyticsCatalog.fromJson(await _call('terms',{
+          if(cursor!=null)'cursor':cursor,if(next.meta!=null)'version':next.meta!.version,
+        }),widget.schoolId,widget.role);
+        if(!mounted)return;
+        next.append(page,requestedCursor:cursor);
+      }
       if(!mounted)return;
       setState((){
-        if(!more){terms.clear();report=null;selected=null;}
-        catalogMeta=page.meta;termCursor=page.nextCursor;
-        for(final term in page.terms){terms[term.key]=term;}
-        if(selected==null&&terms.isNotEmpty){selected=terms.keys.first;startReport=true;}
+        catalog=next;
+        final key=terms.containsKey(oldSelected)?oldSelected:catalog.recommended?.key;
+        if(!more||selected!=key){report=null;selected=key;startReport=key!=null;}
+        if(!terms.containsKey(oldSelected))selectedExplicitly=false;
       });
-    }catch(e){if(mounted)setState(()=>error=_error(e));}
-    finally{if(mounted)setState(()=>loadingTerms=false);}
+    }catch(e){
+      if(mounted)setState((){catalog=AnalyticsTermCatalog();report=null;selected=null;
+        selectedExplicitly=false;error=_error(e);});
+    }finally{if(mounted)setState(()=>loadingTerms=false);}
     if(mounted&&startReport)await _startReport();
   }
   Future<void> _startReport()async{
@@ -98,7 +115,7 @@ class _AttendanceAnalyticsPageState extends State<AttendanceAnalyticsPage>{
         if(!mounted||current.complete||report!=current||pauseRequested)break;
         final cursor=current.nextCursor;
         final data=await _call('report',{'term':current.term.toJson(),if(cursor!=null)'cursor':cursor,
-          if(current.meta!=null)'version':current.meta!.version});
+          if(current.meta!=null||catalogMeta!=null)'version':current.meta?.version??catalogMeta!.version});
         final page=AnalyticsPage.fromJson(data,widget.schoolId,widget.role,current.term);
         if(!mounted||report!=current)break;
         setState((){current.append(page,requestedCursor:cursor);});
@@ -106,7 +123,11 @@ class _AttendanceAnalyticsPageState extends State<AttendanceAnalyticsPage>{
     }catch(e){
       if(mounted){
         setState((){
-          if(e is FormatException||e is QrApiException&&e.code=='ANALYTICS_CHANGED')current.invalidated=true;
+          if(e is FormatException||e is QrApiException&&(e.code=='ANALYTICS_CHANGED'||e.status==403||e.status==401)){
+            current.invalidated=true;
+            // Revoked access or stale schedule must not leave prior counts visible.
+            report=null;catalog=AnalyticsTermCatalog();selected=null;selectedExplicitly=false;
+          }
           error=_error(e);
         });
       }
@@ -227,9 +248,11 @@ class _AttendanceAnalyticsPageState extends State<AttendanceAnalyticsPage>{
               const SizedBox(height:8),
               DropdownButtonFormField<String>(value:selected,isExpanded:true,
                 decoration:InputDecoration(labelText:'ttSemester'.tr,border:const OutlineInputBorder()),
-                items:terms.values.map((term)=>DropdownMenuItem(value:term.key,child:Text(_termLabel(term),overflow:TextOverflow.ellipsis))).toList(),
-                onChanged:busy?null:(v){if(v==null)return;setState(()=>selected=v);_startReport();}),
+                items:catalog.ordered.map((term)=>DropdownMenuItem(value:term.key,child:Text(_termLabel(term),overflow:TextOverflow.ellipsis))).toList(),
+                onChanged:busy?null:(v){if(v==null)return;setState((){selected=v;selectedExplicitly=true;});_startReport();}),
             ],
+            if(selected!=null&&terms[selected]!=null)
+              Text(('analyticsTerm_'+catalog.status(terms[selected]!)).tr,style:TextStyle(color:p.muted,fontSize:12)),
             if(termCursor!=null)TextButton(onPressed:busy?null:()=>_loadTerms(more:true),child:Text('analyticsOlderTerms'.tr)),
             if(admin&&catalogMeta!=null)OutlinedButton.icon(onPressed:busy?null:_setPolicy,
               icon:const Icon(Icons.tune),label:Text('${'analyticsWarningThreshold'.tr}: ${meta?.warningPercent??80}%')),
