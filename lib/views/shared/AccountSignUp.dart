@@ -1,3 +1,4 @@
+import 'package:qr_attendly/models/WorkspaceEntryIntent.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
@@ -47,7 +48,7 @@ class _AccountSignUpState extends State<AccountSignUp> {
       if (!mounted) return;
       // Verification is sent from the workspace. This keeps a failed email
       // delivery from being mistaken for a failed account creation.
-      Get.offAllNamed('/AccountWorkspace');
+      Get.offAllNamed('/AccountWorkspace', arguments: const WorkspaceEntryIntent.personal());
     } on FirebaseAuthException catch (error) {
       if (mounted) showAlert('errorTitle'.tr,
         error.code == 'email-already-in-use' ? 'errEmailExists'.tr : 'authV2SignUpFailed'.tr,

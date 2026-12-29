@@ -129,6 +129,17 @@ test('HTTP verified identity and exact scope; no school admin or arbitrary role 
   const path='/v1/independent-classes/join';
   assert.equal((await request(path,null,{code:invite})).status,401);
   assert.equal((await request(path,'unverified',{code:invite})).status,403);
+  const before=f.docs.size;
+  assert.equal((await request('/v1/independent-classes/create','unverified',data)).status,403);
+  assert.equal((await request('/v1/independent-classes/invite','unverified',{classId:id})).status,403);
+  assert.equal(f.docs.size,before);
+  // Personal accounts with verified identity can create a class without
+  // possessing any pre-existing official school membership.
+  const created=await request('/v1/independent-classes/create','personal',data);
+  assert.equal(created.status,200);
+  assert.ok(independentId(created.body.classId));
+  assert.equal(f.docs.has('users/personal/school_admins/'+created.body.classId),false);
+
   assert.equal((await request(path,'student',{code:invite,role:'lecturer'})).status,400);
   assert.equal((await request(path,'student',{code:invite})).status,200);
   const schedule='/v1/schools/'+id+'/schedule';

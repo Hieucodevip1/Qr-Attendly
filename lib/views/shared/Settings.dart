@@ -1,3 +1,4 @@
+import 'package:qr_attendly/models/WorkspaceEntryIntent.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:get/get.dart';
@@ -72,7 +73,7 @@ class Settings extends StatelessWidget {
                         await box.remove('role');
                         await box.remove('schoolId');
                         sessionController.clearSession();
-                        Get.offAllNamed('/AccountWorkspace');
+                        Get.offAllNamed('/AccountWorkspace', arguments: const WorkspaceEntryIntent.personal());
                       },
                       context: context,
                     ),
