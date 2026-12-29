@@ -39,7 +39,7 @@ void main(){
   testWidgets('QIRI shortcut can be opened and dragged to hide', (tester)async{
     var opens=0,hides=0;
     await tester.pumpWidget(MaterialApp(home:Scaffold(body:QiriBubble(
-      open:()=>opens++,hide:()=>hides++,child:const SizedBox.expand()))));
+      initialPosition:const Offset(1,.22),open:()=>opens++,hide:()=>hides++,child:const SizedBox.expand()))));
     final bubble=find.byKey(const Key('qiri-bubble'));
     await tester.tap(bubble);await tester.pump();
     expect(opens,1);

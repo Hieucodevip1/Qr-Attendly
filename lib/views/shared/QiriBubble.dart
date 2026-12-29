@@ -29,13 +29,14 @@ class QiriPreferences {
 
 /// Mounted only on the authenticated home tab (never a global overlay).
 class QiriBubble extends StatefulWidget {
-  const QiriBubble({super.key,required this.child,required this.open,required this.hide});
+  const QiriBubble({super.key,required this.child,required this.open,required this.hide,this.initialPosition});
   final Widget child;
   final VoidCallback open,hide;
+  final Offset? initialPosition;
   @override State<QiriBubble> createState()=>_QiriBubbleState();
 }
 class _QiriBubbleState extends State<QiriBubble> {
-  Offset _position=QiriPreferences.position();
+  late Offset _position=widget.initialPosition??QiriPreferences.position();
   bool _dragging=false;
   static const size=52.0;
   String _t(String vi,String en)=>Get.locale?.languageCode=='vi'?vi:en;
