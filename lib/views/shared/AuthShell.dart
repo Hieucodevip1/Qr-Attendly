@@ -167,10 +167,10 @@ class AuthFormBody extends StatelessWidget {
   Widget build(BuildContext context) => SafeArea(
     child: Center(child: ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 540),
-      child: ListView(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.all(20),
         keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-        children: children,
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
       ),
     )),
   );

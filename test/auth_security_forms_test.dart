@@ -80,12 +80,21 @@ void main() {
         Future<void> enter(String key,String value)async{
           final f=field(key);
           await tester.ensureVisible(f);
+          await tester.pumpAndSettle();
           await tester.enterText(f,value);
           await tester.pumpAndSettle();
         }
         final submit=find.byKey(const Key('initial-change-submit'));
         Future<void> pressSubmit()async{
-          await tester.ensureVisible(submit);await tester.tap(submit);await tester.pumpAndSettle();
+          // Finish focus-driven scrolling before bringing the button into view.
+          // Keep the simulated keyboard inset so the small viewport is exercised.
+          FocusManager.instance.primaryFocus?.unfocus();
+          await tester.pumpAndSettle();
+          await tester.ensureVisible(submit);
+          await tester.pumpAndSettle();
+          expect(submit.hitTestable(), findsOneWidget);
+          await tester.tap(submit);
+          await tester.pumpAndSettle();
         }
         await enter('initial-new-password','A1short');
         await enter('initial-confirm-password','A1short');
