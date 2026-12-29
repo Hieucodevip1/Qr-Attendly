@@ -1,3 +1,6 @@
+import 'package:qr_attendly/utils/auth_password_policy.dart';
+import 'package:qr_attendly/utils/auth_feedback.dart';
+import 'package:qr_attendly/services/QrApiClient.dart';
 import 'package:qr_attendly/controllers/Shared/ThemeController.dart';
 import 'package:qr_attendly/controllers/Shared/LocaleController.dart';
 import 'package:qr_attendly/views/shared/OnboardingGuide.dart';
@@ -48,6 +51,10 @@ class AccountWorkspace extends StatefulWidget {
 
 class _AccountWorkspaceState extends State<AccountWorkspace> {
   final _form = GlobalKey<FormState>();
+  int _initialPasswordMinLength=ordinaryPasswordMinimum;
+  bool _hideOptionalReminder=false;
+  String? _passwordFeedbackKey,_verificationFeedbackKey;
+  bool _verificationSuccess=false;
   bool _needsPasswordChange=false,_initialPasswordPending=false,_canDeferPassword=false,_profileGateUnavailable=false,_onboardingComplete=false;
   bool _loading = true, _busy = false, _profileError = false, _requestError = false;
   bool _membershipError = false, _schoolApiWarning = false;
@@ -97,6 +104,9 @@ class _AccountWorkspaceState extends State<AccountWorkspace> {
       _loading = true;
       _schoolDetailsLoading = false;
       _identityReady = false;
+      _initialPasswordMinLength=ordinaryPasswordMinimum;
+      _passwordFeedbackKey=null;
+      _verificationFeedbackKey=null;
       _needsPasswordChange=false;_initialPasswordPending=false;_canDeferPassword=false;_profileGateUnavailable=false;_onboardingComplete=false;
       _profileError = false;
       _membershipError = false;
@@ -116,6 +126,7 @@ class _AccountWorkspaceState extends State<AccountWorkspace> {
     var membershipError = false, schoolApiWarning = false;
     String accountStatus='active';
     var memberships = <SchoolMembership>[];
+    var initialPasswordMinLength=ordinaryPasswordMinimum;
     var needsPasswordChange=false,initialPasswordPending=false,canDeferPassword=false,profileGateUnavailable=false,onboardingComplete=false;
     try {
       if (uid != null) {
@@ -150,6 +161,7 @@ class _AccountWorkspaceState extends State<AccountWorkspace> {
             final client=attendanceClient(uid);
             try{
               final profile=await client.profile();requireAttendanceAccount(uid);
+              initialPasswordMinLength=demoInitialPasswordMinimum(profile['initialPasswordMinLength'],localDemo:RestApiConfig.localDemo);
               needsPasswordChange=profile['mustChangePassword']==true;
               initialPasswordPending=profile['initialPasswordPending']==true;
               canDeferPassword=RestApiConfig.localDemo&&profile['canDeferPassword']==true;
@@ -199,6 +211,8 @@ class _AccountWorkspaceState extends State<AccountWorkspace> {
             _membershipError = membershipError;
             _schoolApiWarning = schoolApiWarning;
             _accountStatus=accountStatus;
+            _initialPasswordMinLength=initialPasswordMinLength;
+            _hideOptionalReminder=uid!=null&&GetStorage().read(passwordReminderKey(uid))==false;
             _needsPasswordChange=needsPasswordChange;_initialPasswordPending=initialPasswordPending;_canDeferPassword=canDeferPassword;_profileGateUnavailable=profileGateUnavailable;_onboardingComplete=onboardingComplete;
             _profileError = profileError;
             _identityReady = identityReady;
@@ -285,16 +299,20 @@ class _AccountWorkspaceState extends State<AccountWorkspace> {
   Future<void> _deferPassword() async {
     final uid=_user?.uid;
     if(_busy||!RestApiConfig.localDemo||!_canDeferPassword||uid==null)return;
-    setState(()=>_busy=true);
+    setState((){_busy=true;_passwordFeedbackKey=null;});
     final client=attendanceClient(uid);
     try{
       final result=await client.deferInitialDemoPassword();
       requireAttendanceAccount(uid);
       if(result['deferred']!=true)throw StateError('Password deferral unavailable');
+      // Preference is optional, and only saved after actual server deferral.
+      try{await GetStorage().write(passwordReminderKey(uid),!_hideOptionalReminder);}catch(_){}
       if(mounted)await _load();
+    }on QrApiException catch(error){
+      if(mounted)setState(()=>_passwordFeedbackKey=error.code=='RECENT_LOGIN_REQUIRED'
+        ?'authDeferRecentLogin':'workspaceActionFailed');
     }catch(_){
-      if(mounted)showAlert('errorTitle'.tr,
-        profileText('Không thể thiết lập sau. Vui lòng đăng nhập lại và thử lại.','Unable to defer. Sign in again and retry.'),Colors.red);
+      if(mounted)setState(()=>_passwordFeedbackKey='workspaceActionFailed');
     }finally{
       client.close();
       if(mounted){setState(()=>_busy=false);_scheduleEntry();}
@@ -386,18 +404,21 @@ class _AccountWorkspaceState extends State<AccountWorkspace> {
     if (_busy || _user == null) return;
     if (_lastVerificationSent != null &&
         DateTime.now().difference(_lastVerificationSent!).inSeconds < 60) {
-      showAlert('errorTitle'.tr, 'workspaceVerifyWait'.tr, Colors.orange);
+      setState((){_verificationFeedbackKey='workspaceVerifyWait';_verificationSuccess=false;});
       return;
     }
-    setState(() => _busy = true);
+    setState((){_busy=true;_verificationFeedbackKey=null;});
     try {
       final current = FirebaseAuth.instance.currentUser;
       if (current == null || current.uid != _user!.uid) throw StateError('Account changed.');
       await current.sendEmailVerification();
       _lastVerificationSent = DateTime.now();
-      if (mounted) showAlert('successTitle'.tr, 'workspaceVerificationSent'.tr, Colors.green);
+      if (mounted && FirebaseAuth.instance.currentUser?.uid==current.uid)
+        setState((){_verificationFeedbackKey='workspaceVerificationSent';_verificationSuccess=true;});
+    }on FirebaseAuthException catch(error){
+      if(mounted)setState((){_verificationFeedbackKey=authFailureMessageKey(error.code,localDemo:RestApiConfig.localDemo);_verificationSuccess=false;});
     } catch (_) {
-      if (mounted) showAlert('errorTitle'.tr, 'workspaceActionFailed'.tr, Colors.red);
+      if (mounted)setState((){_verificationFeedbackKey='workspaceActionFailed';_verificationSuccess=false;});
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -428,6 +449,18 @@ class _AccountWorkspaceState extends State<AccountWorkspace> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  Future<void> _confirmSignOut() async {
+    if(_busy)return;
+    final accepted=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
+      title:Text('signOut'.tr),content:Text('signOutConfirm'.tr),
+      actions:[
+        TextButton(onPressed:()=>Navigator.pop(ctx,false),child:Text('cancel'.tr)),
+        FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:Text('signOut'.tr)),
+      ],
+    ));
+    if(mounted&&accepted==true)await _signOut();
   }
 
   Future<void> _signOut() async {
@@ -471,7 +504,7 @@ class _AccountWorkspaceState extends State<AccountWorkspace> {
     return PopScope(canPop: !_busy, child: AuthShell(
       showBack: false,workspace:true,
       trailing: IconButton(
-        onPressed: _busy || _loading ? null : _signOut,
+        onPressed: _busy || _loading ? null : _confirmSignOut,
         tooltip: 'signOut'.tr,
         icon: Icon(Icons.logout_rounded, color: p.accent),
       ),
@@ -494,13 +527,20 @@ class _AccountWorkspaceState extends State<AccountWorkspace> {
             :profileText('Bạn cần đổi mật khẩu ban đầu trước khi tiếp tục.','Change the initial password before continuing.')):
             profileText('Chưa kiểm tra được trạng thái mật khẩu.','Unable to verify password status.')),
           if(_needsPasswordChange)FilledButton(onPressed:_busy?null:()async{
-            await Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>InitialDemoPasswordPage(uid:_user!.uid)));
+            await Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>InitialDemoPasswordPage(uid:_user!.uid,minimumLength:_initialPasswordMinLength)));
             if(mounted)await _load();
           },
             child:Text(profileText('Đổi mật khẩu ngay','Change password now'))),
-          if(_needsPasswordChange&&_canDeferPassword)
+          if(_needsPasswordChange&&_canDeferPassword)...[
+            CheckboxListTile(contentPadding:EdgeInsets.zero,
+              value:_hideOptionalReminder,onChanged:_busy?null:(value)=>setState(()=>_hideOptionalReminder=value==true),
+              title:Text('authHideOptionalReminder'.tr),subtitle:Text('authReminderLimit'.tr)),
             OutlinedButton(key:const Key('defer-initial-demo-password'),onPressed:_busy?null:_deferPassword,
               child:Text(profileText('Thiết lập sau','Set up later'))),
+          ],
+          if(_passwordFeedbackKey!=null)
+            AuthInlineFeedback(message:_passwordFeedbackKey!.tr,
+              onDismiss:()=>setState(()=>_passwordFeedbackKey=null)),
           OutlinedButton(onPressed:_busy?null:_load,child:Text(profileText('Thử lại','Retry'))),
         ] else if(_accountStatus!='active')...[
           Text('accountRestricted'.tr,style:TextStyle(color:p.ink,fontSize:18,fontWeight:FontWeight.w700)),
@@ -513,9 +553,11 @@ class _AccountWorkspaceState extends State<AccountWorkspace> {
           },child:Text('accountLifecycleTitle'.tr)),
         ] else ...[
           Text(_user!.email ?? '', style: TextStyle(color: p.muted)),
+          if(_initialPasswordPending&&RestApiConfig.localDemo&&!_hideOptionalReminder)
+            Text(profileText('Bạn vẫn dùng mật khẩu ban đầu của demo.','You still use the initial demo password.')),
           if(_initialPasswordPending&&RestApiConfig.localDemo)
             OutlinedButton.icon(onPressed:_busy?null:()=>Navigator.of(context).push<void>(
-              MaterialPageRoute(builder:(_)=>InitialDemoPasswordPage(uid:_user!.uid))),
+              MaterialPageRoute(builder:(_)=>InitialDemoPasswordPage(uid:_user!.uid,minimumLength:_initialPasswordMinLength))),
               icon:const Icon(Icons.lock_outline),label:Text(profileText('Đổi mật khẩu mặc định','Change initial password'))),
           const SizedBox(height: 20),
           if (_entrySchoolUnavailable)
@@ -690,6 +732,9 @@ class _AccountWorkspaceState extends State<AccountWorkspace> {
             TextButton(onPressed: _busy ? null : _verifyEmail,
               style: TextButton.styleFrom(foregroundColor: p.accent),
               child: Text('workspaceSendVerification'.tr)),
+            if(_verificationFeedbackKey!=null)
+              AuthInlineFeedback(message:_verificationFeedbackKey!.tr,success:_verificationSuccess,
+                onDismiss:()=>setState(()=>_verificationFeedbackKey=null)),
             OutlinedButton(onPressed: _busy ? null : _load,
               child: Text('workspaceVerifiedRefresh'.tr)),
           ],

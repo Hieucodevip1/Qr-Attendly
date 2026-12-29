@@ -34,7 +34,7 @@ test('private bundle permits numeric teacher initial password, not administrator
   assert.throws(()=>buildK46Demo(raw,at));
 });
 test('defer is explicit, session-bound, expiration-bound and restricted to local student/lecturer demo',async()=>{
-  const initial=randomBytes(16).toString('hex'),changed=randomBytes(16).toString('hex')+'Aa1!';
+  const initial=randomBytes(16).toString('hex'),changed='A1'+randomBytes(3).toString('hex');
   const {db,docs}=createMemoryFirestore(new Map([
     ['demo_credentials/'+uid,{mustChange:true,deferEligible:true,identifier:initial,initialDigest:demoPasswordDigest(uid,initial)}],
     ['demo_credentials/'+admin,{mustChange:true,deferEligible:false,identifier:'admin@example.test',initialDigest:demoPasswordDigest(admin,initial)}],
@@ -48,6 +48,16 @@ test('defer is explicit, session-bound, expiration-bound and restricted to local
   assert.equal((await request(repo,actor,'GET','/v1/me')).body.error.code,'PASSWORD_CHANGE_REQUIRED');
   const initialState=(await request(repo,actor,'GET','/v1/me/profile')).body;
   assert.equal(initialState.mustChangePassword,true);assert.equal(initialState.canDeferPassword,true);
+  assert.equal(initialState.initialPasswordMinLength,8);
+  assert.equal((await request(repo,identity(admin),'GET','/v1/me/profile')).body.initialPasswordMinLength,12);
+  const change='/v1/me/demo-password/change';
+  assert.equal((await request(repo,identity(admin),'POST',change,{password:changed})).status,400);
+  for(const password of ['A1short','abcdefgh','12345678','Abcd123\x00',initial]){
+    assert.equal((await request(repo,actor,'POST',change,{password})).status,400);
+  }
+  assert.equal(passwordChanged,false);
+  assert.equal(docs.get('demo_credentials/'+uid).mustChange,true);
+
   assert.equal((await request(repo,actor,'POST',defer,{uid:admin})).status,400);
   assert.equal((await request(repo,identity(admin),'POST',defer,{})).status,403);
   assert.equal((await request(repo,{...actor,email:'fixture@invalid.example'},'POST',defer,{})).status,403);
@@ -67,6 +77,8 @@ test('defer is explicit, session-bound, expiration-bound and restricted to local
   docs.set('account_controls/'+uid,{status:'suspended'});
   assert.equal((await request(repo,recent,'POST',defer,{})).body.error.code,'ACCOUNT_RESTRICTED');
   docs.delete('account_controls/'+uid);
+  assert.equal((await request(repo,actor,'POST','/v1/me/demo-password/change',{password:changed})).status,401);
+  assert.equal(passwordChanged,false);
   assert.equal((await request(repo,recent,'POST','/v1/me/demo-password/change',{password:changed})).status,200);
   assert(passwordChanged);
   assert.equal(docs.get('demo_credentials/'+uid).mustChange,false);
@@ -90,4 +102,25 @@ test('only generated private emulator rules accept a bounded deferral; normal st
   assert(!source.includes('deferredAuthTime'));
   assert(!stagingRules(source).includes('deferredAuthTime'));
   assert.throws(()=>privateDemoRules(source.replace('get(\'mustChange\', true)','get(\'mustChange\', false)')));
+});
+
+test('short password policy is private-demo only; failed Auth update keeps the initial gate closed',async()=>{
+  const initial='9876543210',changed='Ab1cd234';
+  const {db,docs}=createMemoryFirestore(new Map([
+    ['demo_credentials/'+uid,{mustChange:true,deferEligible:true,identifier:initial,initialDigest:demoPasswordDigest(uid,initial)}],
+  ]));
+  let writes=0;
+  const authDirectory={updatePassword:async()=>{writes++;throw Error('synthetic failure');}};
+  const actor=identity(uid),change='/v1/me/demo-password/change';
+  const normal=createFirestoreRepository(db,()=>at,async()=>new Map(),{local:true,profileDefer:false,authDirectory});
+  assert.equal((await request(normal,actor,'GET','/v1/me/profile')).body.initialPasswordMinLength,12);
+  assert.equal((await request(normal,actor,'POST',change,{password:changed})).status,400);
+  const prod=createFirestoreRepository(db,()=>at,async()=>new Map(),{local:false,profileDefer:true,authDirectory});
+  assert.equal((await request(prod,actor,'POST',change,{password:changed})).status,404);
+  assert.equal(writes,0);
+  const demo=createFirestoreRepository(db,()=>at,async()=>new Map(),{local:true,profileDefer:true,authDirectory});
+  assert.equal((await request(demo,actor,'POST',change,{password:changed})).status,500);
+  assert.equal(writes,1);
+  assert.equal(docs.get('demo_credentials/'+uid).mustChange,true);
+  assert.equal((await request(demo,actor,'GET','/v1/me')).body.error.code,'PASSWORD_CHANGE_REQUIRED');
 });

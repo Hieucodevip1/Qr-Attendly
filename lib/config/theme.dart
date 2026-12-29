@@ -48,6 +48,18 @@ ThemeData _workspaceComponents(ThemeData base){
   final ink=dark?const Color(0xFFF1F5F9):const Color(0xFF142236);
   final panel=dark?const Color(0xFF1B2635):Colors.white;
   final border=dark?const Color(0xFF3B4B60):const Color(0xFFDCE4EF);
+  final inputBorder=dark?const Color(0xFF8294AF):const Color(0xFF8797AC);
+  final muted=dark?const Color(0xFFBAC9DD):const Color(0xFF52657D);
+  final disabled=dark?const Color(0xFFA3B1C3):const Color(0xFF66778D);
+  final error=dark?const Color(0xFFFCA5A5):const Color(0xFFB42318);
+  final disabledFill=dark?const Color(0xFF202B39):const Color(0xFFF1F4F8);
+  OutlineInputBorder inputOutline(Color color,{double width=1})=>OutlineInputBorder(
+    borderRadius:BorderRadius.circular(14),borderSide:BorderSide(color:color,width:width));
+  final inputLabel=WidgetStateTextStyle.resolveWith((states)=>TextStyle(
+    color:states.contains(WidgetState.error)?error:
+      states.contains(WidgetState.disabled)?disabled:
+      states.contains(WidgetState.focused)?action:muted,
+  ));
   final shape=RoundedRectangleBorder(borderRadius:BorderRadius.circular(14));
   return base.copyWith(
     appBarTheme:AppBarTheme(backgroundColor:base.scaffoldBackgroundColor,foregroundColor:ink,
@@ -59,9 +71,19 @@ ThemeData _workspaceComponents(ThemeData base){
     outlinedButtonTheme:OutlinedButtonThemeData(style:OutlinedButton.styleFrom(foregroundColor:action,
       side:BorderSide(color:border),minimumSize:const Size(48,48),shape:shape,padding:const EdgeInsets.symmetric(horizontal:14,vertical:12))),
     textButtonTheme:TextButtonThemeData(style:TextButton.styleFrom(foregroundColor:action,minimumSize:const Size(48,48),shape:shape)),
-    inputDecorationTheme:InputDecorationTheme(filled:true,fillColor:panel,contentPadding:const EdgeInsets.symmetric(horizontal:14,vertical:14),
-      border:OutlineInputBorder(borderRadius:BorderRadius.circular(14),borderSide:BorderSide(color:border)),
-      enabledBorder:OutlineInputBorder(borderRadius:BorderRadius.circular(14),borderSide:BorderSide(color:border)),
-      focusedBorder:OutlineInputBorder(borderRadius:BorderRadius.circular(14),borderSide:BorderSide(color:action,width:2))),
+    // Do not inherit the legacy background-valued primary for text editing.
+    textSelectionTheme:TextSelectionThemeData(cursorColor:action,
+      selectionHandleColor:action,selectionColor:action.withValues(alpha:.27)),
+    inputDecorationTheme:InputDecorationTheme(
+      filled:true,fillColor:WidgetStateColor.resolveWith((states)=>
+        states.contains(WidgetState.disabled)?disabledFill:panel),
+      contentPadding:const EdgeInsets.symmetric(horizontal:14,vertical:16),
+      labelStyle:inputLabel,floatingLabelStyle:inputLabel,
+      hintStyle:TextStyle(color:muted),helperStyle:TextStyle(color:muted),
+      errorStyle:TextStyle(color:error),prefixIconColor:muted,suffixIconColor:muted,
+      border:inputOutline(inputBorder),enabledBorder:inputOutline(inputBorder),
+      focusedBorder:inputOutline(action,width:2),disabledBorder:inputOutline(disabled),
+      errorBorder:inputOutline(error),focusedErrorBorder:inputOutline(error,width:2),
+    ),
   );
 }

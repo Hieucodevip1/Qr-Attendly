@@ -122,6 +122,9 @@ function createProfileRepository(db,now=()=>new Date(),{local=false,allowDefer=f
       typeof identity.email==='string'&&/^[a-z0-9-]+@example[.]test$/.test(identity.email)&&
       Number.isInteger(identity.auth_time)&&identity.auth_time>0;
   }
+  function initialPasswordMinimum(uid,row,identity){
+    return eligible(uid,row,identity)?8:12;
+  }
   function deferred(uid,row,identity){
     return eligible(uid,row,identity)&&row.deferredAuthTime===identity.auth_time&&
       dateMillis(row.deferredUntil)>+now();
@@ -137,7 +140,8 @@ function createProfileRepository(db,now=()=>new Date(),{local=false,allowDefer=f
     const pending=row?.mustChange===true;
     const canDefer=eligible(uid,row,identity);
     const mustChange=pending&&!deferred(uid,row,identity);
-    if(mustChange)return {uid,mustChangePassword:true,initialPasswordPending:true,canDeferPassword:canDefer,personal:{},official:[],warnings:[],identity:{},recovery:{}};
+    const initialPasswordMinLength=initialPasswordMinimum(uid,row,identity);
+    if(mustChange)return {uid,mustChangePassword:true,initialPasswordPending:true,canDeferPassword:canDefer,initialPasswordMinLength,personal:{},official:[],warnings:[],identity:{},recovery:{}};
     const [snap,scopes]=await Promise.all([profileRef(db,uid).get(),readOfficial(db,uid)]);
     const data=publicPersonal(snap.data());
     // Recovery eligibility is from Firebase Auth, never from a self-entered contact.
@@ -153,7 +157,7 @@ function createProfileRepository(db,now=()=>new Date(),{local=false,allowDefer=f
     }
     return {uid,personal:data,official:scopes.official,warnings:scopes.warnings,
       identity:{displayName:clean(identity.name)||'',email:typeof identity.email==='string'?identity.email:'',photoUrl:typeof identity.picture==='string'&&identity.picture.startsWith('https://')?identity.picture:''},
-      recovery,mustChangePassword:mustChange,initialPasswordPending:pending,canDeferPassword:canDefer};
+      recovery,mustChangePassword:mustChange,initialPasswordPending:pending,canDeferPassword:canDefer,initialPasswordMinLength};
   }
   async function updateProfile(identity,body){
     const data=parseProfile(body),uid=identity.uid,ref=profileRef(db,uid);
@@ -203,16 +207,18 @@ function createProfileRepository(db,now=()=>new Date(),{local=false,allowDefer=f
   }
   async function changeDemoPassword(identity,body){
     if(!local||!authDirectory?.updatePassword)fail(404,'NOT_FOUND','Endpoint not found.');
-    if(!only(body,['password'])||typeof body.password!=='string'||body.password.length<12||body.password.length>128||
+    if(!only(body,['password'])||typeof body.password!=='string'||body.password.length<8||body.password.length>128||
        !/[A-Za-z]/.test(body.password)||!/[0-9]/.test(body.password)||/[\x00-\x1f\x7f]/.test(body.password))
-      fail(400,'INVALID_PASSWORD','Choose a new password of at least 12 characters with letters and numbers.');
+      fail(400,'INVALID_PASSWORD','Choose a valid new password with letters and numbers.');
     const age=Math.floor(now().getTime()/1000)-identity.auth_time;
-    if(!Number.isFinite(age)||age<0||age>300)fail(401,'RECENT_LOGIN_REQUIRED','Sign in again before changing your password.');
+    if(!Number.isInteger(identity.auth_time)||!Number.isFinite(age)||age<0||age>300)fail(401,'RECENT_LOGIN_REQUIRED','Sign in again before changing your password.');
     const uid=identity.uid,ref=credentialRef(db,uid);
     const [snap,control]=await Promise.all([ref.get(),controlRef(db,uid).get()]);
     const row=snap.data();
     if(!accountOpen(control.data()))fail(403,'ACCOUNT_RESTRICTED','Account access restricted.');
     if(row?.mustChange!==true||!/^([a-f0-9]{64})$/.test(row.initialDigest||''))fail(409,'PASSWORD_CHANGE_UNAVAILABLE','Password change is not pending.');
+    const minimum=initialPasswordMinimum(uid,row,identity);
+    if(body.password.length<minimum)fail(400,'INVALID_PASSWORD','Choose a new password meeting the account minimum.');
     const a=Buffer.from(demoPasswordDigest(uid,body.password),'hex'),b=Buffer.from(row.initialDigest,'hex');
     if(timingSafeEqual(a,b)||body.password===row.identifier)fail(400,'INVALID_PASSWORD','Choose a different password.');
     // A crash after Auth update leaves the control closed. Sign in with the

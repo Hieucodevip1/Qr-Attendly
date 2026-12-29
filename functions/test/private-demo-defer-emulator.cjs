@@ -34,7 +34,7 @@ async function main(){
       eq((await req('/v1/me',token)).status,403);
       eq((await fetch(direct+membership,json(undefined,token))).status,403);
       const before=(await req('/v1/me/profile',token)).body;
-      eq(before.mustChangePassword,true);eq(before.canDeferPassword,true);
+      eq(before.mustChangePassword,true);eq(before.canDeferPassword,true);eq(before.initialPasswordMinLength,8);
       eq((await req('/v1/me/demo-password/defer',token,{})).status,200);
       eq((await req('/v1/me',token)).status,200);
       eq((await fetch(direct+membership,json(undefined,token))).status,200);
@@ -46,7 +46,7 @@ async function main(){
       eq((await req('/v1/me',next)).status,403);
       eq((await fetch(direct+membership,json(undefined,next))).status,403);
       eq((await req('/v1/me/profile',next)).body.mustChangePassword,true);
-      const changed=randomBytes(24).toString('base64url')+'Aa1!';
+      const changed='A1'+randomBytes(3).toString('hex');
       eq((await req('/v1/me/demo-password/change',next,{password:changed})).status,200);
       const fresh=await login(user.email,changed);
       const profile=(await req('/v1/me/profile',fresh)).body;

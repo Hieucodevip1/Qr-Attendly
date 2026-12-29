@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:get_storage/get_storage.dart';
 import 'package:qr_attendly/controllers/Shared/UserSessionController.dart';
-import 'package:qr_attendly/utils/showAlert.dart';
+import 'package:qr_attendly/utils/auth_feedback.dart';
 import 'package:qr_attendly/views/shared/AuthShell.dart';
 import 'package:qr_attendly/views/shared/AuthSignupForm.dart';
 
@@ -21,6 +21,11 @@ class _AccountSignUpState extends State<AccountSignUp> {
   final _password = TextEditingController();
   final _confirmation = TextEditingController();
   bool _busy = false, _obscure = true, _obscureConfirmation = true;
+  String? _feedbackKey;
+
+  void _clearFeedback() {
+    if (mounted && _feedbackKey != null) setState(() => _feedbackKey = null);
+  }
 
   @override
   void dispose() {
@@ -32,7 +37,7 @@ class _AccountSignUpState extends State<AccountSignUp> {
 
   Future<void> _register() async {
     if (_busy || _form.currentState?.validate() != true) return;
-    setState(() => _busy = true);
+    setState(() { _busy = true; _feedbackKey = null; });
     try {
       final box = GetStorage();
       await box.remove('role');
@@ -50,11 +55,13 @@ class _AccountSignUpState extends State<AccountSignUp> {
       // delivery from being mistaken for a failed account creation.
       Get.offAllNamed('/AccountWorkspace', arguments: const WorkspaceEntryIntent.personal());
     } on FirebaseAuthException catch (error) {
-      if (mounted) showAlert('errorTitle'.tr,
-        error.code == 'email-already-in-use' ? 'errEmailExists'.tr : 'authV2SignUpFailed'.tr,
-        Colors.red);
+      if (mounted) setState(() => _feedbackKey =
+        error.code == 'email-already-in-use' ? 'authEmailRegisteredHint' :
+        error.code == 'weak-password' ? 'authNewPasswordRejected' :
+        authFailureMessageKey(error.code) == 'authEmailLoginFailed' ? 'authV2SignUpFailed' :
+        authFailureMessageKey(error.code));
     } catch (_) {
-      if (mounted) showAlert('errorTitle'.tr, 'authV2SignUpFailed'.tr, Colors.red);
+      if (mounted) setState(() => _feedbackKey = 'authV2SignUpFailed');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -71,21 +78,25 @@ class _AccountSignUpState extends State<AccountSignUp> {
           const SizedBox(height: 8),
           Text('authV2SignUpHint'.tr, style: TextStyle(color: p.muted, height: 1.45)),
           const SizedBox(height: 24),
-          AuthTextField(controller: _email, label: 'email'.tr,
+          AuthTextField(controller: _email, enabled: !_busy, onChanged: (_) => _clearFeedback(), label: 'email'.tr,
             icon: Icons.email_outlined, keyboard: TextInputType.emailAddress,
             autofill: const [AutofillHints.email],
             validate: (value) => value.contains('@') ? null : 'authInvalidEmail'.tr),
           const SizedBox(height: 14),
-          AuthTextField(controller: _password, label: 'password'.tr,
+          AuthTextField(controller: _password, enabled: !_busy, onChanged: (_) => _clearFeedback(), label: 'password'.tr,
             icon: Icons.lock_outline, obscure: _obscure,
             toggle: () => setState(() => _obscure = !_obscure),
             autofill: const [AutofillHints.newPassword],
             validate: (value) => value.length >= 6 ? null : 'authPasswordLength'.tr),
           const SizedBox(height: 14),
-          AuthTextField(controller: _confirmation, label: 'authConfirmPassword'.tr,
+          AuthTextField(controller: _confirmation, enabled: !_busy, onChanged: (_) => _clearFeedback(), label: 'authConfirmPassword'.tr,
             icon: Icons.lock_outline, obscure: _obscureConfirmation,
             toggle: () => setState(() => _obscureConfirmation = !_obscureConfirmation),
             validate: (value) => value == _password.text ? null : 'authPasswordMismatch'.tr),
+          if (_feedbackKey != null) ...[
+            const SizedBox(height: 12),
+            AuthInlineFeedback(message: _feedbackKey!.tr, onDismiss: _clearFeedback),
+          ],
           const SizedBox(height: 24),
           FilledButton(
             onPressed: _busy ? null : _register,

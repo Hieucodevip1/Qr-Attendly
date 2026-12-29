@@ -31,3 +31,42 @@ String authFailureMessageKey(String code, {bool localDemo = false}) {
       return 'authEmailLoginFailed';
   }
 }
+
+/// A non-authorizing navigation notice set only after a confirmed change.
+class PasswordChangedNotice {
+  const PasswordChangedNotice();
+}
+
+String passwordActionMessageKey(String code, {bool localDemo = false}) {
+  switch (code.split('/').last) {
+    case 'RECENT_LOGIN_REQUIRED':
+    case 'requires-recent-login':
+      return 'authRecentLoginHint';
+    case 'INVALID_PASSWORD':
+    case 'weak-password':
+    case 'password-does-not-meet-requirements':
+      return 'authNewPasswordRejected';
+    case 'wrong-password':
+    case 'invalid-credential':
+    case 'invalid-login-credentials':
+    case 'user-mismatch':
+      return 'authReauthFailed';
+    case 'ACCOUNT_CHANGED':
+    case 'UNAUTHENTICATED':
+      return 'authSessionChanged';
+    case 'PASSWORD_CHANGE_UNAVAILABLE':
+      return 'authPasswordUnavailable';
+    case 'ACCOUNT_RESTRICTED':
+    case 'user-disabled':
+      return 'authAccountDisabled';
+    case 'network-request-failed':
+    case 'unavailable':
+    case 'deadline-exceeded':
+    case 'timeout':
+      return localDemo ? 'authLocalConnectionFailed' : 'authConnectionFailed';
+    case 'too-many-requests':
+      return 'authTooManyAttempts';
+    default:
+      return 'authPasswordChangeFailed';
+  }
+}
