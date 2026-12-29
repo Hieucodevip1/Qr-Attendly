@@ -129,7 +129,8 @@ class AuthBrandMark extends StatelessWidget {
 class AuthInlineFeedback extends StatelessWidget {
   final String message;
   final bool success;
-  const AuthInlineFeedback({super.key, required this.message, this.success = false});
+  final VoidCallback? onDismiss;
+  const AuthInlineFeedback({super.key, required this.message, this.success = false, this.onDismiss});
 
   @override
   Widget build(BuildContext context) {
@@ -148,7 +149,29 @@ class AuthInlineFeedback extends StatelessWidget {
         Icon(success ? Icons.check_circle_outline : Icons.error_outline, color: foreground, size: 20),
         const SizedBox(width: 9),
         Expanded(child: Text(message, style: TextStyle(color: foreground, fontSize: 13, height: 1.4))),
+        if (onDismiss != null) IconButton(
+          onPressed: onDismiss, tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
+          icon: Icon(Icons.close, color: foreground, size: 18),
+          visualDensity: VisualDensity.compact,
+        ),
       ]),
     ));
   }
+}
+
+/// Scrolls with the keyboard and caps the form width on desktop.
+class AuthFormBody extends StatelessWidget {
+  final List<Widget> children;
+  const AuthFormBody({super.key, required this.children});
+  @override
+  Widget build(BuildContext context) => SafeArea(
+    child: Center(child: ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 540),
+      child: ListView(
+        padding: const EdgeInsets.all(20),
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+        children: children,
+      ),
+    )),
+  );
 }

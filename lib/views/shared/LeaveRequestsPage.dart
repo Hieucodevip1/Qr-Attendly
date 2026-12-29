@@ -157,7 +157,7 @@ class _LeaveLessonPageState extends State<LeaveLessonPage>{
         mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
           if(hint!=null)...[Text(hint),const SizedBox(height:12)],
           TextFormField(onChanged:(v)=>reason=v,maxLength:max,minLines:2,maxLines:5,
-            decoration:InputDecoration(labelText:(min>0?'leaveReason':'leaveOptionalNote').tr,border:const OutlineInputBorder()),
+            decoration:InputDecoration(labelText:(min>0?'leaveReason':'leaveOptionalNote').tr,errorMaxLines:3),
             validator:(v)=>(v??'').trim().length<min?'leaveReasonRequired'.tr:null),
         ])))),
       actions:[

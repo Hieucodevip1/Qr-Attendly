@@ -38,6 +38,15 @@ class _AccountSignInState extends State<AccountSignIn> {
   String? _feedbackKey;
   bool _feedbackSuccess = false;
 
+  @override
+  void initState() {
+    super.initState();
+    if (Get.arguments is PasswordChangedNotice) {
+      _feedbackKey = 'authPasswordChangedSignIn';
+      _feedbackSuccess = true;
+    }
+  }
+
   void _clearFeedback() {
     if (mounted && _feedbackKey != null) setState(() => _feedbackKey = null);
   }
@@ -204,7 +213,7 @@ class _AccountSignInState extends State<AccountSignIn> {
                   child: Text('forgotPassword'.tr))),
               if (_feedbackKey != null) ...[
                 AuthInlineFeedback(key: const Key('account-sign-in-feedback'),
-                  message: _feedbackKey!.tr, success: _feedbackSuccess),
+                  message: _feedbackKey!.tr, success: _feedbackSuccess, onDismiss: _clearFeedback),
                 const SizedBox(height: 10),
               ],
               const SizedBox(height: 8),
@@ -235,7 +244,7 @@ class _AccountSignInState extends State<AccountSignIn> {
                   icon:const Icon(Icons.school_outlined),label:Text(profileText('Đăng nhập tài khoản trường','School account sign-in'))),
                 TextButton(onPressed:_busy?null:()async{
                   final recovered=await Navigator.of(context).push<bool>(MaterialPageRoute(builder:(_)=>const PhoneAccountRecovery()));
-                  if(recovered==true&&mounted)_feedback('authResetIfExists',success:true);
+                  if(recovered==true&&mounted)_feedback('authResetSuccess',success:true);
                 },child:Text(profileText('Khôi phục qua số điện thoại','Recover via phone'))),
               ],
               const SizedBox(height: 18),

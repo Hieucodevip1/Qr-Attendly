@@ -47,9 +47,10 @@ class AuthSchoolField extends StatelessWidget {
   final List<SchoolInfo> schools;
   final String selectedId;
   final ValueChanged<String?> onChanged;
+  final bool enabled;
   const AuthSchoolField({
     super.key, required this.schools, required this.selectedId,
-    required this.onChanged,
+    required this.onChanged, this.enabled = true,
   });
 
   @override
@@ -71,7 +72,7 @@ class AuthSchoolField extends StatelessWidget {
         }
         return InkWell(
           borderRadius: BorderRadius.circular(13),
-          onTap: () async {
+          onTap: !enabled ? null : () async {
             final id = await showDialog<String>(
               context: context,
               builder: (_) => _SchoolDialog(schools: schools, selectedId: field.value),
@@ -90,7 +91,7 @@ class AuthSchoolField extends StatelessWidget {
               suffixIcon: Icon(Icons.search, color: p.accent),
               filled: true, fillColor: p.field, border: border(p.border),
               enabledBorder: border(p.border),
-              errorText: field.errorText,
+              enabled: enabled, errorText: field.errorText,
               contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
             ),
             child: Column(

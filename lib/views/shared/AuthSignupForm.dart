@@ -107,22 +107,27 @@ class AuthSignupForm extends StatelessWidget {
   ]);
 }
 
-InputDecoration authFieldDecoration(AuthPalette p, String label, IconData icon, {Widget? suffix}) {
-  OutlineInputBorder border(Color color) => OutlineInputBorder(
-    borderRadius: BorderRadius.circular(13), borderSide: BorderSide(color: color),
+InputDecoration authFieldDecoration(AuthPalette p, String label, IconData icon, {Widget? suffix, String? hint, String? helper}) {
+  OutlineInputBorder border(Color color, {double width = 1}) => OutlineInputBorder(
+    borderRadius: BorderRadius.circular(13), borderSide: BorderSide(color: color, width: width),
   );
   return InputDecoration(
-    labelText: label, labelStyle: TextStyle(color: p.muted),
+    labelText: label, hintText: hint, helperText: helper,
+    helperMaxLines: 3, errorMaxLines: 3,
+    labelStyle: TextStyle(color: p.muted),
+    // The shared InputDecorationTheme provides focused/error floating labels.
     prefixIcon: Icon(icon, color: p.muted, size: 20), suffixIcon: suffix,
     filled: true, fillColor: p.field,
     contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
-    border: border(p.border), enabledBorder: border(p.border), focusedBorder: border(p.accent),
+    border: border(p.muted), enabledBorder: border(p.muted), focusedBorder: border(p.accent, width: 2),
+    disabledBorder: border(p.border),
   );
 }
 
 class AuthTextField extends StatelessWidget {
   final TextEditingController controller;
   final String label;
+  final String? hint, helper;
   final IconData icon;
   final bool obscure;
   final VoidCallback? toggle;
@@ -133,22 +138,24 @@ class AuthTextField extends StatelessWidget {
   final bool enabled;
   const AuthTextField({
     super.key, required this.controller, required this.label, required this.icon,
-    this.obscure = false, this.toggle, this.keyboard, this.autofill, this.validate, this.onChanged, this.enabled = true,
+    this.obscure = false, this.toggle, this.keyboard, this.autofill, this.validate, this.onChanged, this.enabled = true, this.hint, this.helper,
   });
   @override
   Widget build(BuildContext context) {
     final p = AuthPalette.of(context);
     return TextFormField(
-      controller: controller, enabled: enabled, onChanged: onChanged, style: TextStyle(color: p.ink),
+      controller: controller, enabled: enabled, onChanged: onChanged, style: TextStyle(color: enabled ? p.ink : p.muted),
       cursorColor: p.accent, keyboardType: keyboard,
       obscureText: obscure, autocorrect: toggle == null,
       enableSuggestions: toggle == null, autofillHints: autofill,
+      smartDashesType: toggle == null ? null : SmartDashesType.disabled,
+      smartQuotesType: toggle == null ? null : SmartQuotesType.disabled,
       textInputAction: TextInputAction.next,
       validator: (value) {
         if (value == null || value.trim().isEmpty) return 'required'.tr;
         return validate?.call(value);
       },
-      decoration: authFieldDecoration(p, label, icon,
+      decoration: authFieldDecoration(p, label, icon, hint: hint, helper: helper,
         suffix: toggle == null ? null : IconButton(
           onPressed: enabled ? toggle : null, tooltip: (obscure ? 'authShowPassword' : 'authHidePassword').tr,
           icon: Icon(obscure ? Icons.visibility_outlined : Icons.visibility_off_outlined,
@@ -183,4 +190,32 @@ class AuthChoiceField extends StatelessWidget {
       validator: (value) => value == null || value.isEmpty ? 'pleaseSelectHint'.trArgs([label]) : null,
     );
   }
+}
+
+/// A new/current/confirmation password field with independent visibility.
+class AuthPasswordField extends StatefulWidget {
+  final TextEditingController controller;
+  final String label;
+  final String? helper;
+  final bool enabled, isNew;
+  final String? Function(String)? validate;
+  final ValueChanged<String>? onChanged;
+
+  const AuthPasswordField({super.key, required this.controller, required this.label,
+    this.enabled = true, this.isNew = false, this.helper, this.validate, this.onChanged});
+
+  @override
+  State<AuthPasswordField> createState() => _AuthPasswordFieldState();
+}
+
+class _AuthPasswordFieldState extends State<AuthPasswordField> {
+  bool _obscure = true;
+  @override
+  Widget build(BuildContext context) => AuthTextField(
+    controller: widget.controller, label: widget.label, icon: Icons.lock_outline,
+    helper: widget.helper, enabled: widget.enabled, obscure: _obscure,
+    autofill: widget.isNew ? const [AutofillHints.newPassword] : const [AutofillHints.password],
+    validate: widget.validate, onChanged: widget.onChanged,
+    toggle: () => setState(() => _obscure = !_obscure),
+  );
 }

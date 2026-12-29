@@ -206,6 +206,8 @@ class _AttendanceLecturerPageState extends State<AttendanceLecturerPage> {
       OutlinedButton.icon(onPressed:busy?null:()=>Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>
         AttendanceLessonRecordsPage(uid:widget.uid,schoolId:widget.schoolId,lessonId:widget.lessonId,
           lessonTitle:widget.lessonTitle))),
+        style:OutlinedButton.styleFrom(backgroundColor:p.panel,foregroundColor:p.accent,
+          side:BorderSide(color:p.muted)),
         icon:const Icon(Icons.fact_check_outlined),label:Text('recRoster'.tr)),
       TextButton.icon(onPressed:busy?null:refresh,icon:const Icon(Icons.refresh),label:Text('workspaceRefresh'.tr)),
     ]);

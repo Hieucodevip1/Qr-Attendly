@@ -1,3 +1,7 @@
+import 'package:get_storage/get_storage.dart';
+import 'package:qr_attendly/utils/auth_password_policy.dart';
+import 'package:qr_attendly/views/shared/PasswordUpdateDialog.dart';
+import 'package:qr_attendly/views/shared/AuthShell.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
@@ -31,12 +35,12 @@ class UserProfilePage extends StatefulWidget{
  @override State<UserProfilePage> createState()=>_UserProfilePageState();
 }
 class _UserProfilePageState extends State<UserProfilePage>{
- Map<String,dynamic>? _data;bool _busy=false;String _error='';
+ Map<String,dynamic>? _data;bool _busy=false,_messageSuccess=false;String _error='';
  final _name=TextEditingController(),_email=TextEditingController(),_phone=TextEditingController();
  List<Map<String,dynamic>> _affiliations=[];
  @override void initState(){super.initState();_load();}
  @override void dispose(){_name.dispose();_email.dispose();_phone.dispose();super.dispose();}
- void _message(String text){if(mounted)setState(()=>_error=text);}
+ void _message(String text,{bool success=false}){if(mounted)setState((){_error=text;_messageSuccess=success;});}
  Future<void> _load()async{
    if(_busy)return;setState((){_busy=true;_error='';});
    final client=attendanceClient(widget.uid);
@@ -58,7 +62,7 @@ class _UserProfilePageState extends State<UserProfilePage>{
      final result=await client.profile(changes:{'displayName':_name.text.trim(),'contactEmail':_email.text.trim(),'contactPhone':_phone.text.trim(),
        'affiliations':_affiliations,'onboardingComplete':true});
      requireAttendanceAccount(widget.uid);
-     if(mounted)setState((){_data=result;_error=profileText('Đã lưu hồ sơ.','Profile saved.');});
+     if(mounted)setState((){_data=result;_messageSuccess=true;_error=profileText('Đã lưu hồ sơ.','Profile saved.');});
    }catch(_){_message(profileText('Không lưu được. Kiểm tra thông tin.','Unable to save. Check the fields.'));}
    finally{client.close();if(mounted)setState(()=>_busy=false);}
  }
@@ -94,32 +98,31 @@ class _UserProfilePageState extends State<UserProfilePage>{
      requireAttendanceAccount(widget.uid);
      final client=attendanceClient(widget.uid);
      try{await client.linkSchoolIdentity(school.id);}finally{client.close();}
-     _message(profileText('Đã liên kết trường.','School linked.'));
+     _message(profileText('Đã liên kết trường.','School linked.'),success:true);
    }catch(_){_message(profileText('Không liên kết được. Nếu tài khoản trường đã gắn với tài khoản khác, liên hệ nhà trường; dữ liệu cũ không bị gộp.','Link unavailable. If already bound to another account, contact the school; no data has been merged.'));}
    finally{if(mounted)setState(()=>_busy=false);}
    if(mounted)await _load();
  }
  Future<void> _changePassword()async{
+   if(_busy)return;
    final current=FirebaseAuth.instance.currentUser;
    if(current==null||current.uid!=widget.uid||!current.providerData.any((p)=>p.providerId=='password')||current.email==null){
-     _message(profileText('Mật khẩu trường do nhà cung cấp xác thực quản lý.','School-provider passwords are managed by the identity provider.'));return;
+     _message('authPasswordUnavailable'.tr);return;
    }
-   final old=TextEditingController(),next=TextEditingController();
-   try{
-     final confirm=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
-       title:Text(profileText('Đổi mật khẩu','Change password')),
-       content:Column(mainAxisSize:MainAxisSize.min,children:[
-         TextField(controller:old,obscureText:true,decoration:InputDecoration(labelText:profileText('Mật khẩu hiện tại','Current password'))),
-         TextField(controller:next,obscureText:true,decoration:InputDecoration(labelText:profileText('Mật khẩu mới (≥12 ký tự)','New password (≥12 characters)'))),
-       ]),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:Text('cancel'.tr)),
-         FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:Text(profileText('Đổi mật khẩu','Change password')))]));
-     if(confirm!=true||next.text.length<12||next.text==old.text)return;
-     requireAttendanceAccount(widget.uid);
-     await current.reauthenticateWithCredential(EmailAuthProvider.credential(email:current.email!,password:old.text));
-     requireAttendanceAccount(widget.uid);await current.updatePassword(next.text);
-     _message(profileText('Đã đổi mật khẩu.','Password changed.'));
-   }catch(_){_message(profileText('Không đổi được mật khẩu.','Password change failed.'));}
-   finally{old.dispose();next.dispose();}
+   final changed=await showDialog<bool>(context:context,barrierDismissible:false,
+     builder:(_)=>PasswordUpdateDialog(
+       title:'authChangePassword'.tr,action:'authChangePassword'.tr,needsCurrent:true,
+       submit:(old,next)async{
+         requireAttendanceAccount(widget.uid);
+         final result=await current.reauthenticateWithCredential(
+           EmailAuthProvider.credential(email:current.email!,password:old!));
+         requireAttendanceAccount(widget.uid);
+         if(result.user?.uid!=widget.uid)throw StateError('Account changed');
+         await current.updatePassword(next);
+         requireAttendanceAccount(widget.uid);
+       },
+     ));
+   if(mounted&&changed==true)_message('authPasswordChanged'.tr,success:true);
  }
  Future<void> _linkGoogle()async{
    if(_busy||RestApiConfig.localDemo)return;
@@ -136,24 +139,23 @@ class _UserProfilePageState extends State<UserProfilePage>{
  }
  Future<void> _resetWithGoogle()async{
    if(_busy||RestApiConfig.localDemo)return;
-   final controller=TextEditingController();
-   try{
-     final accepted=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
-       title:Text(profileText('Đặt mật khẩu mới qua Google','Reset password through Google')),
-       content:TextField(controller:controller,obscureText:true,decoration:InputDecoration(labelText:profileText('Mật khẩu mới (≥12 ký tự)','New password (≥12 characters)'))),
-       actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:Text('cancel'.tr)),
-         FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:Text(profileText('Xác minh Google','Verify Google')))]));
-     if(accepted!=true||controller.text.length<12||!mounted)return;
-     setState(()=>_busy=true);
-     requireAttendanceAccount(widget.uid);final user=FirebaseAuth.instance.currentUser!;
-     if(!user.providerData.any((p)=>p.providerId=='google.com')||!user.providerData.any((p)=>p.providerId=='password'))throw StateError('Recovery not linked');
-     final provider=GoogleAuthProvider()..setCustomParameters({'prompt':'select_account'});
-     final result=kIsWeb?await user.reauthenticateWithPopup(provider):await user.reauthenticateWithProvider(provider);
-     if(result.user?.uid!=widget.uid)throw StateError('Account changed');
-     requireAttendanceAccount(widget.uid);await user.updatePassword(controller.text);
-     _message(profileText('Đã đặt mật khẩu mới.','Password reset.'));
-   }catch(_){_message(profileText('Không xác minh được Google.','Google verification failed.'));}
-   finally{controller.dispose();if(mounted)setState(()=>_busy=false);}
+   final changed=await showDialog<bool>(context:context,barrierDismissible:false,
+     builder:(_)=>PasswordUpdateDialog(
+       title:profileText('Đặt mật khẩu mới qua Google','Reset password through Google'),
+       action:profileText('Xác minh Google','Verify Google'),needsCurrent:false,
+       submit:(_,password)async{
+         requireAttendanceAccount(widget.uid);final user=FirebaseAuth.instance.currentUser!;
+         if(!user.providerData.any((p)=>p.providerId=='google.com')||
+            !user.providerData.any((p)=>p.providerId=='password'))throw StateError('Recovery not linked');
+         final provider=GoogleAuthProvider()..setCustomParameters({'prompt':'select_account'});
+         final result=kIsWeb?await user.reauthenticateWithPopup(provider):await user.reauthenticateWithProvider(provider);
+         if(result.user?.uid!=widget.uid)throw StateError('Account changed');
+         requireAttendanceAccount(widget.uid);
+         await user.updatePassword(password);
+         requireAttendanceAccount(widget.uid);
+       },
+     ));
+   if(mounted&&changed==true)_message('authPasswordChanged'.tr,success:true);
  }
  Future<void> _linkPhone()async{
    final result=await Navigator.of(context).push<bool>(MaterialPageRoute(builder:(_)=>PhoneAccountRecovery(linkUid:widget.uid)));
@@ -166,7 +168,7 @@ class _UserProfilePageState extends State<UserProfilePage>{
        if(data==null)...[Text(_error),FilledButton(onPressed:_busy?null:_load,child:Text(profileText('Thử lại','Retry')))]else...[
        if(data['mustChangePassword']==true)...[
          Text(profileText('Đổi mật khẩu ban đầu trước.','Change the initial password first.')),
-         FilledButton(onPressed:_busy?null:()=>Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>InitialDemoPasswordPage(uid:widget.uid))),
+         FilledButton(onPressed:_busy?null:()=>Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>InitialDemoPasswordPage(uid:widget.uid,minimumLength:demoInitialPasswordMinimum(data['initialPasswordMinLength'],localDemo:RestApiConfig.localDemo)))),
            child:Text(profileText('Đổi mật khẩu','Change password'))),
        ]else...[
        WorkspaceScopeHeader(icon: Icons.person_outline_rounded,
@@ -213,8 +215,19 @@ class _UserProfilePageState extends State<UserProfilePage>{
        if(recovery['passwordProvider']==false)Text(profileText('Mật khẩu trường do nhà trường quản lý; dùng cổng khôi phục của trường.','School passwords are managed by the school identity provider.')),
        Text(recovery['phoneVerified']==true?profileText('Điện thoại đã xác thực','Verified recovery phone'):profileText('Điện thoại chưa xác thực','Phone not verified')),
        if(data['initialPasswordPending']==true&&RestApiConfig.localDemo)...[
-         Text(profileText('Bạn vẫn đang dùng mật khẩu mặc định của demo.','You still have the initial demo password.')),
-         OutlinedButton(onPressed:_busy?null:()=>Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>InitialDemoPasswordPage(uid:widget.uid))),
+         if(GetStorage().read(passwordReminderKey(widget.uid))!=false)
+           Text(profileText('Bạn vẫn đang dùng mật khẩu mặc định của demo.','You still have the initial demo password.')),
+         if(data['canDeferPassword']==true) SwitchListTile(
+           contentPadding:EdgeInsets.zero,
+           value:GetStorage().read(passwordReminderKey(widget.uid))!=false,
+           title:Text('authOptionalReminder'.tr),subtitle:Text('authReminderLimit'.tr),
+           onChanged:_busy?null:(value)async{
+             if(FirebaseAuth.instance.currentUser?.uid!=widget.uid)return;
+             try{await GetStorage().write(passwordReminderKey(widget.uid),value);if(mounted)setState((){});}
+             catch(_){_message('workspaceActionFailed'.tr);}
+           },
+         ),
+         OutlinedButton(onPressed:_busy?null:()=>Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>InitialDemoPasswordPage(uid:widget.uid,minimumLength:demoInitialPasswordMinimum(data['initialPasswordMinLength'],localDemo:RestApiConfig.localDemo)))),
            child:Text(profileText('Đổi mật khẩu mặc định','Change initial password'))),
        ]else if(recovery['passwordProvider']==true)OutlinedButton(onPressed:_busy?null:_changePassword,child:Text(profileText('Đổi mật khẩu','Change password'))),
        if(!StagingConfig.enabled&&!RestApiConfig.localDemo&&recovery['googleLinked']!=true)OutlinedButton(onPressed:_busy?null:_linkGoogle,child:Text(profileText('Liên kết Gmail / Google','Link Google account'))),
@@ -222,7 +235,8 @@ class _UserProfilePageState extends State<UserProfilePage>{
          OutlinedButton(onPressed:_busy?null:_resetWithGoogle,child:Text(profileText('Đặt lại mật khẩu bằng Google','Reset password using Google'))),
        if(!StagingConfig.enabled&&recovery['phoneVerified']!=true&&recovery['passwordProvider']==true)OutlinedButton(onPressed:_busy?null:_linkPhone,child:Text(profileText('Xác minh điện thoại','Verify recovery phone'))),
        ]),
-       ],if(_error.isNotEmpty)Text(_error),if(_busy)const LinearProgressIndicator(),
+       ],if(_error.isNotEmpty)AuthInlineFeedback(message:_error,success:_messageSuccess,
+         onDismiss:()=>setState(()=>_error='')),if(_busy)const LinearProgressIndicator(),
        ]
      ]));
  }
