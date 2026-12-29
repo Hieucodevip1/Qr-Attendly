@@ -30,6 +30,7 @@ async function main(){
     const own='users/demo-api-student/memberships/student__demo-api-school';
     let path=own,expected=403,options={};
     if(label==='read-own-membership')expected=200;
+    else if(label==='deny-exam-roster')path='schools/demo-api-school/exam_calendar/'+roundId;
     else if(label==='deny-secret-round')path='schools/demo-api-school/attendance_rounds/'+roundId;
     else if(label==='deny-forged-membership'){
       path='users/demo-api-student/school_admins/demo-api-school';

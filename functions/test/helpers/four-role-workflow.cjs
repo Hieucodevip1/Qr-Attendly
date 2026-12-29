@@ -66,6 +66,28 @@ async function runFourRoleWorkflow({request,now,check=()=>{},direct=async()=>{}}
   }
   check('Representative preview, publish and synchronized schedules');
 
+  const examList=role=>({role,from:date(0),until:date(12)});
+  const examDraft={role:'school_admin',lessonId:'integration-leave',requestId:'c'.repeat(32),
+    startAt:date(7),endAt:new Date(Date.parse(date(7))+7200000).toISOString(),room:'EXAM-TEST',mode:'in_person'};
+  assert.deepEqual((await post(prefix+'/exams/list',student,examList('student'))).items,[]);
+  assert.ok((await post(prefix+'/exams/targets',rep,{role:'school_admin',from:date(0),until:date(7)})).targets
+    .some(x=>x.sectionCode==='TEST-SECTION'));
+  await post(prefix+'/exams/preview',student,examDraft,403);
+  await post(prefix+'/exams/list',admin,examList('school_admin'),403);
+  const examPreview=await post(prefix+'/exams/preview',rep,examDraft);
+  assert.equal(examPreview.studentCount,1);
+  const exam=(await post(prefix+'/exams/publish',rep,{...examDraft,previewHash:examPreview.previewHash})).item;
+  for(const [role,uid] of [['student',student],['lecturer',teacher],['school_admin',rep]]){
+    const data=await post(prefix+'/exams/list',uid,examList(role));
+    assert.equal(data.items[0].id,exam.id);assert.equal(data.items[0].studentUids,undefined);
+  }
+  await post(other+'/exams/list',student,examList('student'),403);
+  await direct('deny-exam-roster',student,exam.id);
+  await post(prefix+'/exams/cancel',rep,{role:'school_admin',id:exam.id,revision:1});
+  assert.equal((await post(prefix+'/exams/list',student,examList('student'))).items[0].status,'cancelled');
+  check('Scoped exam preview, publication, read-only student and lecturer access, cancellation and private roster');
+
+
   await notify('preferences',student,{role:'student',remindersEnabled:true,reminderMinutes:15});
   const scoped=await notify('lesson-settings',student,{role:'student',lessonId:'integration-leave',enabled:false});
   assert.equal(scoped.classEnabled,false);

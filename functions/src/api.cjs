@@ -7,6 +7,7 @@ const {parseLeave,leaveRole}=require('./leave-requests.cjs');
 
 const {parseNotifications,parsePushDevice}=require('./notifications.cjs');
 const {parseLessonChange}=require('./lesson-changes.cjs');
+const {parseExam}=require('./exam-calendar.cjs');
 const {parseAnnouncement}=require('./school-announcements.cjs');
 const {parseAnalytics}=require('./attendance-analytics.cjs');
 const {parseIndependent}=require('./independent-classes.cjs');
@@ -250,6 +251,17 @@ function createApiHandler({verifyToken, repository, onError = () => {}, performa
         if(!req.body||typeof req.body!=='object'||Array.isArray(req.body)||Object.keys(req.body).length)
           throw new ApiError(400,'INVALID_ANALYTICS_REQUEST','Invalid platform analytics request.');
         return res.status(200).json(await repository.platformAnalytics(uid));
+      }
+      const examMatch=/^\/v1\/schools\/([a-z0-9][a-z0-9-]{0,39})\/exams\/(list|targets|preview|publish|cancel)$/.exec(path);
+      if(examMatch){
+        if(req.method!=='POST'||Object.keys(req.query||{}).length)
+          throw new ApiError(400,'INVALID_EXAM','Invalid exam request.');
+        const [,schoolId,action]=examMatch,uid=await authenticate(req),data=parseExam(action,req.body);
+        if(data.role==='school_admin'){
+          if(independentId(schoolId)||!await repository.schoolAdmin(uid,schoolId))
+            throw new ApiError(403,'SCHOOL_ADMIN_REQUIRED','School administrator required.');
+        }else await authorizeSchool(uid,schoolId,data.role);
+        return res.status(200).json(await repository.exams(uid,schoolId,action,data));
       }
       const announcementMatch=/^\/v1\/schools\/([a-z0-9][a-z0-9-]{0,39})\/announcements\/(list|targets|publish|retract)$/.exec(path);
       if(announcementMatch){

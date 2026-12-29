@@ -32,6 +32,7 @@ class _SchoolSchedulePanelState extends State<SchoolSchedulePanel> {
   int? _currentTermWeek;
   Timer? _poll;
   ApiSchedule? _lastData;
+  DateTime? _selectedDate;
   late Future<ApiSchedule> _future;
 
   @override
@@ -49,8 +50,20 @@ class _SchoolSchedulePanelState extends State<SchoolSchedulePanel> {
   }
 
   void _move(int offset)=>setState((){
-    _weekOffset=offset;_quiet=false;_lastData=null;_future=_load();
+    _weekOffset=offset;_selectedDate=null;_quiet=false;_lastData=null;_future=_load();
   });
+
+  void _selectDate(DateTime date,ApiSchedule data){
+    final monday=DateTime.tryParse(data.weekStart??'');
+    if(monday==null)return;
+    final offset=academicWeekOffsetForDay(monday,date,_weekOffset);
+    final weeks=data.termWeeks;
+    if(weeks==null?offset.abs()>12:offset<0||offset>=weeks)return;
+    setState((){
+      _selectedDate=date;
+      if(offset!=_weekOffset){_weekOffset=offset;_quiet=false;_lastData=null;_future=_load();}
+    });
+  }
 
   Future<void> _refresh()async{
     if(!mounted)return;
@@ -121,7 +134,7 @@ class _SchoolSchedulePanelState extends State<SchoolSchedulePanel> {
         oldWidget.role != widget.role || oldWidget.todayOnly != widget.todayOnly) {
       _client?.close();
       _client = null;
-      _weekOffset = 0;_lastData=null;
+      _weekOffset = 0;_lastData=null;_selectedDate=null;
       _quiet=false;_focusPending=true;_archived=false;_currentTermWeek=null;
       _future = _load();
     }
@@ -169,7 +182,7 @@ class _SchoolSchedulePanelState extends State<SchoolSchedulePanel> {
           key: ValueKey('${widget.schoolId}:${widget.role}:${data.weekStart ?? _weekOffset}'),
           schedule: data, schoolName: widget.schoolName, accountUid:widget.uid, todayOnly: widget.todayOnly,
           weekOffset: _weekOffset, onWeekChanged: _move,focusLessonId:widget.focusLessonId,
-          onRefresh: _refresh,
+          onRefresh: _refresh,selectedDate:_selectedDate,onDateSelected:(date)=>_selectDate(date,data),
         );
         if(!stale)return panel;
         return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
