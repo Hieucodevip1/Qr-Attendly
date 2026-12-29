@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:get_storage/get_storage.dart';
@@ -29,12 +30,29 @@ class _WelcomePageState extends State<WelcomePage> {
         : _preferences.read(onboardingGuideKey),
   );
   bool _busy = false;
+  bool _intro = false;
+  Timer? _introTimer;
+
+  @override
+  void initState(){
+    super.initState();
+    _intro=_showGuide;
+    if(_intro)_introTimer=Timer(const Duration(seconds:2),_revealGuide);
+  }
+  void _revealGuide(){
+    _introTimer?.cancel();
+    if(mounted&&_intro)setState(()=>_intro=false);
+  }
+  @override
+  void dispose(){_introTimer?.cancel();super.dispose();}
+
 
   bool get _schoolAvailable => !StagingConfig.enabled &&
       AccountV2.enabled && RestApiConfig.configured;
 
   Future<void> _choose(OnboardingChoice choice) async {
     if (_busy) return;
+    _introTimer?.cancel();
     setState(() => _busy = true);
     try {
       if (widget.markGuideComplete != null) {
@@ -46,7 +64,7 @@ class _WelcomePageState extends State<WelcomePage> {
       // If preferences are unavailable, users can still sign in.
     }
     if (!mounted) return;
-    setState(() { _showGuide = false; _busy = false; });
+    setState(() { _showGuide = false; _intro=false; _busy = false; });
     if (StagingConfig.enabled) return;
     switch (choice) {
       case OnboardingChoice.school:
@@ -78,11 +96,22 @@ class _WelcomePageState extends State<WelcomePage> {
     return AuthShell(
       showBack: false,
       trailing: _languageMenu(context, p),
-      child: _showGuide ? OnboardingGuide(
+      child: _showGuide ? (_intro?Column(
+        mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+          Icon(Icons.smart_toy_outlined,size:84,color:p.accent),
+          const SizedBox(height:16),
+          Text('QIRI',textAlign:TextAlign.center,style:TextStyle(fontSize:32,fontWeight:FontWeight.w800,color:p.ink)),
+          const SizedBox(height:12),
+          Text('onboardingQiriHello'.tr,textAlign:TextAlign.center,style:TextStyle(color:p.muted,fontSize:16)),
+          const SizedBox(height:18),
+          FilledButton(key:const Key('qiri-intro-continue'),onPressed:_revealGuide,child:Text('onboardingQiriContinue'.tr)),
+          TextButton(key:const Key('onboarding-skip'),onPressed:_busy?null:()=>_choose(OnboardingChoice.skip),child:Text('onboardingSkip'.tr)),
+        ],
+      ):OnboardingGuide(
         schoolSignInAvailable: _schoolAvailable,
         onChoice: _choose,
         busy: _busy,
-      ) : Column(
+      )) : Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [

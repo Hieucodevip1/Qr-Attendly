@@ -32,9 +32,9 @@ class OnboardingGuide extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         Row(children: [
-          Icon(Icons.support_agent_rounded, color: colors.primary, size: 32),
+          Icon(Icons.smart_toy_outlined, color: colors.primary, size: 32),
           const SizedBox(width: 12),
-          Expanded(child: Text('onboardingTitle'.tr,
+          Expanded(child: Text('QIRI · ${'onboardingTitle'.tr}',
             style: Theme.of(context).textTheme.headlineSmall?.copyWith(
               fontWeight: FontWeight.w700))),
         ]),

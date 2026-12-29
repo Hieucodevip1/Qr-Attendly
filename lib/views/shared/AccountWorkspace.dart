@@ -552,7 +552,8 @@ class _AccountWorkspaceState extends State<AccountWorkspace> {
             if(mounted)await _load();
           },child:Text('accountLifecycleTitle'.tr)),
         ] else ...[
-          Text(_user!.email ?? '', style: TextStyle(color: p.muted)),
+          if(!(_user!.email??'').toLowerCase().endsWith('@example.test'))
+            Text(_user!.email ?? '', style: TextStyle(color: p.muted)),
           if(_initialPasswordPending&&RestApiConfig.localDemo&&!_hideOptionalReminder)
             Text(profileText('Bạn vẫn dùng mật khẩu ban đầu của demo.','You still use the initial demo password.')),
           if(_initialPasswordPending&&RestApiConfig.localDemo)

@@ -1,3 +1,4 @@
+import 'package:qr_attendly/services/WorkspaceRefresh.dart';
 import 'package:qr_attendly/models/IndependentTerm.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
@@ -74,25 +75,53 @@ Widget _summary(AuthPalette p,AttendanceWeek data) {
 class AttendanceRecordsPanel extends StatefulWidget {
   final String uid,schoolId,role;
   final bool summaryOnly;
+  final WorkspaceRefresh? refresh;
   final IndependentTerm? independentTerm;
   const AttendanceRecordsPanel({super.key,required this.uid,required this.schoolId,
-    required this.role,this.summaryOnly=false,this.independentTerm});
+    required this.role,this.summaryOnly=false,this.independentTerm,this.refresh});
   @override
   State<AttendanceRecordsPanel> createState()=>_AttendanceRecordsPanelState();
 }
 class _AttendanceRecordsPanelState extends State<AttendanceRecordsPanel>{
   late int _offset=widget.independentTerm?.currentWeek??0;
-  late Future<AttendanceWeek> _future=_load();
-  Future<AttendanceWeek> _load()async{
-    final raw=await _request(widget.uid,widget.schoolId,'records-week',{'role':widget.role,'weekOffset':_offset});
-    return AttendanceWeek.fromJson(raw,schoolId:widget.schoolId,role:widget.role);
+  late Future<AttendanceWeek> _future;
+  AttendanceWeek? _lastData;
+  bool _loading=false;
+  int _generation=0;
+  @override
+  void initState(){
+    super.initState();widget.refresh?.add(_refresh);_future=_load();
   }
-  void _move(int value)=>setState((){_offset=value;_future=_load();});
+  @override
+  void dispose(){widget.refresh?.remove(_refresh);_generation++;super.dispose();}
+  Future<AttendanceWeek> _load()async{
+    final generation=++_generation,uid=widget.uid,schoolId=widget.schoolId,role=widget.role,offset=_offset;
+    _loading=true;
+    try{
+      final raw=await _request(uid,schoolId,'records-week',{'role':role,'weekOffset':offset});
+      final data=AttendanceWeek.fromJson(raw,schoolId:schoolId,role:role);
+      if(mounted&&generation==_generation)_lastData=data;
+      return data;
+    }catch(e){
+      if(generation==_generation&&workspaceAccessDenied(e))_lastData=null;
+      rethrow;
+    }finally{if(generation==_generation)_loading=false;}
+  }
+  Future<void> _refresh()async{
+    if(!mounted)return;
+    if(!_loading)setState(()=>_future=_load());
+    try{await _future;}catch(_){}
+  }
+  void _move(int value){
+    if(value==_offset){_refresh();return;}
+    setState((){_offset=value;_lastData=null;_future=_load();});
+  }
   @override
   void didUpdateWidget(covariant AttendanceRecordsPanel oldWidget){
     super.didUpdateWidget(oldWidget);
+    if(oldWidget.refresh!=widget.refresh){oldWidget.refresh?.remove(_refresh);widget.refresh?.add(_refresh);}
     if(oldWidget.uid!=widget.uid||oldWidget.schoolId!=widget.schoolId||oldWidget.role!=widget.role){
-      _offset=widget.independentTerm?.currentWeek??0;_future=_load();
+      _offset=widget.independentTerm?.currentWeek??0;_lastData=null;_future=_load();
     }
   }
   Future<void> _detail(AttendanceLesson lesson)async{
@@ -105,15 +134,19 @@ class _AttendanceRecordsPanelState extends State<AttendanceRecordsPanel>{
   Widget build(BuildContext context){
     final p=AuthPalette.of(context);
     return FutureBuilder<AttendanceWeek>(future:_future,builder:(context,snapshot){
-      if(snapshot.connectionState!=ConnectionState.done)return _panel(p,const LinearProgressIndicator());
-      final data=snapshot.data;
-      if(snapshot.hasError||data==null)return _panel(p,Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      if(snapshot.connectionState!=ConnectionState.done&&_lastData==null)return _panel(p,const LinearProgressIndicator());
+      final stale=snapshot.hasError&&!workspaceAccessDenied(snapshot.error)&&_lastData!=null;
+      final data=stale||snapshot.connectionState!=ConnectionState.done?_lastData:snapshot.data;
+      if(snapshot.hasError&&!stale||data==null)return _panel(p,Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
         Text(_error(snapshot.error??const FormatException()),style:TextStyle(color:p.muted)),
         TextButton(onPressed:()=>_move(_offset),child:Text('workspaceRefresh'.tr)),
       ]));
       if(data.source=='unconfigured')return _panel(p,Text('dashboardRecordsUnavailable'.tr,style:TextStyle(color:p.muted)));
       final student=data.role=='student';
       return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+        if(stale)_panel(p,Text(Get.locale?.languageCode=='vi'?'Chưa cập nhật được. Đang hiển thị dữ liệu đã tải trước đó.':
+          'Could not refresh. Showing previously loaded data.')),
+        if(snapshot.connectionState!=ConnectionState.done)const LinearProgressIndicator(),
         if(!widget.summaryOnly) ...[
           if(widget.independentTerm!=null) DropdownButton<int>(value:_offset,isExpanded:true,
             items:List.generate(widget.independentTerm!.weeks,(i)=>DropdownMenuItem(value:i,child:Text('${'ttAcademicWeek'.tr} ${i+1}'))),
