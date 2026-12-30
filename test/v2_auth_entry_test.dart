@@ -2,6 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:qr_attendly/translations/AppTranslations.dart';
+import 'package:qr_attendly/config/account_v2.dart';
+import 'package:qr_attendly/config/rest_api.dart';
+import 'package:qr_attendly/views/shared/Welcome.dart';
+import 'package:qr_attendly/views/shared/OnboardingGuide.dart';
 import 'package:qr_attendly/services/OrgService.dart';
 import 'package:qr_attendly/views/shared/AccountSignIn.dart';
 import 'package:qr_attendly/views/shared/AccountSignUp.dart';
@@ -26,6 +30,8 @@ void main(){
       expect(find.byKey(const ValueKey('auth-entry-v2-surface')),findsOneWidget);
       expect(find.byType(AuthShell),findsNothing);
       expect(find.byType(AuthBrandMark),findsOneWidget);
+      expect(tester.widget<AuthBrandMark>(find.byType(AuthBrandMark)).size,37);
+      expect(find.text('email@example.com'),findsOneWidget);
       expect(find.byType(TextFormField),findsNWidgets(2));
       final submit=find.byKey(const Key('account-sign-in-submit'));
       await tester.ensureVisible(submit);
@@ -65,8 +71,65 @@ void main(){
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('auth-entry-v2-surface')),findsOneWidget);
     expect(find.byType(AuthShell),findsNothing);
-    expect(find.byType(TextFormField),findsNWidgets(3));
+    expect(find.byType(TextFormField),findsNWidgets(AccountV2.enabled?4:3));
     expect(tester.takeException(),isNull);
     await tester.pumpWidget(const SizedBox.shrink());Get.reset();
   });
+  if(AccountV2.enabled){
+    testWidgets('V2 first launch actually shows QIRI then account choices, not a direct personal login',(tester)async{
+      tester.view.physicalSize=const Size(390,844);
+      tester.view.devicePixelRatio=1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      Object? guide;
+      await tester.pumpWidget(GetMaterialApp(
+        translations:AppTranslations(),locale:const Locale('vi','VN'),
+        initialRoute:'/',
+        getPages:[
+          GetPage(name:'/',page:()=>WelcomePage(readGuideVersion:()=>guide,markGuideComplete:()async{guide=onboardingGuideVersion;})),
+          GetPage(name:'/AccountSignIn',page:()=>const AccountSignIn()),
+          GetPage(name:'/AccountSignUp',page:()=>const AccountSignUp()),
+        ],
+      ));
+      await tester.pumpAndSettle();
+      expect(find.byType(AccountSignIn),findsNothing);
+      expect(find.byType(AuthQiriMark),findsOneWidget);
+      expect(find.text('Xin chào, tôi là QIRI!'),findsOneWidget);
+      expect(find.byType(AuthBrandMark),findsNothing);
+      await tester.tap(find.byKey(const Key('qiri-intro-continue')));
+      await tester.pumpAndSettle();
+      expect(find.text('Chọn tài khoản'),findsOneWidget);
+      expect(find.text('Tài khoản trường'),RestApiConfig.configured?findsOneWidget:findsNothing);
+      expect(find.text('Tài khoản cá nhân'),findsOneWidget);
+      expect(find.text('Chưa có tài khoản'),findsOneWidget);
+      final personal=find.byKey(const ValueKey('onboarding-personal'));
+      await tester.ensureVisible(personal);await tester.tap(personal);await tester.pumpAndSettle();
+      expect(guide,onboardingGuideVersion);
+      expect(find.text('Đăng nhập cá nhân'),findsOneWidget);
+      expect(find.text('Sử dụng QR Attendly độc lập, không cần thuộc trường.'),findsOneWidget);
+      expect(find.text('Đăng nhập tài khoản trường'),findsNothing);
+      expect(find.text('Nhập mật khẩu'),findsOneWidget);
+      expect(find.text('Tiếp tục với Google'),findsOneWidget);
+      final forgot=find.text('Quên mật khẩu?');
+      await tester.ensureVisible(forgot);await tester.tap(forgot);await tester.pumpAndSettle();
+      expect(find.byType(AccountRecoveryPage),findsOneWidget);
+      expect(find.text('Email đã xác minh'),findsOneWidget);
+      expect(find.text('Gửi liên kết đặt lại'),findsOneWidget);
+      expect(tester.takeException(),isNull);
+      await tester.pumpWidget(const SizedBox.shrink());Get.reset();
+    });
+
+    if(RestApiConfig.localDemo)testWidgets('V2 school form selects only the single configured local demo school',(tester)async{
+      await tester.pumpWidget(GetMaterialApp(translations:AppTranslations(),locale:const Locale('vi','VN'),
+        home:SchoolAccountSignIn(loadSchools:()async=>const [
+          SchoolInfo(id:'demo-k46-school',code:'k46',name:'Synthetic test school',authMode:'demo_school'),
+        ])));
+      await tester.pumpAndSettle();
+      expect(find.text('Synthetic test school'),findsOneWidget);
+      expect(find.text('Tên đăng nhập'),findsOneWidget);
+      expect(find.byType(TextFormField),findsNWidgets(2));
+      expect(tester.takeException(),isNull);
+      await tester.pumpWidget(const SizedBox.shrink());Get.reset();
+    });
+  }
 }

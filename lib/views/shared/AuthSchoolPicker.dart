@@ -89,11 +89,12 @@ class AuthSchoolField extends StatelessWidget {
               floatingLabelBehavior: FloatingLabelBehavior.always,
               labelStyle: TextStyle(color: p.muted),
               prefixIcon: Icon(Icons.account_balance_outlined, color: p.muted),
-              suffixIcon: Icon(Icons.search, color: p.accent),
+              suffixIcon: Icon(entry?Icons.keyboard_arrow_down_rounded:Icons.search, color: entry?p.ink:p.accent),
               filled: true, fillColor: entry?p.panel:p.field, border: border(p.border),
               enabledBorder: border(p.border),
               enabled: enabled, errorText: field.errorText,
-              contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+              contentPadding: EdgeInsets.symmetric(horizontal:entry?11:14,vertical:entry?10:14),
+              isDense:entry,
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -101,8 +102,8 @@ class AuthSchoolField extends StatelessWidget {
               children: [
                 Text(selected?.name ?? 'schoolSearchAction'.tr,
                   maxLines: 2, overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: selected == null ? p.muted : p.ink, fontSize: 15)),
-                if (selected != null) Text(
+                  style: TextStyle(color: selected == null ? p.muted : p.ink, fontSize: entry?13:15,fontWeight:entry?FontWeight.w600:null)),
+                if (selected != null&&!entry) Text(
                   '${schoolCountryLabel(selected.countryCode)} · ${selected.code}',
                   maxLines: 1, overflow: TextOverflow.ellipsis,
                   style: TextStyle(color: p.muted, fontSize: 12)),
@@ -114,7 +115,7 @@ class AuthSchoolField extends StatelessWidget {
     );
     if(!entry)return picker;
     return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-      Text('schoolLabel'.tr,style:TextStyle(color:p.ink,fontWeight:FontWeight.w700,fontSize:13)),
+      Text('schoolLabel'.tr,style:TextStyle(color:p.ink,fontWeight:FontWeight.w600,fontSize:12)),
       const SizedBox(height:7),
       picker,
     ]);

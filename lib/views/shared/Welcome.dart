@@ -36,7 +36,7 @@ class _WelcomePageState extends State<WelcomePage> {
   void initState(){
     super.initState();
     _intro=_showGuide;
-    if(_intro)_introTimer=Timer(const Duration(seconds:2),_revealGuide);
+    if(_intro&&!AccountV2.enabled)_introTimer=Timer(const Duration(seconds:2),_revealGuide);
   }
   void _revealGuide(){
     _introTimer?.cancel();
@@ -93,29 +93,33 @@ class _WelcomePageState extends State<WelcomePage> {
   Widget build(BuildContext context) {
     final p = AuthPalette.of(context);
     return AuthEntryShell(
-      showBack: false,
+      showBack: AccountV2.enabled&&!_intro&&!StagingConfig.enabled,
+      showBrand: !AccountV2.enabled,
+      pinControls: AccountV2.enabled&&_intro,
+      onBack: AccountV2.enabled?()=>setState((){_showGuide=true;_intro=true;}):null,
       centerBrand: true,
       child: _showGuide ? (_intro?GestureDetector(behavior:HitTestBehavior.opaque,onTap:_revealGuide,child:Column(
         mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-          Center(child:Container(width:112,height:112,
-            decoration:BoxDecoration(color:p.accentSoft,borderRadius:BorderRadius.circular(34)),
-            child:Icon(Icons.smart_toy_rounded,size:76,color:p.accent))),
-          const SizedBox(height:20),
+          const Center(child:AuthQiriMark(large:true)),
+          const SizedBox(height:30),
           Text(profileText('Xin chào, tôi là QIRI!','Hi, I’m QIRI!'),textAlign:TextAlign.center,
-            style:TextStyle(fontSize:28,fontWeight:FontWeight.w800,color:p.ink)),
+            style:TextStyle(fontSize:24,fontWeight:FontWeight.w800,color:p.ink)),
           const SizedBox(height:12),
           TweenAnimationBuilder<double>(tween:Tween(begin:0,end:1),
             duration:MediaQuery.of(context).disableAnimations?Duration.zero:const Duration(seconds:2),
             builder:(context,value,child)=>Opacity(opacity:value,child:child),
-            child:Text('onboardingQiriHello'.tr,textAlign:TextAlign.center,style:TextStyle(color:p.muted,fontSize:16))),
-          const SizedBox(height:18),
-          FilledButton(key:const Key('qiri-intro-continue'),onPressed:_revealGuide,child:Text('onboardingQiriContinue'.tr)),
+            child:Center(child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:275),child:Text(
+              AccountV2.enabled?profileText('Chào mừng bạn đến với QR Attendly. Cùng tôi quản lý lịch học, giảng dạy và điểm danh dễ dàng hơn.','Welcome to QR Attendly. Let’s make your learning day more organized.'):'onboardingQiriHello'.tr,
+              textAlign:TextAlign.center,style:TextStyle(color:p.muted,fontSize:14,height:1.5))))),
+          const SizedBox(height:30),
+          FilledButton.icon(key:const Key('qiri-intro-continue'),onPressed:_revealGuide,
+            icon:const Icon(Icons.arrow_forward_rounded,size:17),label:Text('onboardingQiriContinue'.tr)),
           TextButton(key:const Key('onboarding-skip'),onPressed:_busy?null:()=>_choose(OnboardingChoice.skip),child:Text('onboardingSkip'.tr)),
         ],
       )):OnboardingGuide(
         schoolSignInAvailable: _schoolAvailable,
         onChoice: _choose,
-        busy: _busy,
+        busy: _busy,compact:AccountV2.enabled,
       )) : AccountV2.enabled&&!StagingConfig.enabled ? Column(
         crossAxisAlignment:CrossAxisAlignment.stretch,children:[
           OnboardingGuide(schoolSignInAvailable:_schoolAvailable,onChoice:_choose,busy:_busy,

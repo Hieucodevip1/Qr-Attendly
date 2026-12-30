@@ -36,12 +36,10 @@ class OnboardingGuide extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         if(onChoice!=null)...[
-          Align(alignment:Alignment.centerLeft,child:Container(width:56,height:56,
-            decoration:BoxDecoration(color:p.accentSoft,borderRadius:BorderRadius.circular(17)),
-            child:Icon(Icons.smart_toy_rounded,color:p.accent,size:34))),
+          const Align(alignment:Alignment.centerLeft,child:AuthQiriMark()),
           const SizedBox(height:14),
-          Text(Get.locale?.languageCode=='vi'?'Chọn loại tài khoản':'Choose your account type',
-            style:TextStyle(color:p.ink,fontSize:26,fontWeight:FontWeight.w800,letterSpacing:-.5)),
+          Text(Get.locale?.languageCode=='vi'?'Chọn tài khoản':'Choose your account',
+            style:TextStyle(color:p.ink,fontSize:24,fontWeight:FontWeight.w800,letterSpacing:-.5)),
         ]else Row(children: [
           Icon(Icons.smart_toy_outlined, color: colors.primary, size: 32),
           const SizedBox(width: 12),
@@ -50,11 +48,11 @@ class OnboardingGuide extends StatelessWidget {
               fontWeight: FontWeight.w700))),
         ]),
         const SizedBox(height: 8),
-        Text('onboardingIntro'.tr),
+        Text(compact?(Get.locale?.languageCode=='vi'?'Bạn muốn sử dụng QR Attendly với loại tài khoản nào?':'Which account would you like to use with QR Attendly?'):'onboardingIntro'.tr,style:TextStyle(color:p.muted,fontSize:12.5,height:1.5)),
         const SizedBox(height: 20),
         if (onChoice != null) ...[
           if (schoolSignInAvailable) _choice(context, OnboardingChoice.school,
-            Icons.school_outlined, 'onboardingSchool', 'onboardingSchoolHint')
+            Icons.account_balance_outlined, 'onboardingSchool', 'onboardingSchoolHint')
           else Padding(
             padding: const EdgeInsets.only(bottom: 10),
             child: Text('onboardingSchoolUnavailable'.tr)),
@@ -95,22 +93,41 @@ class OnboardingGuide extends StatelessWidget {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
       ),
       child: Row(children: [
-        Container(width:42,height:42,decoration:BoxDecoration(
+        Container(width:36,height:36,decoration:BoxDecoration(
           color:AuthPalette.of(context).accentSoft,borderRadius:BorderRadius.circular(12)),
-          child:Icon(icon,size:24,color:AuthPalette.of(context).accent)),
+          child:Icon(icon,size:19,color:AuthPalette.of(context).accent)),
         const SizedBox(width: 12),
         Expanded(child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(title.tr, style: const TextStyle(fontWeight: FontWeight.w700)),
-            const SizedBox(height: 5),
-            Text(hint.tr, style: Theme.of(context).textTheme.bodySmall),
+            Text(compact?_compactTitle(choice):title.tr, style: TextStyle(color:AuthPalette.of(context).ink,fontSize:14,fontWeight:FontWeight.w700)),
+            const SizedBox(height: 3),
+            Text(compact?_compactHint(choice):hint.tr, style: TextStyle(color:AuthPalette.of(context).muted,fontSize:12.5,height:1.5)),
           ],
         )),
         const Icon(Icons.chevron_right_rounded),
       ]),
     ),
   );
+
+  String _compactTitle(OnboardingChoice choice){
+    final vi=Get.locale?.languageCode=='vi';
+    return switch(choice){
+      OnboardingChoice.school=>vi?'Tài khoản trường':'School account',
+      OnboardingChoice.personal=>vi?'Tài khoản cá nhân':'Personal account',
+      OnboardingChoice.register=>vi?'Chưa có tài khoản':'No account yet',
+      OnboardingChoice.skip=>vi?'Bỏ qua':'Skip',
+    };
+  }
+  String _compactHint(OnboardingChoice choice){
+    final vi=Get.locale?.languageCode=='vi';
+    return switch(choice){
+      OnboardingChoice.school=>vi?'Đăng nhập với tài khoản được trường cấp':'Sign in with the account issued by your school',
+      OnboardingChoice.personal=>vi?'Tự quản lý lịch, lớp học và giảng dạy':'Manage your own schedule, classes and teaching',
+      OnboardingChoice.register=>vi?'Tạo tài khoản cá nhân mới':'Create a new personal account',
+      OnboardingChoice.skip=>'',
+    };
+  }
 
   Widget _tip(BuildContext context, IconData icon, String title, String hint) =>
     Padding(

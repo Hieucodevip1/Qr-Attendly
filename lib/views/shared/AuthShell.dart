@@ -118,10 +118,11 @@ class AuthShell extends StatelessWidget {
 class AuthEntryShell extends StatelessWidget {
   final Widget child;
   final String? title, subtitle;
-  final bool showBack, backEnabled, centerBrand;
+  final bool showBack, backEnabled, centerBrand, showBrand, pinControls;
   final VoidCallback? onBack;
   const AuthEntryShell({super.key, required this.child, this.title, this.subtitle,
-    this.showBack=true, this.backEnabled=true, this.centerBrand=false, this.onBack});
+    this.showBack=true, this.backEnabled=true, this.centerBrand=false,
+    this.showBrand=true, this.pinControls=false, this.onBack});
 
   static bool active(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<_AuthEntryScope>() != null;
@@ -130,49 +131,118 @@ class AuthEntryShell extends StatelessWidget {
   Widget build(BuildContext context) {
     final p=AuthPalette.of(context);
     final original=Theme.of(context);
-    final shape=RoundedRectangleBorder(borderRadius:BorderRadius.circular(13));
+    final shape=RoundedRectangleBorder(borderRadius:BorderRadius.circular(12));
     final theme=original.copyWith(
       filledButtonTheme:FilledButtonThemeData(style:FilledButton.styleFrom(
-        backgroundColor:p.button,foregroundColor:Colors.white,minimumSize:const Size(0,52),shape:shape)),
+        backgroundColor:p.button,foregroundColor:Colors.white,
+        minimumSize:const Size(0,46),textStyle:const TextStyle(fontSize:14,fontWeight:FontWeight.w700),
+        padding:const EdgeInsets.symmetric(horizontal:14,vertical:10),shape:shape)),
       outlinedButtonTheme:OutlinedButtonThemeData(style:OutlinedButton.styleFrom(
-        foregroundColor:p.accent,minimumSize:const Size(0,48),side:BorderSide(color:p.border),shape:shape)),
-      textButtonTheme:TextButtonThemeData(style:TextButton.styleFrom(foregroundColor:p.accent)),
+        foregroundColor:p.ink,minimumSize:const Size(0,46),
+        textStyle:const TextStyle(fontSize:14,fontWeight:FontWeight.w700),
+        padding:const EdgeInsets.symmetric(horizontal:14,vertical:10),
+        side:BorderSide(color:p.border),shape:shape)),
+      textButtonTheme:TextButtonThemeData(style:TextButton.styleFrom(
+        foregroundColor:p.accent,textStyle:const TextStyle(fontSize:13,fontWeight:FontWeight.w600),
+        padding:const EdgeInsets.symmetric(horizontal:4,vertical:4))),
     );
+    final controls=Row(children:[
+      if(showBack)IconButton(tooltip:MaterialLocalizations.of(context).backButtonTooltip,
+        onPressed:backEnabled ? (onBack ?? () { Navigator.maybePop(context); }) : null,
+        iconSize:20,padding:EdgeInsets.zero,icon:Icon(Icons.arrow_back_rounded,color:p.ink)),
+      const Spacer(),
+      const _EntryLanguageSwitch(),
+    ]);
     return Scaffold(
       key:const ValueKey('auth-entry-v2-surface'),
       backgroundColor:p.panel,
       body:SafeArea(child:Theme(data:theme,child:LayoutBuilder(builder:(context,limits){
-        final horizontal=limits.maxWidth<360?18.0:24.0;
-        return SingleChildScrollView(
-          keyboardDismissBehavior:ScrollViewKeyboardDismissBehavior.onDrag,
-          padding:EdgeInsets.fromLTRB(horizontal,12,horizontal,24),
-          child:Center(child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:470),
-            child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-              Row(children:[
-                if(showBack)IconButton(tooltip:MaterialLocalizations.of(context).backButtonTooltip,
-                  onPressed:backEnabled ? (onBack ?? () { Navigator.maybePop(context); }) : null,
-                  icon:Icon(Icons.arrow_back_rounded,color:p.ink)),
-                const Spacer(),
-                const _EntryLanguageSwitch(),
-              ]),
-              SizedBox(height:centerBrand?28:22),
-              Align(alignment:centerBrand?Alignment.center:Alignment.centerLeft,
-                child:const AuthBrandMark(size:56)),
-              const SizedBox(height:18),
-              if(title!=null)Text(title!,textAlign:centerBrand?TextAlign.center:TextAlign.start,
-                style:TextStyle(color:p.ink,fontSize:29,fontWeight:FontWeight.w800,letterSpacing:-.7,height:1.16)),
-              if(subtitle!=null)...[
-                const SizedBox(height:8),
-                Text(subtitle!,textAlign:centerBrand?TextAlign.center:TextAlign.start,
-                  style:TextStyle(color:p.muted,fontSize:14,height:1.5)),
-              ],
-              if(title!=null||subtitle!=null)const SizedBox(height:24),
-              _AuthEntryScope(child:child),
-            ]))),
-        );
+        const horizontal=18.0;
+        final content=Column(crossAxisAlignment:CrossAxisAlignment.stretch,mainAxisSize:MainAxisSize.min,children:[
+          if(!pinControls)...[controls,const SizedBox(height:25)],
+          if(showBrand)...[
+            Align(alignment:centerBrand?Alignment.center:Alignment.centerLeft,
+              child:const AuthBrandMark(size:37)),
+            const SizedBox(height:20),
+          ],
+          if(title!=null)Text(title!,textAlign:centerBrand?TextAlign.center:TextAlign.start,
+            style:TextStyle(color:p.ink,fontSize:24,fontWeight:FontWeight.w800,letterSpacing:-.65,height:1.2)),
+          if(subtitle!=null)...[
+            const SizedBox(height:8),
+            Text(subtitle!,textAlign:centerBrand?TextAlign.center:TextAlign.start,
+              style:TextStyle(color:p.muted,fontSize:12.5,height:1.5)),
+          ],
+          if(title!=null||subtitle!=null)const SizedBox(height:22),
+          _AuthEntryScope(child:child),
+        ]);
+        return Column(children:[
+          if(pinControls)Padding(padding:const EdgeInsets.symmetric(horizontal:horizontal),
+            child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:470),child:controls)),
+          Expanded(child:LayoutBuilder(builder:(context,body){
+            return SingleChildScrollView(
+              keyboardDismissBehavior:ScrollViewKeyboardDismissBehavior.onDrag,
+              padding:const EdgeInsets.symmetric(horizontal:horizontal,vertical:20),
+              child:ConstrainedBox(
+                constraints:BoxConstraints(minHeight:(body.maxHeight-40).clamp(0.0,double.infinity).toDouble()),
+                child:Center(child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:470),child:content)),
+              ),
+            );
+          })),
+        ]);
       }))),
     );
   }
+}
+
+/// QIRI's approved blue glass robot mark, as drawn in Design Studio V2.
+class AuthQiriMark extends StatelessWidget {
+  final bool large;
+  const AuthQiriMark({super.key,this.large=false});
+  @override
+  Widget build(BuildContext context) {
+    final size=large?113.0:51.0;
+    return Semantics(label:'QIRI',image:true,child:Container(
+      width:size,height:size,
+      decoration:BoxDecoration(
+        gradient:const LinearGradient(begin:Alignment.topLeft,end:Alignment.bottomRight,
+          colors:[Color(0xFFF7FFFF),Color(0xFFD8EBFF),Color(0xFFC2DDFF)],stops:[0,.65,1]),
+        border:Border.all(color:Colors.white,width:2),
+        borderRadius:BorderRadius.circular(large?35:17),
+        boxShadow:[BoxShadow(color:const Color(0xFF2353B5).withValues(alpha:.17),
+          blurRadius:large?26:12,offset:Offset(0,large?10:5))],
+      ),
+      child:Center(child:Container(width:size*.7,height:size*.5,
+        decoration:BoxDecoration(color:const Color(0xFF1F3A83),
+          borderRadius:BorderRadius.circular(large?24:10)),
+        child:Stack(alignment:Alignment.center,children:[
+          Row(mainAxisSize:MainAxisSize.min,children:[
+            for(var i=0;i<2;i++)...[
+              if(i>0)SizedBox(width:large?17:7),
+              Container(width:large?11:5,height:large?18:9,
+                decoration:BoxDecoration(color:const Color(0xFF8CE6FF),borderRadius:BorderRadius.circular(6),
+                  boxShadow:[BoxShadow(color:const Color(0xFF87E9FF).withValues(alpha:.45),blurRadius:6)])),
+            ],
+          ]),
+          Positioned(bottom:large?8:4,
+            child:CustomPaint(size:Size(large?15:7,large?8:5),painter:const _QiriSmilePainter())),
+        ]),
+      )),
+    ));
+  }
+}
+
+class _QiriSmilePainter extends CustomPainter {
+  const _QiriSmilePainter();
+  @override
+  void paint(Canvas canvas,Size size) {
+    final paint=Paint()..color=const Color(0xFFA0E9FF)..style=PaintingStyle.stroke
+      ..strokeWidth=(size.width>10?2:1.5)..strokeCap=StrokeCap.round;
+    final path=Path()..moveTo(1,size.height*.3)
+      ..quadraticBezierTo(size.width/2,size.height*1.15,size.width-1,size.height*.3);
+    canvas.drawPath(path,paint);
+  }
+  @override
+  bool shouldRepaint(covariant _QiriSmilePainter oldDelegate)=>false;
 }
 
 class _AuthEntryScope extends InheritedWidget{
@@ -186,18 +256,18 @@ class _EntryLanguageSwitch extends StatelessWidget{
     if(!Get.isRegistered<LocaleController>())return const SizedBox.shrink();
     final controller=Get.find<LocaleController>(),p=AuthPalette.of(context);
     return Obx(()=>Container(
-      padding:const EdgeInsets.all(3),decoration:BoxDecoration(
-        color:p.background,border:Border.all(color:p.border),borderRadius:BorderRadius.circular(10)),
+      padding:const EdgeInsets.all(2),decoration:BoxDecoration(
+        color:p.background,border:Border.all(color:p.border),borderRadius:BorderRadius.circular(8)),
       child:Row(mainAxisSize:MainAxisSize.min,children:[
         for(final locale in [LocaleController.vietnameseLocale,LocaleController.englishLocale])
           Semantics(selected:controller.currentLocale.value==locale,button:true,
             label:locale.languageCode=='vi'?'Tiếng Việt':'English',
             child:InkWell(onTap:()=>controller.setLocale(locale),borderRadius:BorderRadius.circular(7),
-              child:Container(padding:const EdgeInsets.symmetric(horizontal:11,vertical:9),
+              child:Container(padding:const EdgeInsets.symmetric(horizontal:9,vertical:6),
                 decoration:BoxDecoration(color:controller.currentLocale.value==locale?p.panel:Colors.transparent,
                   borderRadius:BorderRadius.circular(7)),
                 child:Text(locale.languageCode.toUpperCase(),style:TextStyle(fontWeight:FontWeight.w700,
-                  color:controller.currentLocale.value==locale?p.accent:p.muted,fontSize:12))))),
+                  color:controller.currentLocale.value==locale?p.accent:p.muted,fontSize:11))))),
       ]),
     ));
   }

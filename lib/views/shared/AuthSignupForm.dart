@@ -116,9 +116,13 @@ InputDecoration authFieldDecoration(AuthPalette p, String label, IconData icon, 
     helperMaxLines: 3, errorMaxLines: 3,
     labelStyle: TextStyle(color: p.muted),
     // The shared InputDecorationTheme provides focused/error floating labels.
-    prefixIcon: Icon(icon, color: p.muted, size: 20), suffixIcon: suffix,
+    prefixIcon: entryStyle ? null : Icon(icon, color: p.muted, size: 20), suffixIcon: suffix,
+    hintStyle: entryStyle ? TextStyle(color:p.muted.withValues(alpha:.75),fontSize:13) : null,
+    isDense: entryStyle,
+    constraints: entryStyle ? const BoxConstraints(minHeight:43) : null,
+    suffixIconConstraints: entryStyle ? const BoxConstraints(minWidth:40,minHeight:40) : null,
     filled: true, fillColor: entryStyle?p.panel:p.field,
-    contentPadding: EdgeInsets.symmetric(horizontal: 14, vertical: entryStyle ? 14 : 16),
+    contentPadding: EdgeInsets.symmetric(horizontal: entryStyle ? 11 : 14, vertical: entryStyle ? 12 : 16),
     border: border(entryStyle?p.border:p.muted), enabledBorder: border(entryStyle?p.border:p.muted), focusedBorder: border(p.accent, width: 2),
     disabledBorder: border(p.border),
   );
@@ -145,7 +149,7 @@ class AuthTextField extends StatelessWidget {
     final p = AuthPalette.of(context);
     final entry=AuthEntryShell.active(context);
     final field=TextFormField(
-      controller: controller, enabled: enabled, onChanged: onChanged, style: TextStyle(color: enabled ? p.ink : p.muted),
+      controller: controller, enabled: enabled, onChanged: onChanged, style: TextStyle(color: enabled ? p.ink : p.muted,fontSize:entry ? 13 : null),
       cursorColor: p.accent, keyboardType: keyboard,
       obscureText: obscure, autocorrect: toggle == null,
       enableSuggestions: toggle == null, autofillHints: autofill,
@@ -165,7 +169,7 @@ class AuthTextField extends StatelessWidget {
     );
     if(!entry)return field;
     return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-      ExcludeSemantics(child:Text(label,style:TextStyle(color:p.ink,fontSize:13,fontWeight:FontWeight.w700))),
+      ExcludeSemantics(child:Text(label,style:TextStyle(color:p.ink,fontSize:12,fontWeight:FontWeight.w600))),
       const SizedBox(height:7),
       Semantics(label:label,child:field),
     ]);
@@ -203,13 +207,13 @@ class AuthChoiceField extends StatelessWidget {
 class AuthPasswordField extends StatefulWidget {
   final TextEditingController controller;
   final String label;
-  final String? helper;
+  final String? helper, hint;
   final bool enabled, isNew;
   final String? Function(String)? validate;
   final ValueChanged<String>? onChanged;
 
   const AuthPasswordField({super.key, required this.controller, required this.label,
-    this.enabled = true, this.isNew = false, this.helper, this.validate, this.onChanged});
+    this.enabled = true, this.isNew = false, this.helper, this.hint, this.validate, this.onChanged});
 
   @override
   State<AuthPasswordField> createState() => _AuthPasswordFieldState();
@@ -220,7 +224,7 @@ class _AuthPasswordFieldState extends State<AuthPasswordField> {
   @override
   Widget build(BuildContext context) => AuthTextField(
     controller: widget.controller, label: widget.label, icon: Icons.lock_outline,
-    helper: widget.helper, enabled: widget.enabled, obscure: _obscure,
+    helper: widget.helper, hint:widget.hint, enabled: widget.enabled, obscure: _obscure,
     autofill: widget.isNew ? const [AutofillHints.newPassword] : const [AutofillHints.password],
     validate: widget.validate, onChanged: widget.onChanged,
     toggle: () => setState(() => _obscure = !_obscure),

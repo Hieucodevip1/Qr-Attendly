@@ -223,7 +223,8 @@ void main() async {
     }
   }
   final role = box.read('role');
-  String initialRoute = StagingConfig.enabled || AndroidDeviceDemo.requested ? '/AccountSignIn' : '/';
+  // The isolated Android QA app must exercise the same V2 entry flow as the normal app.
+  String initialRoute = StagingConfig.enabled ? '/AccountSignIn' : '/';
   if (user != null && AccountV2.enabled) {
     // Restore identity, not a cached authorization scope.
     await box.remove('role');

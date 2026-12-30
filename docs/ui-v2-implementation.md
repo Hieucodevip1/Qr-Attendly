@@ -56,3 +56,13 @@ Approved prototype (do not overwrite):
 - Validate both themes, Vietnamese/English, small Android screens, Windows layout, and all roles with the existing private K46 emulator fixture. Use only synthetic material for CI. Do not publish private demo data.
 
 Git flow: feature branch from dev; no changes to main. Merge into dev only after CI and device acceptance.
+
+### V2 authentication fidelity correction (device feedback, build #88)
+
+- Use the same signed-out entry route on physical Android demo and normal V2; restore authenticated sessions as before.
+- Match the approved studio entry proportions, compact controls, white/dark surfaces, labels, hints, centered form layout and QIRI robot illustration; keep logo 02 as the approved production mark.
+- Show the QIRI introduction before the three account choices on first launch; return users reach account choice directly. Separate the personal and school routes.
+- Keep Google visible but disabled with an explanation in the isolated Android demo. The recovery screen selects email reset links or the existing verified-phone flow; no mock SMS or credentials. Registrar name is saved to Firebase Auth where supported and may be completed later in the profile.
+- Local demo may preselect its sole supported school from the actual catalogue; when multiple schools are listed, selection remains explicit.
+- Run entry-flow tests using strict Account V2 and local demo flags. Visual comparison on a real device is still required before merging.
+- Auth review PNGs are rendered from actual Flutter widgets at 390 × 844 logical pixels with a CI system font, never from the mock-up or private account data. The preview branch uploads them without compiling APK or web bundles until the device review is approved; Android system typography and status/navigation bars may differ.

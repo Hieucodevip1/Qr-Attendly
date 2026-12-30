@@ -38,8 +38,15 @@ class _SchoolAccountSignInState extends State<SchoolAccountSignIn>{
   String? _messageKey;
   bool _busy=false, _success=false;
 
-  Future<List<SchoolInfo>> _loadSchools() async =>
-      widget.loadSchools != null ? widget.loadSchools!() : OrgService.fetchSchools();
+  Future<List<SchoolInfo>> _loadSchools() async {
+    final schools=await (widget.loadSchools != null ? widget.loadSchools!() : OrgService.fetchSchools());
+    // Preselect only the real, sole configured K46 demo school. Never invent
+    // catalogue entries or silently choose a real production school.
+    if(mounted&&_school.isEmpty&&schools.length==1&&demoSchoolSupported(schools.single)){
+      _school=schools.single.id;
+    }
+    return schools;
+  }
 
   void _refreshSchools() {
     if (_busy) return;
@@ -178,13 +185,14 @@ class _SchoolAccountSignInState extends State<SchoolAccountSignIn>{
           )),
           const SizedBox(height:12),
           if(demo)...[
-            AuthTextField(controller:_identifier,enabled:!_busy,label:'authSchoolUsername'.tr,
+            AuthTextField(controller:_identifier,enabled:!_busy,label:profileText('Tên đăng nhập','Username'),
               hint:'authSchoolUsernameHint'.tr,icon:Icons.badge_outlined,
               keyboard:TextInputType.number,autofill:const [AutofillHints.username],
               onChanged:(_)=>_clearFeedback(),
               validate:(v)=>RegExp(r'^\d{10}$').hasMatch(v.trim())?null:'authSchoolUsernameInvalid'.tr),
             const SizedBox(height:16),
             AuthPasswordField(controller:_password,enabled:!_busy,label:'password'.tr,
+              hint:profileText('Nhập mật khẩu','Enter password'),
               onChanged:(_)=>_clearFeedback()),
           ]else if(selected!=null)
             Text(supported?profileText('Bạn sẽ được chuyển sang trang xác thực của trường.','Continue to the school identity provider.'):
@@ -199,6 +207,12 @@ class _SchoolAccountSignInState extends State<SchoolAccountSignIn>{
           FilledButton(onPressed:_busy||!supported?null:()=>_signIn(selected!),
             child:_busy?const SizedBox(width:20,height:20,child:CircularProgressIndicator(strokeWidth:2)):Text('signIn'.tr)),
         ]))),
+        const SizedBox(height:12),
+        Wrap(alignment:WrapAlignment.center,crossAxisAlignment:WrapCrossAlignment.center,children:[
+          Text(profileText('Không thuộc trường?','Not part of a school?'),style:TextStyle(color:AuthPalette.of(context).muted,fontSize:12)),
+          TextButton(onPressed:_busy?null:()=>Get.toNamed('/AccountSignIn'),
+            child:Text(profileText('Tài khoản cá nhân','Personal account'))),
+        ]),
       ]);
     })));
 }
