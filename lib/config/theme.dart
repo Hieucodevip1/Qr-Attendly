@@ -4,14 +4,14 @@ ThemeData lightmode = _workspaceComponents(ThemeData(
   brightness: Brightness.light,
 
   //scafffold bk color
-  scaffoldBackgroundColor: Color(0xFFF0F4FF),
+  scaffoldBackgroundColor: Color(0xFFF1F5FA),
   //colorscheme
   colorScheme: ColorScheme.light(
-    primary: Color(0xFFF0F4FF), //scaffoldbc
+    primary: Color(0xFFF1F5FA), //scaffoldbc
     secondary: Colors.blue, //cards
-    onPrimary: Colors.black, //texts
+    onPrimary: const Color(0xFF13263D), //texts
     onSecondary: Colors.white, //textfields/card
-    onSecondaryContainer: const Color(0xFF2563EB), //signbuttons
+    onSecondaryContainer: const Color(0xFF2858DF), //signbuttons
     onPrimaryContainer: Colors.teal, //student role
     onPrimaryFixed: Colors.grey, //svg nav
     onSecondaryFixed: Colors.blue, //appbar
@@ -23,14 +23,14 @@ ThemeData darkmode = _workspaceComponents(ThemeData(
   brightness: Brightness.dark,
 
   //scaffold bk color
-  scaffoldBackgroundColor: Colors.grey.shade900,
+  scaffoldBackgroundColor: const Color(0xFF142033),
   //colorscheme
   colorScheme: ColorScheme.dark(
-    primary: Colors.grey.shade900,
-    secondary: Colors.grey.shade800,
-    onPrimary: Colors.grey.shade300,
-    onSecondary: Colors.grey.shade800,
-    onSecondaryContainer: const Color(0xFF2563EB),
+    primary: const Color(0xFF142033),
+    secondary: const Color(0xFF1F2C40),
+    onPrimary: const Color(0xFFE7EFFB),
+    onSecondary: const Color(0xFF1F2C40),
+    onSecondaryContainer: const Color(0xFF2858DF),
     onPrimaryContainer: Colors.teal,
     onPrimaryFixed: Colors.grey,
     onSecondaryFixed: Colors.grey.shade900,
@@ -43,16 +43,16 @@ ThemeData darkmode = _workspaceComponents(ThemeData(
 // Material widgets share high-contrast controls in the new Account V2 pages.
 ThemeData _workspaceComponents(ThemeData base){
   final dark=base.brightness==Brightness.dark;
-  final action=dark?const Color(0xFF91B7FF):const Color(0xFF1848B8);
-  final button=dark?const Color(0xFF2454D3):const Color(0xFF1848B8);
-  final ink=dark?const Color(0xFFF1F5F9):const Color(0xFF142236);
-  final panel=dark?const Color(0xFF1B2635):Colors.white;
-  final border=dark?const Color(0xFF3B4B60):const Color(0xFFDCE4EF);
+  final action=dark?const Color(0xFFA3BCFF):const Color(0xFF2858DF);
+  final button=dark?const Color(0xFF2858DF):const Color(0xFF2858DF);
+  final ink=dark?const Color(0xFFE7EFFB):const Color(0xFF13263D);
+  final panel=dark?const Color(0xFF1F2C40):Colors.white;
+  final border=dark?const Color(0xFF364861):const Color(0xFFDFE7F1);
   final inputBorder=dark?const Color(0xFF8294AF):const Color(0xFF8797AC);
-  final muted=dark?const Color(0xFFBAC9DD):const Color(0xFF52657D);
+  final muted=dark?const Color(0xFFA8B8CE):const Color(0xFF54657A);
   final disabled=dark?const Color(0xFFA3B1C3):const Color(0xFF66778D);
   final error=dark?const Color(0xFFFCA5A5):const Color(0xFFB42318);
-  final disabledFill=dark?const Color(0xFF202B39):const Color(0xFFF1F4F8);
+  final disabledFill=dark?const Color(0xFF18263A):const Color(0xFFF1F5FA);
   OutlineInputBorder inputOutline(Color color,{double width=1})=>OutlineInputBorder(
     borderRadius:BorderRadius.circular(14),borderSide:BorderSide(color:color,width:width));
   final inputLabel=WidgetStateTextStyle.resolveWith((states)=>TextStyle(

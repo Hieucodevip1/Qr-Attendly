@@ -21,6 +21,8 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:qr_attendly/config/app_contact.dart';
+import 'package:qr_attendly/controllers/Shared/ThemeController.dart';
+import 'package:qr_attendly/controllers/Shared/LocaleController.dart';
 import 'package:qr_attendly/config/rest_api.dart';
 import 'package:qr_attendly/views/shared/SchoolSchedulePanel.dart';
 import 'package:qr_attendly/views/shared/AttendancePages.dart';
@@ -28,6 +30,8 @@ import 'package:qr_attendly/views/shared/AttendanceRecordsPage.dart';
 import 'package:qr_attendly/views/shared/AttendanceAnalyticsPage.dart';
 import 'package:qr_attendly/views/shared/LeaveRequestsPage.dart';
 import 'package:qr_attendly/models/SchoolMembership.dart';
+import 'package:qr_attendly/models/ApiSchedule.dart';
+import 'package:intl/intl.dart';
 import 'package:qr_attendly/views/shared/AuthShell.dart';
 import 'package:qr_attendly/views/shared/SchoolInboxPage.dart';
 import 'package:qr_attendly/models/SchoolNotification.dart';
@@ -244,15 +248,15 @@ class _SchoolDashboardState extends State<SchoolDashboard> with WidgetsBindingOb
     final p = AuthPalette.of(context);
     final labels = [
       'home'.tr,
-      'dashboardNavSchedule'.tr,
-      (_lecturer ? 'dashboardNavCheckIn' : 'dashboardNavQr').tr,
-      'dashboardNavAttendance'.tr,
-      profileText('Tôi','Me'),
+      _lecturer ? profileText('Lịch dạy','Teaching') : 'dashboardNavSchedule'.tr,
+      _lecturer ? profileText('Lớp học','Classes') : 'dashboardNavQr'.tr,
+      profileText('Thống kê','Statistics'),
+      profileText('Cá nhân','Profile'),
     ];
     final icons = [
       Icons.home_outlined,
       Icons.calendar_month_outlined,
-      _lecturer ? Icons.qr_code_rounded : Icons.qr_code_scanner_rounded,
+      _lecturer ? Icons.groups_outlined : Icons.qr_code_scanner_rounded,
       Icons.bar_chart_rounded,
       Icons.person_outline_rounded,
     ];
@@ -301,31 +305,24 @@ class _SchoolDashboardState extends State<SchoolDashboard> with WidgetsBindingOb
         VerticalDivider(width:1,thickness:1,color:p.border),
         Expanded(child:content),
       ]):content),
-      bottomNavigationBar: wide?null:SafeArea(top: false, child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 6, 12, 8),
-        child: Center(heightFactor: 1, child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 880),
-          child: Material(
-            color: p.panel,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(24),
-              side: BorderSide(color: p.border),
-            ),
-            clipBehavior: Clip.antiAlias,
+      bottomNavigationBar: wide ? null : Material(
+        color: p.panel,
+        child: SafeArea(top: false, child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Divider(height: 1, thickness: 1, color: p.border),
+          Padding(padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 4),
             child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
               for (var i = 0; i < labels.length; i++)
                 Expanded(child: _navItem(p, i, keys[i], labels[i],
                   _selected == i ? selectedIcons[i] : icons[i])),
-            ]),
-          ),
-        )),
-      )),
+            ])),
+        ])),
+      ),
     );
   }
 
   Widget _navItem(AuthPalette p, int index, String key, String label, IconData icon,{bool wide=false}) {
     final selected = _selected == index;
-    final isQr = index == 2;
+    final isQr = index == 2 && !_lecturer;
     final color = selected ? p.accent : p.muted;
     return Semantics(
       button: true,
@@ -344,12 +341,12 @@ class _SchoolDashboardState extends State<SchoolDashboard> with WidgetsBindingOb
           padding: const EdgeInsets.fromLTRB(2, 7, 2, 8),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             SizedBox(height: 48, child: Center(child: Container(
-              width: isQr ? 46 : 38,
-              height: isQr ? 46 : 38,
+              width: isQr ? 44 : 48,
+              height: isQr ? 42 : 34,
               alignment: Alignment.center,
               decoration: BoxDecoration(
                 color: isQr ? p.button : selected ? p.accentSoft : Colors.transparent,
-                shape: BoxShape.circle,
+                borderRadius: BorderRadius.circular(13),
               ),
               child: Icon(icon, size: isQr ? 25 : 23, color: isQr ? Colors.white : color),
             ))),
@@ -396,10 +393,14 @@ class _SchoolDashboardState extends State<SchoolDashboard> with WidgetsBindingOb
         ];
       case 2:
         return [
-          ..._heading(p, _lecturer && RestApiConfig.configured ? 'attManage'.tr : _qrTitle),
+          ..._heading(p, _lecturer ? profileText('Lớp học','Classes') : _qrTitle),
           if(_archived)Text('independentArchived'.tr)
           else if (RestApiConfig.configured && widget.accountUid.isNotEmpty) ...[
             if (_lecturer) ...[
+              _actionTile(p, Icons.calendar_month_outlined, 'teachingScheduleTitle'.tr,
+                () => Navigator.of(context).push<void>(MaterialPageRoute(
+                  builder: (_) => TeachingSchedulePage(uid: widget.accountUid)))),
+              const SizedBox(height: 12),
               Text('attTodayLessons'.tr, style: _sectionTitle(p)),
               const SizedBox(height: 10),
               SchoolSchedulePanel(refresh:_refresh,uid: widget.accountUid, schoolId: widget.membership.schoolId,
@@ -418,7 +419,7 @@ class _SchoolDashboardState extends State<SchoolDashboard> with WidgetsBindingOb
         ];
       case 3:
         return [
-          ..._heading(p, 'dashboardAttendance'.tr),
+          ..._heading(p, profileText('Thống kê chuyên cần','Attendance statistics')),
           if (RestApiConfig.configured && widget.accountUid.isNotEmpty) ...[
             _actionTile(p,Icons.bar_chart_rounded,'analyticsTitle'.tr,()=>Navigator.of(context).push<void>(
               MaterialPageRoute(builder:(_)=>AttendanceAnalyticsPage(uid:widget.accountUid,
@@ -461,6 +462,24 @@ class _SchoolDashboardState extends State<SchoolDashboard> with WidgetsBindingOb
   List<Widget> _home(AuthPalette p) {
     final activeScan=_activeScan;
     return [
+    Row(children: [
+      const AuthBrandMark(size: 40),
+      const SizedBox(width: 10),
+      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('QR Attendly', style: TextStyle(color: p.ink, fontSize: 17, fontWeight: FontWeight.w800)),
+        Text(widget.membership.role.tr, style: TextStyle(color: p.muted, fontSize: 11)),
+      ])),
+      IconButton(key: const Key('open-utilities'),
+        tooltip: profileText('Tiện ích','Utilities'), onPressed: _openUtilities,
+        icon: Icon(Icons.grid_view_rounded, color: p.ink)),
+      IconButton(
+        key: const Key('open-notifications'),
+        tooltip: 'dashboardNotifications'.tr, onPressed: _openInbox,
+        icon: Badge(isLabelVisible: (_inbox?.unread ?? 0) > 0,
+          label: Text((_inbox?.unread ?? 0).toString()),
+          child: Icon(Icons.notifications_none_rounded, color: p.ink, size: 25))),
+    ]),
+    const SizedBox(height: 18),
     Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text('dashboardGreeting'.tr, style: TextStyle(color: p.muted, fontSize: 14)),
@@ -485,14 +504,11 @@ class _SchoolDashboardState extends State<SchoolDashboard> with WidgetsBindingOb
       ])),
       const SizedBox(width: 8),
       IconButton(
-        key: const Key('open-notifications'),
-        tooltip: 'dashboardNotifications'.tr,
-        onPressed: _openInbox,
-        icon: Badge(
-          isLabelVisible:(_inbox?.unread??0)>0,
-          label:Text((_inbox?.unread??0).toString()),
-          child:Icon(Icons.notifications_none_rounded,color:p.ink,size:26),
-        ),
+        key: const Key('home-profile'),
+        tooltip: profileText('Cá nhân','Profile'),
+        onPressed: () => _selectPage(4),
+        icon: CircleAvatar(radius: 24, backgroundColor: p.accentSoft,
+          child: Icon(Icons.person_rounded, color: p.accent, size: 25)),
       ),
     ]),
     const SizedBox(height: 20),
@@ -515,66 +531,158 @@ class _SchoolDashboardState extends State<SchoolDashboard> with WidgetsBindingOb
       ])),
       const SizedBox(height:12),
     ],
-    if (!_archived && activeScan == null) ...[
-      WorkspaceActionCard(
-        key: const Key('home-primary-attendance'),
-        icon: _lecturer ? Icons.qr_code_rounded : Icons.qr_code_scanner_rounded,
-        title: _lecturer ? 'attManage'.tr : 'dashboardScan'.tr,
-        description: _lecturer
-            ? profileText('Chọn buổi dạy để mở và quản lý phiên điểm danh.', 'Choose a lesson to open and manage attendance.')
-            : profileText('Quét mã của giảng viên khi phiên điểm danh đang mở.', 'Scan your lecturer’s code during an active session.'),
-        onTap: () => _selectPage(2),
-        primary: true,
-      ),
-      const SizedBox(height: 20),
-    ],
-    Row(children: [
-      Expanded(child: Text((_lecturer ? 'dashboardTeachingToday' : 'dashboardToday').tr,
-        style: _sectionTitle(p))),
-      TextButton(onPressed: () => setState(() => _selected = 1),
-        child: Text('dashboardViewAll'.tr, style: TextStyle(color: p.accent, fontSize: 12))),
-    ]),
-    const SizedBox(height: 8),
     if (RestApiConfig.configured)
-      SchoolSchedulePanel(refresh:_refresh,uid: widget.accountUid, schoolId: widget.membership.schoolId,
-        role: widget.membership.role, todayOnly: true, schoolName: widget.schoolName)
-    else _connectionCard(p, Icons.calendar_today_outlined, 'dashboardScheduleUnavailable'.tr),
+      SchoolSchedulePanel(refresh: _refresh, uid: widget.accountUid,
+        schoolId: widget.membership.schoolId, role: widget.membership.role,
+        todayOnly: true, schoolName: widget.schoolName,
+        homeHeaderBuilder: (next, start, end, available) =>
+          _homeOverview(p, next, start, end, available))
+    else ...[
+      _homeOverview(p, null, null, null, false),
+      _connectionCard(p, Icons.calendar_today_outlined, 'dashboardScheduleUnavailable'.tr),
+    ],
     const SizedBox(height:20),
     if (RestApiConfig.configured && widget.accountUid.isNotEmpty)
       AttendanceRecordsPanel(refresh:_refresh,uid:widget.accountUid,schoolId:widget.membership.schoolId,role:widget.membership.role,summaryOnly:true,independentTerm:widget.membership.academicTerm)
     else _summaryCard(p),
     const SizedBox(height: 22),
-    WorkspaceActionSection(title:_lecturer ? profileText('Công cụ giảng dạy','Teaching tools') : profileText('Công cụ học tập','Academic tools'),children:[
+    TextButton.icon(onPressed: _openInbox, icon: const Icon(Icons.notifications_outlined),
+      label: Text('dashboardNotifications'.tr)),
+    const SizedBox(height: 12),
+  ];
+  }
+
+  Widget _homeOverview(AuthPalette p, ApiScheduleSession? next,
+      DateTime? start, DateTime? end, bool available) {
+    final canOpen = !_archived && _activeScan == null;
+    final fmt = DateFormat('HH:mm');
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      if (available) ...[
+        _panel(p, child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Row(children: [
+            Icon(Icons.schedule_rounded, color: p.accent, size: 19),
+            const SizedBox(width: 7),
+            Expanded(child: Text(_lecturer ? profileText('Buổi dạy tiếp theo','Next lesson') :
+              profileText('Buổi học tiếp theo','Next class'),
+              style: TextStyle(color: p.accent, fontWeight: FontWeight.w700))),
+          ]),
+          const SizedBox(height: 10),
+          Text(next?.title ?? profileText('Không còn buổi học sắp tới hôm nay',
+            'No upcoming lessons today'),
+            key: const Key('home-next-lesson'),
+            style: TextStyle(color: p.ink, fontSize: 18, fontWeight: FontWeight.w800)),
+          if (start != null && end != null) ...[
+            const SizedBox(height: 8),
+            Text('${fmt.format(start)} – ${fmt.format(end)}', style: TextStyle(color: p.muted)),
+          ],
+          if (next != null && next.room.isNotEmpty) ...[
+            const SizedBox(height: 5),
+            Text(next.room, style: TextStyle(color: p.muted)),
+          ],
+          const SizedBox(height: 10),
+          OutlinedButton.icon(onPressed: () => _selectPage(1),
+            icon: const Icon(Icons.calendar_month_outlined),
+            label: Text(profileText('Xem lịch','View timetable'))),
+        ])),
+        const SizedBox(height: 12),
+      ],
+      if (canOpen) ...[
+        WorkspaceActionCard(
+          key: const Key('home-primary-attendance'),
+          icon: _lecturer ? Icons.qr_code_rounded : Icons.qr_code_scanner_rounded,
+          title: _lecturer ? 'attManage'.tr : 'dashboardScan'.tr,
+          description: _lecturer
+            ? profileText('Chọn buổi dạy để mở và quản lý phiên điểm danh.', 'Choose a lesson to open and manage attendance.')
+            : profileText('Quét mã của giảng viên khi phiên điểm danh đang mở.', 'Scan your lecturer’s code during an active session.'),
+          onTap: () => _selectPage(2), primary: true),
+        const SizedBox(height: 20),
+      ],
+      WorkspaceShortcutGroup(
+        title: profileText('Truy cập nhanh','Quick access'),
+        trailing: TextButton(onPressed: _openUtilities,
+          child: Text(profileText('Tiện ích','Utilities'))),
+        shortcuts: _quickShortcuts()),
+      const SizedBox(height: 20),
+      Row(children: [
+        Expanded(child: Text((_lecturer ? 'dashboardTeachingToday' : 'dashboardToday').tr,
+          style: _sectionTitle(p))),
+        TextButton(onPressed: () => _selectPage(1),
+          child: Text('dashboardViewAll'.tr, style: TextStyle(color: p.accent, fontSize: 12))),
+      ]),
+      const SizedBox(height: 8),
+    ]);
+  }
+
+  WorkspaceShortcut _shortcut(IconData icon, String title, VoidCallback onTap, {Key? key}) =>
+      WorkspaceShortcut(key: key, icon: icon, title: title, onTap: onTap);
+
+  List<WorkspaceShortcut> _quickShortcuts() => [
+    _shortcut(_lecturer ? Icons.groups_outlined : Icons.calendar_month_outlined,
+      _lecturer ? profileText('Lớp học','Classes') : profileText('Lịch học','Timetable'),
+      () => _selectPage(_lecturer ? 2 : 1)),
+    if (!_lecturer && _hasInbox)
+      _shortcut(Icons.event_note_outlined, profileText('Lịch thi','Exams'),
+        () => Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) =>
+          widget.membership.independent ? PersonalExamPage(uid: widget.accountUid) :
+          ExamCalendarPage(uid: widget.accountUid, schoolId: widget.membership.schoolId,
+            role: widget.membership.role, schoolName: widget.schoolName)))),
+    _shortcut(Icons.bar_chart_rounded, profileText('Thống kê','Statistics'),
+      () => _selectPage(3)),
+    if (_qiriAvailable)
+      _shortcut(Icons.support_agent_rounded, 'QIRI', _openQiri),
+    _shortcut(Icons.event_busy_outlined,
+      (_lecturer ? 'attLeaveRequests' : 'dashboardLeave').tr, _openLeave),
+  ];
+
+  void _openUtilities() {
+    Navigator.of(context).push<void>(MaterialPageRoute(builder: (context) {
+      return Scaffold(appBar: AppBar(title: Text(profileText('Tiện ích','Utilities'))),
+        body: SafeArea(child: Center(child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 840),
+          child: ListView(padding: const EdgeInsets.all(16), children: [
+    WorkspaceShortcutGroup(title: _lecturer ? profileText('Công cụ giảng dạy','Teaching tools') : profileText('Công cụ học tập','Academic tools'), shortcuts: [
     if(RestApiConfig.configured&&widget.accountUid.isNotEmpty&&
       ['student','lecturer'].contains(widget.membership.role))...[
-      _actionTile(p,Icons.support_agent_rounded,profileText('Trợ lý QIRI','QIRI assistant'),
+      _shortcut(Icons.support_agent_rounded,profileText('Trợ lý QIRI','QIRI assistant'),
         _openQiri,key:const Key('academic-assistant')),
     ],
     if(RestApiConfig.configured&&widget.accountUid.isNotEmpty)...[
-      if(widget.membership.independent)_actionTile(p,Icons.event_note_outlined,personalExamTitle,
+      if(widget.membership.independent)_shortcut(Icons.event_note_outlined,personalExamTitle,
         ()=>Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>PersonalExamPage(uid:widget.accountUid))))
-      else _actionTile(p,Icons.event_note_outlined,examCalendarTitle,()=>Navigator.of(context).push<void>(MaterialPageRoute(
+      else _shortcut(Icons.event_note_outlined,examCalendarTitle,()=>Navigator.of(context).push<void>(MaterialPageRoute(
         builder:(_)=>ExamCalendarPage(uid:widget.accountUid,schoolId:widget.membership.schoolId,role:widget.membership.role,schoolName:widget.schoolName)))),
-      _actionTile(p,Icons.campaign_outlined,announcementTitle,()=>Navigator.of(context).push<void>(MaterialPageRoute(
+      _shortcut(Icons.campaign_outlined,announcementTitle,()=>Navigator.of(context).push<void>(MaterialPageRoute(
         builder:(_)=>SchoolAnnouncementsPage(uid:widget.accountUid,schoolId:widget.membership.schoolId,
           role:widget.membership.role,schoolName:widget.schoolName)))),
     ],
     if(_lecturer&&RestApiConfig.configured&&widget.accountUid.isNotEmpty)...[
-      _actionTile(p,Icons.calendar_month_outlined,'teachingScheduleTitle'.tr,()=>Navigator.of(context).push<void>(MaterialPageRoute(
+      _shortcut(Icons.calendar_month_outlined,'teachingScheduleTitle'.tr,()=>Navigator.of(context).push<void>(MaterialPageRoute(
         builder:(_)=>TeachingSchedulePage(uid:widget.accountUid)))),
     ],
     if(widget.membership.independent&&_lecturer&&!_archived)...[
-      _actionTile(p,Icons.calendar_month_outlined,'smartAppendLessons'.tr,()=>Navigator.of(context).push<bool>(MaterialPageRoute(
+      _shortcut(Icons.calendar_month_outlined,'smartAppendLessons'.tr,()=>Navigator.of(context).push<bool>(MaterialPageRoute(
         builder:(_)=>SmartTimetableImportPage(uid:widget.accountUid,initialSchool:widget.membership.independentTerm!.schoolName,
           initialTerm:widget.membership.independentTerm)))),
-      _actionTile(p,Icons.qr_code_2,'independentInvite'.tr,()=>Navigator.of(context).push<void>(MaterialPageRoute(
+      _shortcut(Icons.qr_code_2,'independentInvite'.tr,()=>Navigator.of(context).push<void>(MaterialPageRoute(
         builder:(_)=>IndependentInvitePage(uid:widget.accountUid,classId:widget.membership.schoolId)))),
     ],
+    _shortcut(Icons.event_busy_outlined, (_lecturer ? 'attLeaveRequests' : 'dashboardLeave').tr, _openLeave),
     ]),
-    const SizedBox(height: 20),
-    _actionTile(p, Icons.event_busy_outlined, (_lecturer ? 'attLeaveRequests' : 'dashboardLeave').tr, _openLeave),
-    const SizedBox(height: 12),
-  ];
+
+            const SizedBox(height: 20),
+            WorkspaceShortcutGroup(title: profileText('Hỗ trợ','Support'), shortcuts: [
+              _shortcut(Icons.help_outline, 'onboardingTitle'.tr,
+                () => Navigator.of(context).push<void>(MaterialPageRoute(
+                  builder: (_) => const OnboardingHelpPage()))),
+              _shortcut(Icons.refresh, 'workspaceRefresh'.tr, () async {
+                await _refresh.run();
+                if (context.mounted) Navigator.of(context).pop();
+              }),
+              _shortcut(Icons.notifications_outlined, 'dashboardNotifications'.tr, _openInbox),
+            ]),
+          ]),
+        ))));
+    }));
   }
 
   Widget _summaryCard(AuthPalette p) => Container(
@@ -604,7 +712,7 @@ class _SchoolDashboardState extends State<SchoolDashboard> with WidgetsBindingOb
   );
 
   List<Widget> _account(AuthPalette p) => [
-    ..._heading(p, profileText('Tôi','Me')),
+    ..._heading(p, profileText('Cá nhân','Profile')),
     _panel(p, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(children: [
         _tileIcon(p, Icons.person_outline_rounded),
@@ -626,6 +734,8 @@ class _SchoolDashboardState extends State<SchoolDashboard> with WidgetsBindingOb
         style: TextStyle(color: p.muted)),
     ])),
     const SizedBox(height: 16),
+    Text(profileText('Tài khoản','Account'), style: _sectionTitle(p)),
+    const SizedBox(height: 10),
     if(RestApiConfig.configured)...[
       WorkspaceActionGrid(children:[
         _actionTile(p,Icons.person_outline,profileText('Thông tin cá nhân','Personal profile'),()=>Navigator.of(context).push<void>(
@@ -635,6 +745,24 @@ class _SchoolDashboardState extends State<SchoolDashboard> with WidgetsBindingOb
       ]),
       const SizedBox(height: 12),
     ],
+    Text(profileText('Cài đặt','Settings'), style: _sectionTitle(p)),
+    const SizedBox(height: 8),
+    if (Get.isRegistered<ThemeController>() || Get.isRegistered<LocaleController>())
+      _panel(p, child: Column(children: [
+        if (Get.isRegistered<ThemeController>())
+          Obx(() => SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            secondary: const Icon(Icons.dark_mode_outlined),
+            title: Text(profileText('Giao diện tối','Dark mode')),
+            value: Get.find<ThemeController>().isDarkMode.value,
+            onChanged: (_) => Get.find<ThemeController>().toggleTheme())),
+        if (Get.isRegistered<LocaleController>())
+          Obx(() => ListTile(contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.language_rounded),
+            title: Text('language'.tr),
+            trailing: Text(Get.find<LocaleController>().currentLanguageName),
+            onTap: Get.find<LocaleController>().toggleLocale)),
+      ])),
     if(_qiriAvailable)ExpansionTile(
       key:const Key('qiri-settings'),leading:const Icon(Icons.settings_outlined),
       title:Text('settings'.tr),children:[

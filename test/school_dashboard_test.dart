@@ -47,9 +47,9 @@ void main() {
 
         final pages = {
           'schedule': (role == 'student' ? 'dashboardSchedule' : 'dashboardTeachingSchedule').tr,
-          'qr': (role == 'student' ? 'dashboardScan' : 'dashboardOpenAttendance').tr,
-          'attendance': 'dashboardAttendance'.tr,
-          'account': locale.languageCode=='vi'?'Tôi':'Me',
+          'qr': role == 'student' ? 'dashboardScan'.tr : locale.languageCode == 'vi' ? 'Lớp học' : 'Classes',
+          'attendance': locale.languageCode == 'vi' ? 'Thống kê chuyên cần' : 'Attendance statistics',
+          'account': locale.languageCode=='vi'?'Cá nhân':'Profile',
           'home': 'dashboardGreeting'.tr,
         };
         for (final entry in pages.entries) {

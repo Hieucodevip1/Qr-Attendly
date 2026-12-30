@@ -24,6 +24,11 @@ int academicWeekOffsetForDay(DateTime monday,DateTime selected,int currentOffset
   return currentOffset+(day.difference(base).inDays/7).floor();
 }
 
+enum TimetableView { day, week, month }
+
+typedef HomeScheduleHeaderBuilder = Widget Function(ApiScheduleSession? next,
+    DateTime? localStart, DateTime? localEnd, bool available);
+
 /// Renders only the timetable returned by the authorized REST endpoint.
 /// This widget has no Firestore or Auth dependency, so navigation and layout
 /// can be tested without a Firebase instance.
@@ -37,10 +42,13 @@ class SchoolWeekSchedule extends StatefulWidget {
   final VoidCallback onRefresh;
   final DateTime? now, selectedDate;
   final ValueChanged<DateTime>? onDateSelected;
+  final HomeScheduleHeaderBuilder? homeHeaderBuilder;
+  final TimetableView? view;
+  final ValueChanged<TimetableView>? onViewChanged;
 
   const SchoolWeekSchedule({super.key, required this.schedule,
     this.schoolName = '', this.accountUid = '', this.todayOnly = false,this.showManualRefresh=true, required this.weekOffset,
-    required this.onWeekChanged, required this.onRefresh, this.now,this.focusLessonId,this.selectedDate,this.onDateSelected});
+    required this.onWeekChanged, required this.onRefresh, this.now,this.focusLessonId,this.selectedDate,this.onDateSelected,this.view,this.onViewChanged,this.homeHeaderBuilder});
 
   @override
   State<SchoolWeekSchedule> createState() => _SchoolWeekScheduleState();
@@ -50,7 +58,26 @@ class _SchoolWeekScheduleState extends State<SchoolWeekSchedule> {
   static bool zonesReady = false;
   static const dayKeys = ['ttMon', 'ttTue', 'ttWed', 'ttThu', 'ttFri', 'ttSat', 'ttSun'];
   late DateTime? selectedDay=widget.selectedDate==null?null:_day(widget.selectedDate!);
-  bool grid = false;
+  TimetableView _localView = TimetableView.day;
+  TimetableView get _view => widget.view ?? _localView;
+  void _switchView(TimetableView view) {
+    if (widget.onViewChanged != null) {
+      widget.onViewChanged!(view);
+    } else {
+      setState(() => _localView = view);
+    }
+  }
+  String _localized(String vi, String en) => Get.locale?.languageCode == 'vi' ? vi : en;
+  void _selectCalendarDay(DateTime day, DateTime monday) {
+    day = _day(day);
+    if (widget.onDateSelected != null) {
+      widget.onDateSelected!(day);
+    } else if (academicWeekOffsetForDay(monday, day, widget.weekOffset) == widget.weekOffset) {
+      setState(() => selectedDay = day);
+    } else {
+      widget.onWeekChanged(academicWeekOffsetForDay(monday, day, widget.weekOffset));
+    }
+  }
   final _serverClock = Stopwatch()..start();
   Timer? _attendanceTimer;
   DateTime get _attendanceNow => widget.now ??
@@ -110,6 +137,7 @@ class _SchoolWeekScheduleState extends State<SchoolWeekSchedule> {
   }
 
   DateTime _day(DateTime value) => DateTime.utc(value.year, value.month, value.day);
+  DateTime _calendarDate(DateTime value) => DateTime(value.year, value.month, value.day);
   DateTime _schoolTime(DateTime instant, tz.Location? zone) =>
       zone == null ? instant.toLocal() : tz.TZDateTime.from(instant, zone);
   tz.Location? _zone() {
@@ -189,6 +217,17 @@ class _SchoolWeekScheduleState extends State<SchoolWeekSchedule> {
         days.contains(today) ? today :
         days.firstWhere((date) => byDay[date]!.isNotEmpty, orElse: () => monday));
     final visibleRows = rows.where((row) => _day(local(row.startAt)) == activeDay).toList();
+    // A home preview uses only authorized sessions in the school's civil day.
+    // A missing or ended lesson must not produce a fictional countdown.
+    ApiScheduleSession? nextLesson;
+    if (widget.homeHeaderBuilder != null) {
+      for (final row in visibleRows) {
+        if (!row.cancelled && !row.pendingReview && row.startAt.isAfter(_attendanceNow)) {
+          nextLesson = row;
+          break;
+        }
+      }
+    }
     final years = rows.map((row) => row.academicYear).where((s) => s.isNotEmpty).toSet();
     final terms = rows.map((row) => row.semester).where((s) => s.isNotEmpty).toSet();
     final weeks = rows.map((row) => row.academicWeek).whereType<int>().toSet();
@@ -203,8 +242,13 @@ class _SchoolWeekScheduleState extends State<SchoolWeekSchedule> {
 
     return LayoutBuilder(builder: (context, constraints) {
       final wide = constraints.maxWidth >= 650 && MediaQuery.textScalerOf(context).scale(1) <= 1.5;
-      final showGrid = wide && grid && !widget.todayOnly;
+      final showWeek = _view == TimetableView.week && !widget.todayOnly;
+    final showMonth = _view == TimetableView.month && !widget.todayOnly;
+    final showGrid = wide && showWeek;
       return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        if (widget.homeHeaderBuilder != null)
+          widget.homeHeaderBuilder!(nextLesson, nextLesson == null ? null : local(nextLesson.startAt),
+            nextLesson == null ? null : local(nextLesson.endAt), true),
         if(schedule.demo) ...[
           _banner(p,'apiScheduleDemo'.tr),
           if(schedule.archived)_banner(p,'independentArchived'.tr),
@@ -213,6 +257,18 @@ class _SchoolWeekScheduleState extends State<SchoolWeekSchedule> {
         else if (schedule.source == 'manual')
           _banner(p,'ttManual'.tr),
         if (!widget.todayOnly) _panel(p, Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Wrap(spacing: 5, runSpacing: 4, children: [
+            ChoiceChip(key: const Key('tt-view-day'),
+              label: Text(_localized('Ngày','Day')), selected: _view == TimetableView.day,
+              onSelected: (_) => _switchView(TimetableView.day)),
+            ChoiceChip(key: const Key('tt-toggle-grid'),
+              label: Text(_localized('Tuần','Week')), selected: showWeek,
+              onSelected: (_) => _switchView(showWeek ? TimetableView.day : TimetableView.week)),
+            ChoiceChip(key: const Key('tt-view-month'),
+              label: Text(_localized('Tháng','Month')), selected: showMonth,
+              onSelected: (_) => _switchView(TimetableView.month)),
+          ]),
+          const SizedBox(height: 8),
           if(schedule.termWeeks!=null) Text('${'ttAcademicWeek'.tr} ${widget.weekOffset+1}/${schedule.termWeeks}',
             style:TextStyle(color:p.muted,fontWeight:FontWeight.w700)),
           if (term.isNotEmpty) Text(term, style: TextStyle(color: p.muted, fontWeight: FontWeight.w600)),
@@ -238,13 +294,18 @@ class _SchoolWeekScheduleState extends State<SchoolWeekSchedule> {
             if(schedule.termWeeks!=null)TextButton.icon(key:const Key('tt-choose-week'),
               onPressed:()=>_pickWeek(schedule.termWeeks!),icon:const Icon(Icons.date_range_outlined),
               label:Text('${'ttAcademicWeek'.tr} ${widget.weekOffset+1}')),
-            if (wide) TextButton.icon(key: const Key('tt-toggle-grid'),
-              onPressed: () => setState(() => grid = !grid),
-              style:TextButton.styleFrom(foregroundColor:p.accent),
-              icon: Icon(showGrid ? Icons.view_agenda_outlined : Icons.view_week_outlined, size: 19),
-              label: Text((showGrid ? 'ttAgenda' : 'ttGrid').tr)),
           ]),
-          if (!showGrid) LayoutBuilder(builder: (context, bounds) {
+          if (showMonth)
+            CalendarDatePicker(
+              key: ValueKey('tt-month-${activeDay.year}-${activeDay.month}'),
+              initialDate: DateTime(activeDay.year, activeDay.month, activeDay.day),
+              firstDate: _calendarDate(monday.add(Duration(days: 7 *
+                ((schedule.termWeeks == null ? -12 : 0) - widget.weekOffset)))),
+              lastDate: _calendarDate(monday.add(Duration(days: 7 *
+                ((schedule.termWeeks == null ? 12 : schedule.termWeeks! - 1) - widget.weekOffset) + 6))),
+              onDateChanged: (date) => _selectCalendarDay(date, monday),
+            )
+          else if (!showWeek) LayoutBuilder(builder: (context, bounds) {
             final largeText = MediaQuery.textScalerOf(context).scale(1) > 1.3;
             final columns = bounds.maxWidth >= 350 && !largeText ? 7 : 4;
             const gap = 4.0;
@@ -267,6 +328,18 @@ class _SchoolWeekScheduleState extends State<SchoolWeekSchedule> {
         const SizedBox(height: 12),
         if (showGrid)
           _weekGrid(p, days, byDay, today, local, timeLabel)
+        else if (showWeek) ...[
+          for (final day in days) ...[
+            Padding(padding: const EdgeInsets.only(top: 10, bottom: 8),
+              child: Text('${dayKeys[day.weekday - 1].tr}, ${DateFormat('dd/MM').format(day)}',
+                style: TextStyle(color: p.ink, fontWeight: FontWeight.w800))),
+            if (byDay[day]!.isEmpty)
+              _panel(p, Text('ttNoDaySessions'.tr, style: TextStyle(color: p.muted))),
+            for (final row in byDay[day]!)
+              Padding(padding: const EdgeInsets.only(bottom: 10),
+                child: _sessionTile(p, row, local, timeLabel)),
+          ],
+        ]
         else ...[
           if (!widget.todayOnly) Row(children: [
             Expanded(child: Text('${dayKeys[activeDay.weekday - 1].tr}, ${DateFormat('dd/MM/yyyy').format(activeDay)}',
@@ -367,10 +440,16 @@ class _SchoolWeekScheduleState extends State<SchoolWeekSchedule> {
             if(!row.pendingReview)Icon(Icons.chevron_right_rounded, color: p.accent, size: 20),
           ])));
     final action = _attendanceAction(p, row);
+    final courseColors = [p.accent, const Color(0xFF188D79), const Color(0xFFBB7A24),
+      const Color(0xFF7B61C8), const Color(0xFF0785BA)];
+    final courseKey = row.courseCode.isEmpty ? row.title : row.courseCode;
+    final stripe = hasConflict ? Theme.of(context).colorScheme.error :
+      courseColors[courseKey.codeUnits.fold<int>(0, (sum, unit) => sum + unit) % courseColors.length];
     return Material(color: p.panel, shape: RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(14), side: BorderSide(color: p.border)),
       clipBehavior: Clip.antiAlias,
-      child: action == null ? detail : LayoutBuilder(builder: (context, bounds) {
+      child: Container(decoration: BoxDecoration(border: Border(left: BorderSide(color: stripe, width: 4))),
+        child: action == null ? detail : LayoutBuilder(builder: (context, bounds) {
         final trailing = Padding(padding: const EdgeInsets.fromLTRB(10, 0, 12, 8), child: action);
         if (!compact && bounds.maxWidth >= 520) {
           return Row(children: [Expanded(child: detail), trailing]);
@@ -378,7 +457,7 @@ class _SchoolWeekScheduleState extends State<SchoolWeekSchedule> {
         return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           detail, Align(alignment: Alignment.centerRight, child: trailing),
         ]);
-      }));
+      })));
   }
 
   Widget _weekGrid(AuthPalette p, List<DateTime> days,

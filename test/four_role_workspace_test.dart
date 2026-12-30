@@ -28,6 +28,14 @@ void main() {
             displayName: 'Fixture Account', onSwitchSchool: () {}),
         ));
         await tester.pumpAndSettle();
+        expect(find.byKey(const Key('qr-attendly-logo-02')), findsWidgets);
+        await tester.tap(find.byKey(const Key('open-utilities')));
+        await tester.pumpAndSettle();
+        expect(find.text('Utilities'), findsOneWidget);
+        expect(find.byType(WorkspaceShortcutGroup), findsWidgets);
+        expect(tester.takeException(), isNull);
+        await tester.pageBack();
+        await tester.pumpAndSettle();
         final primary = find.byKey(const Key('home-primary-attendance'));
         expect(primary, findsOneWidget);
         expect(tester.widget<WorkspaceActionCard>(primary).title,
