@@ -334,7 +334,7 @@ class _ExamImportPageState extends State<_ExamImportPage>{
   Future<void> _pick()async{
     if(_busy)return;
     try{
-      final result=await FilePicker.platform.pickFiles(type:FileType.custom,
+      final result=await FilePicker.pickFiles(type:FileType.custom,
         allowedExtensions:['csv','tsv','txt'],withData:true);
       if(!mounted||result==null)return;
       final bytes=result.files.single.bytes;
