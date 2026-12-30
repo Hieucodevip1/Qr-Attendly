@@ -211,6 +211,13 @@ async function runFourRoleWorkflow({request,now,check=()=>{},direct=async()=>{}}
   const directory=await get(accounts+'/list',admin);
   assert.ok(directory.items.some(x=>x.uid===student));assert.ok(directory.items.every(x=>x.email===undefined));
   await get(accounts+'/list',rep,403);
+  const detailed=await get(accounts+'/list?roleDetails=1',admin);
+  for(const [uid,role] of [[student,'student'],[teacher,'lecturer'],[rep,'school_admin'],[admin,'platform_admin']])
+    assert.ok(detailed.items.find(x=>x.uid===uid)?.roles.includes(role));
+  const schools=await get('/v1/admin/directory/schools',admin);
+  assert.equal(schools.scope,'platform');assert.ok(schools.items.some(s=>s.id==='demo-api-school'));
+  await get('/v1/admin/directory/schools',rep,403);
+  await get('/v1/admin/directory/schools',student,403);
   const globalTarget={uid:student,reason:'Integration account test'};
   await post(accounts+'/suspend',rep,globalTarget,403);
   assert.equal((await post(accounts+'/suspend',admin,globalTarget)).status,'suspended');
@@ -218,6 +225,11 @@ async function runFourRoleWorkflow({request,now,check=()=>{},direct=async()=>{}}
   await direct('deny-own-when-blocked',student);
   assert.equal((await get(me+'/status',student)).status,'suspended');
   assert.equal((await post(accounts+'/restore',admin,globalTarget)).status,'active');
+  const platformAudit=await get('/v1/admin/directory/account-audit',admin);
+  assert.ok(platformAudit.items.some(x=>x.targetUid===student&&x.action==='restore'));
+  assert.ok(platformAudit.items.every(x=>x.email===undefined));
+  await get('/v1/admin/directory/account-audit',rep,403);
+  assert.equal((await get('/v1/admin/directory/school-audit',admin)).kind,'school-audit');
   assert.equal((await get('/v1/me',student)).uid,student);
   await direct('read-own-membership',student);
   assert.equal((await post(me+'/request-deletion',student,{})).deletionStatus,'pending');
@@ -226,7 +238,9 @@ async function runFourRoleWorkflow({request,now,check=()=>{},direct=async()=>{}}
   assert.equal((await post(me+'/cancel-deletion',student,{})).status,'active');
   const restored=await attendance('records-lesson',teacher,{lessonId:'demo-01'});
   assert.equal(restored.students.find(r=>r.studentUid===student).status,'present');
-  assert.equal((await post('/v1/admin/analytics',admin,{})).scope,'platform');
+  const platformAnalytics=await post('/v1/admin/analytics',admin,{});
+  assert.equal(platformAnalytics.scope,'platform');
+  assert.ok(Number.isInteger(platformAnalytics.profileAccounts));
   await post('/v1/admin/analytics',rep,{},403);
   check('Scoped membership lock, platform lock, deletion review and retained attendance');
 

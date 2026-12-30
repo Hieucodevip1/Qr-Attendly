@@ -1,6 +1,7 @@
 'use strict';
 const {scopeRef,independentId,fixedTermScope}=require('./class-scope.cjs');
 const {randomBytes}=require('node:crypto');
+const {accountOpen,controlRef}=require('./account-state.cjs');
 const {AttendanceError,millis,graceMinutes,active}=require('./attendance.cjs');
 const {countStatuses,readLessonResults}=require('./attendance-records.cjs');
 const {validTimeZone,dayWindow}=require('./timetable.cjs');
@@ -348,7 +349,8 @@ function createPlatformAnalyticsRepository(db,now=()=>new Date()){
   return async uid=>{
     const admin=db.collection('admins').doc(uid);
     const check=async()=>{
-      if((await admin.get()).data()?.role!=='platform_admin')fail(403,'PLATFORM_ADMIN_REQUIRED','Platform administrator required.');
+      const [grant,control]=await Promise.all([admin.get(),controlRef(db,uid).get()]);
+      if(grant.data()?.role!=='platform_admin'||!accountOpen(control.data()))fail(403,'PLATFORM_ADMIN_REQUIRED','Platform administrator required.');
     };
     await check();
     const to=now(),from=new Date(to.getTime()-30*86400000);
@@ -359,14 +361,14 @@ function createPlatformAnalyticsRepository(db,now=()=>new Date()){
     };
     const recent=(group,field)=>db.collectionGroup(group).where(field,'>=',from).where(field,'<',to);
     const schools=db.collection('schools');
-    const [registeredSchools,activeSchools,scheduledOccurrences,qrRounds,lessonChanges]=await Promise.all([
+    const [registeredSchools,activeSchools,scheduledOccurrences,qrRounds,lessonChanges,profileAccounts]=await Promise.all([
       count(schools),count(schools.where('status','==','active')),
       count(recent('timetable_sessions','startAt')),count(recent('attendance_rounds','openedAt')),
-      count(recent('lesson_change_audit','createdAt')),
+      count(recent('lesson_change_audit','createdAt')),count(db.collection('users')),
     ]);
     await check();
     return {scope:'platform',from:from.toISOString(),to:to.toISOString(),registeredSchools,activeSchools,
-      scheduledOccurrences,qrRounds,lessonChanges};
+      scheduledOccurrences,qrRounds,lessonChanges,profileAccounts};
   };
 }
 module.exports={parseAnalytics,createAttendanceAnalyticsRepository,createPlatformAnalyticsRepository,termOf,groupInfo};

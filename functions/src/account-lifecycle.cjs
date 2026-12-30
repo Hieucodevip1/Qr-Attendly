@@ -54,7 +54,8 @@ function parseAccountRequest(kind,action,body){
   }
   if(kind==='platform'){
     if(action==='list'){
-      if(!fields(body,['cursor','uid'])||(body.cursor!==undefined&&!clean(body.cursor,4096))||
+      if(!fields(body,['cursor','uid','roleDetails'])||(body.roleDetails!==undefined&&body.roleDetails!=='1')||
+        (body.cursor!==undefined&&!clean(body.cursor,4096))||
         (body.uid!==undefined&&!uidOk(body.uid))||(body.uid&&body.cursor))invalid();
       return body;
     }
@@ -184,6 +185,39 @@ async function closableScopes(tx,db,uid,stamp){
   }
   return [...scopes];
 }
+// Optional role enrichment for the V2 account directory. Read trusted grants,
+// never self-declared profile affinities. 20 accounts/page, 9 active grants
+// per collection, 4 accounts concurrently; incomplete evidence is explicit.
+async function platformRoleDetails(db,users){
+  const overrides=users.length?await db.getAll(...users.map(u=>override(db,u.uid))):[];
+  const result=[];
+  for(let i=0;i<users.length;i+=4){
+    await Promise.all(users.slice(i,i+4).map(async(u,offset)=>{
+      const index=i+offset,admin=overrides[index].data(),found=new Set();
+      if(admin?.role==='platform_admin')found.add('platform_admin');
+      if(admin?.role==='admin'&&schoolOk(admin.schoolId))found.add('school_admin');
+      let complete=true;
+      try{
+        const user=userRef(db,u.uid);
+        const [memberRows,adminRows]=await Promise.all([
+          user.collection('memberships').where('status','==','active').limit(9).get(),
+          user.collection('school_admins').where('status','==','active').limit(9).get(),
+        ]);
+        if(memberRows.docs.length>8||adminRows.docs.length>8)complete=false;
+        for(const row of memberRows.docs.slice(0,8)){
+          const g=row.data(),validSchool=schoolOk(g.schoolId)||(independentId(g.schoolId)&&g.kind==='independent');
+          if(g.status==='active'&&validSchool&&roles.includes(g.role)&&row.id===g.role+'__'+g.schoolId)found.add(g.role);
+        }
+        for(const row of adminRows.docs.slice(0,8)){
+          const g=row.data();
+          if(g.role==='school_admin'&&g.status==='active'&&schoolOk(g.schoolId)&&row.id===g.schoolId)found.add('school_admin');
+        }
+      }catch(_){complete=false;}
+      result[index]={roles:[...found].sort(),rolesComplete:complete};
+    }));
+  }
+  return result;
+}
 function createPlatformAccounts(db,now,authDirectory){
   const read={get:r=>r.get()};
   return async(actor,action,data)=>{
@@ -191,17 +225,21 @@ function createPlatformAccounts(db,now,authDirectory){
       await assertPlatform(read,db,actor);
       if(!authDirectory)fail(503,'DIRECTORY_UNAVAILABLE','Account directory unavailable.');
       let result;
-      try{result=data.uid?{users:[await authDirectory.getUser(data.uid)]}:await authDirectory.listUsers(50,data.cursor);}
+      try{result=data.uid?{users:[await authDirectory.getUser(data.uid)]}:await authDirectory.listUsers(data.roleDetails==='1'?20:50,data.cursor);}
       catch(e){if(e?.code==='auth/user-not-found')return {items:[],nextCursor:null};fail(503,'DIRECTORY_UNAVAILABLE','Account directory unavailable.');}
+      if(!Array.isArray(result.users)||result.users.length>(data.roleDetails==='1'?20:50))fail(503,'DIRECTORY_UNAVAILABLE','Account directory unavailable.');
       const users=result.users.filter(u=>uidOk(u.uid)),controls=users.length?await db.getAll(...users.map(u=>controlRef(db,u.uid))):[];
+      const details=data.roleDetails==='1'?await platformRoleDetails(db,users):null;
+      await assertPlatform(read,db,actor);
       return {items:users.map((u,i)=>({uid:u.uid,name:typeof u.displayName==='string'?u.displayName.slice(0,160):'',
-        status:controls[i].data()?.status||'active',authDisabled:u.disabled===true})),nextCursor:result.pageToken||null};
+        status:controls[i].data()?.status||'active',authDisabled:u.disabled===true,...(details?details[i]:{})})),nextCursor:result.pageToken||null};
     }
     if(action==='deletion-list'){
       await assertPlatform(read,db,actor);
       let q=db.collection('account_deletion_requests').where('status','==','pending').limit(51);
       if(data.cursor){const d=await requestRef(db,data.cursor).get();if(!d.exists)invalid();q=q.startAfter(d);}
       const docs=(await q.get()).docs;
+      await assertPlatform(read,db,actor);
       return {items:docs.slice(0,50).map(d=>({uid:d.id,status:'deletion_pending',requestedAt:iso(d.data().requestedAt)})),nextCursor:docs.length>50?docs[49].id:null};
     }
     if(actor===data.uid)forbidden();
