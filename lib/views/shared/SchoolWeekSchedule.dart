@@ -16,6 +16,14 @@ import 'package:qr_attendly/services/SchoolInboxService.dart';
 import 'package:qr_attendly/views/shared/LessonReminderTile.dart';
 import 'package:qr_attendly/views/shared/LessonChangePages.dart';
 
+/// Calendar navigation uses civil dates in the school's timezone; academic
+/// week offsets are zero-based for fixed terms and relative otherwise.
+int academicWeekOffsetForDay(DateTime monday,DateTime selected,int currentOffset){
+  final base=DateTime.utc(monday.year,monday.month,monday.day);
+  final day=DateTime.utc(selected.year,selected.month,selected.day);
+  return currentOffset+(day.difference(base).inDays/7).floor();
+}
+
 /// Renders only the timetable returned by the authorized REST endpoint.
 /// This widget has no Firestore or Auth dependency, so navigation and layout
 /// can be tested without a Firebase instance.
@@ -27,11 +35,12 @@ class SchoolWeekSchedule extends StatefulWidget {
   final int weekOffset;
   final ValueChanged<int> onWeekChanged;
   final VoidCallback onRefresh;
-  final DateTime? now;
+  final DateTime? now, selectedDate;
+  final ValueChanged<DateTime>? onDateSelected;
 
   const SchoolWeekSchedule({super.key, required this.schedule,
     this.schoolName = '', this.accountUid = '', this.todayOnly = false, required this.weekOffset,
-    required this.onWeekChanged, required this.onRefresh, this.now,this.focusLessonId});
+    required this.onWeekChanged, required this.onRefresh, this.now,this.focusLessonId,this.selectedDate,this.onDateSelected});
 
   @override
   State<SchoolWeekSchedule> createState() => _SchoolWeekScheduleState();
@@ -40,7 +49,7 @@ class SchoolWeekSchedule extends StatefulWidget {
 class _SchoolWeekScheduleState extends State<SchoolWeekSchedule> {
   static bool zonesReady = false;
   static const dayKeys = ['ttMon', 'ttTue', 'ttWed', 'ttThu', 'ttFri', 'ttSat', 'ttSun'];
-  DateTime? selectedDay;
+  late DateTime? selectedDay=widget.selectedDate==null?null:_day(widget.selectedDate!);
   bool grid = false;
   final _serverClock = Stopwatch()..start();
   Timer? _attendanceTimer;
@@ -61,6 +70,7 @@ class _SchoolWeekScheduleState extends State<SchoolWeekSchedule> {
   void didUpdateWidget(covariant SchoolWeekSchedule oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.schedule != widget.schedule) _serverClock.reset();
+    if(widget.selectedDate!=oldWidget.selectedDate)selectedDay=widget.selectedDate==null?null:_day(widget.selectedDate!);
   }
 
   @override
@@ -110,6 +120,21 @@ class _SchoolWeekScheduleState extends State<SchoolWeekSchedule> {
     final name = widget.schedule.timeZone;
     if (name == null) return null;
     try { return tz.getLocation(name); } catch (_) { return null; }
+  }
+
+  Future<void> _pickDay(DateTime monday,DateTime activeDay)async{
+    final weeks=widget.schedule.termWeeks,offset=widget.weekOffset;
+    final first=monday.add(Duration(days:7*((weeks==null?-12:0)-offset)));
+    final last=monday.add(Duration(days:7*((weeks==null?12:weeks-1)-offset)+6));
+    DateTime civil(DateTime d)=>DateTime(d.year,d.month,d.day);
+    final chosen=await showDatePicker(context:context,initialDate:civil(activeDay),
+      firstDate:civil(first),lastDate:civil(last),
+      helpText:Get.locale?.languageCode=='vi'?'Chọn ngày học':'Choose timetable date');
+    if(!mounted||chosen==null)return;
+    final day=_day(chosen);
+    if(widget.onDateSelected!=null){widget.onDateSelected!(day);return;}
+    if(academicWeekOffsetForDay(monday,day,offset)==offset)setState(()=>selectedDay=day);
+    else widget.onWeekChanged(academicWeekOffsetForDay(monday,day,offset));
   }
 
   Widget _panel(AuthPalette p, Widget child, {EdgeInsets padding = const EdgeInsets.all(14)}) =>
@@ -189,6 +214,9 @@ class _SchoolWeekScheduleState extends State<SchoolWeekSchedule> {
               setState(() => selectedDay = null);
               widget.onWeekChanged(schedule.currentTermWeek??0);
             }, style:TextButton.styleFrom(foregroundColor:p.accent),child: Text('ttThisWeek'.tr)),
+            TextButton.icon(key:const Key('tt-pick-date'),onPressed:()=>_pickDay(monday,activeDay),
+              icon:const Icon(Icons.calendar_today_outlined),
+              label:Text(Get.locale?.languageCode=='vi'?'Chọn ngày':'Choose date')),
             if(schedule.termWeeks!=null) DropdownButton<int>(
               value:widget.weekOffset,items:List.generate(schedule.termWeeks!, (i)=>DropdownMenuItem(
                 value:i,child:Text('${'ttAcademicWeek'.tr} ${i+1}'))),

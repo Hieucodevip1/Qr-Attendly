@@ -1,3 +1,4 @@
+import 'package:qr_attendly/views/shared/ExamCalendarPage.dart';
 import 'package:qr_attendly/views/shared/WorkspaceComponents.dart';
 import 'package:qr_attendly/views/shared/PortalAssistantPage.dart';
 import 'package:qr_attendly/views/shared/SchoolAnnouncementsPage.dart';
@@ -123,6 +124,9 @@ class _ReviewEntryState extends State<ReviewEntry> {
           if (RestApiConfig.configured) ...[
             const SizedBox(height: 16),
             WorkspaceActionSection(title: profileText('Thông báo và báo cáo', 'Communication and reporting'), children: [
+              _action(context,Icons.event_note_outlined,examCalendarTitle,
+                ()=>Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>ExamCalendarPage(
+                  uid:widget.uid,schoolId:school,role:'school_admin',schoolName:widget.schoolNames[school]??school)))),
               _action(context,Icons.campaign_outlined,announcementTitle,
                 ()=>Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>SchoolAnnouncementsPage(
                   uid:widget.uid,schoolId:school,role:'school_admin',schoolName:widget.schoolNames[school]??school)))),
