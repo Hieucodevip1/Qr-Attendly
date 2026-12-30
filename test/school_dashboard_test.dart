@@ -49,7 +49,7 @@ void main() {
           'schedule': (role == 'student' ? 'dashboardSchedule' : 'dashboardTeachingSchedule').tr,
           'qr': (role == 'student' ? 'dashboardScan' : 'dashboardOpenAttendance').tr,
           'attendance': 'dashboardAttendance'.tr,
-          'account': 'account'.tr,
+          'account': locale.languageCode=='vi'?'Tôi':'Me',
           'home': 'dashboardGreeting'.tr,
         };
         for (final entry in pages.entries) {

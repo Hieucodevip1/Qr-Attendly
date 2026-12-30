@@ -1,3 +1,6 @@
+import 'package:qr_attendly/views/shared/QiriBubble.dart';
+import 'package:qr_attendly/views/shared/OnboardingGuide.dart';
+import 'package:qr_attendly/services/WorkspaceRefresh.dart';
 import 'package:qr_attendly/views/shared/WorkspaceLayout.dart';
 import 'package:qr_attendly/views/shared/WorkspaceComponents.dart';
 import 'package:qr_attendly/views/shared/SchoolAnnouncementsPage.dart';
@@ -57,6 +60,23 @@ class SchoolDashboard extends StatefulWidget {
 
 class _SchoolDashboardState extends State<SchoolDashboard> with WidgetsBindingObserver {
   int _selected = 0;
+  bool _qiriEnabled=QiriPreferences.enabled();
+  late AcademicConversation _conversation=AcademicConversation(widget.accountUid,widget.membership.schoolId,widget.membership.role);
+  final _refresh=WorkspaceRefresh();
+  bool get _qiriAvailable=>_hasInbox&&['student','lecturer'].contains(widget.membership.role);
+  String get _visibleEmail=>widget.email.toLowerCase().endsWith('@example.test')?'':widget.email.trim();
+  void _setQiri(bool value){
+    setState(()=>_qiriEnabled=value);
+    unawaited(QiriPreferences.saveEnabled(value));
+  }
+  void _openQiri(){
+    if(!_qiriAvailable)return;
+    Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>AcademicAssistantPage(
+      schoolName:widget.schoolName,conversation:_conversation,service:AcademicAssistantService(
+        uid:widget.accountUid,schoolId:widget.membership.schoolId,role:widget.membership.role,
+      ),
+    )));
+  }
   SchoolInbox? _inbox;
   bool _inboxLoading=false,_pushFlowBusy=false,_requestedPush=false;
   Timer? _inboxTimer;
@@ -66,6 +86,7 @@ class _SchoolDashboardState extends State<SchoolDashboard> with WidgetsBindingOb
   @override
   void initState(){
     super.initState();
+    _refresh.add(_refreshInbox);
     if(!_hasInbox)return;
     WidgetsBinding.instance.addObserver(this);
     unawaited(_refreshInbox());
@@ -84,6 +105,16 @@ class _SchoolDashboardState extends State<SchoolDashboard> with WidgetsBindingOb
     }
   }
   @override
+  void didUpdateWidget(covariant SchoolDashboard oldWidget){
+    super.didUpdateWidget(oldWidget);
+    if(oldWidget.accountUid!=widget.accountUid||oldWidget.membership.schoolId!=widget.membership.schoolId||
+       oldWidget.membership.role!=widget.membership.role){
+      _conversation.clear();
+      _conversation=AcademicConversation(widget.accountUid,widget.membership.schoolId,widget.membership.role);
+      _inbox=null;
+    }
+  }
+  @override
   void didChangeAppLifecycleState(AppLifecycleState state){
     if(state==AppLifecycleState.resumed&&_hasInbox){
       _refreshInbox();
@@ -94,6 +125,7 @@ class _SchoolDashboardState extends State<SchoolDashboard> with WidgetsBindingOb
   @override
   void dispose(){
     WidgetsBinding.instance.removeObserver(this);
+    _conversation.clear();_refresh.remove(_refreshInbox);
     _inboxTimer?.cancel();_pushMessages?.cancel();_pushTaps?.cancel();
     super.dispose();
   }
@@ -166,15 +198,16 @@ class _SchoolDashboardState extends State<SchoolDashboard> with WidgetsBindingOb
   }
   Future<void> _refreshInbox()async{
     if(!_hasInbox||_inboxLoading||!mounted)return;
+    final uid=widget.accountUid,school=widget.membership.schoolId,role=widget.membership.role;
+    bool active()=>mounted&&uid==widget.accountUid&&school==widget.membership.schoolId&&role==widget.membership.role;
     _inboxLoading=true;
     try{
-      final data=await SchoolInboxService(uid:widget.accountUid,schoolId:widget.membership.schoolId,
-        role:widget.membership.role).list();
-      if(mounted){
+      final data=await SchoolInboxService(uid:uid,schoolId:school,role:role).list();
+      if(active()){
         setState(()=>_inbox=data);
         WorkspaceSound.observe(widget.accountUid,widget.membership.schoolId,widget.membership.role,data);
       }
-    }catch(_){if(mounted)setState(()=>_inbox=null);}
+    }catch(e){if(active()&&workspaceAccessDenied(e))setState((){_inbox=null;_conversation.clear();});}
     finally{_inboxLoading=false;}
   }
   Future<void> _openInbox()async{
@@ -200,7 +233,7 @@ class _SchoolDashboardState extends State<SchoolDashboard> with WidgetsBindingOb
   String get _scopeStatus=>_archived?'independentArchived'.tr:widget.membership.independent?'independentDisclaimer'.tr:'dashboardActive'.tr;
   String get _name => widget.displayName.trim().isNotEmpty
       ? widget.displayName.trim()
-      : widget.email.trim().isNotEmpty ? widget.email.trim() : 'QR Attendly';
+      : _visibleEmail.isNotEmpty ? _visibleEmail : 'QR Attendly';
   String get _qrTitle => (_lecturer ? 'dashboardOpenAttendance' : 'dashboardScan').tr;
   String get _scheduleTitle => (_lecturer ? 'dashboardTeachingSchedule' : 'dashboardSchedule').tr;
 
@@ -212,7 +245,7 @@ class _SchoolDashboardState extends State<SchoolDashboard> with WidgetsBindingOb
       'dashboardNavSchedule'.tr,
       (_lecturer ? 'dashboardNavCheckIn' : 'dashboardNavQr').tr,
       'dashboardNavAttendance'.tr,
-      'account'.tr,
+      profileText('Tôi','Me'),
     ];
     final icons = [
       Icons.home_outlined,
@@ -231,11 +264,18 @@ class _SchoolDashboardState extends State<SchoolDashboard> with WidgetsBindingOb
     const keys = ['home', 'schedule', 'qr', 'attendance', 'account'];
 
     final wide=WorkspaceLayout.wideNavigation(MediaQuery.sizeOf(context).width,MediaQuery.textScalerOf(context).scale(1));
-    final content=Center(child:ConstrainedBox(
+    Widget content=Center(child:ConstrainedBox(
       constraints:const BoxConstraints(maxWidth:1000),
-      child:ListView(key:ValueKey('dashboard-page-${keys[_selected]}'),
-        padding:EdgeInsets.fromLTRB(wide?32:16,24,wide?32:16,24),children:_page(p)),
+      child:RefreshIndicator(onRefresh:_refresh.run,child:ListView(key:ValueKey('dashboard-page-${keys[_selected]}'),
+        physics:const AlwaysScrollableScrollPhysics(),
+        padding:EdgeInsets.fromLTRB(wide?32:16,24,wide?32:16,24),children:[
+          if(_hasInbox&&const [0,1,3].contains(_selected))
+            Align(alignment:Alignment.centerRight,child:IconButton(tooltip:'workspaceRefresh'.tr,
+              onPressed:()=>_refresh.run(),icon:const Icon(Icons.refresh))),
+          ..._page(p),
+        ])),
     ));
+    if(_selected==0&&_qiriAvailable&&_qiriEnabled)content=QiriBubble(child:content,open:_openQiri,hide:()=>_setQiri(false));
     return Scaffold(
       backgroundColor:p.background,
       body:SafeArea(bottom:wide,child:wide?Row(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
@@ -340,7 +380,7 @@ class _SchoolDashboardState extends State<SchoolDashboard> with WidgetsBindingOb
         return [
           ..._heading(p, _scheduleTitle),
           if (RestApiConfig.configured)
-            SchoolSchedulePanel(uid: widget.accountUid, schoolId: widget.membership.schoolId,
+            SchoolSchedulePanel(refresh:_refresh,uid: widget.accountUid, schoolId: widget.membership.schoolId,
               role: widget.membership.role, schoolName: widget.schoolName)
           else _connectionCard(p, Icons.calendar_month_outlined, 'dashboardScheduleUnavailable'.tr),
         ];
@@ -352,7 +392,7 @@ class _SchoolDashboardState extends State<SchoolDashboard> with WidgetsBindingOb
             if (_lecturer) ...[
               Text('attTodayLessons'.tr, style: _sectionTitle(p)),
               const SizedBox(height: 10),
-              SchoolSchedulePanel(uid: widget.accountUid, schoolId: widget.membership.schoolId,
+              SchoolSchedulePanel(refresh:_refresh,uid: widget.accountUid, schoolId: widget.membership.schoolId,
                 role: widget.membership.role, schoolName: widget.schoolName, todayOnly: true),
               const SizedBox(height: 12),
               _actionTile(p, Icons.calendar_month_outlined, 'attChooseLesson'.tr, () => setState(() => _selected = 1)),
@@ -374,7 +414,7 @@ class _SchoolDashboardState extends State<SchoolDashboard> with WidgetsBindingOb
               MaterialPageRoute(builder:(_)=>AttendanceAnalyticsPage(uid:widget.accountUid,
                 schoolId:widget.membership.schoolId,role:widget.membership.role,schoolName:widget.schoolName)))),
             const SizedBox(height:12),
-            AttendanceRecordsPanel(uid:widget.accountUid,schoolId:widget.membership.schoolId,role:widget.membership.role,independentTerm:widget.membership.academicTerm),
+            AttendanceRecordsPanel(refresh:_refresh,uid:widget.accountUid,schoolId:widget.membership.schoolId,role:widget.membership.role,independentTerm:widget.membership.academicTerm),
           ] else ...[
             _summaryCard(p),
             const SizedBox(height:16),
@@ -486,23 +526,19 @@ class _SchoolDashboardState extends State<SchoolDashboard> with WidgetsBindingOb
     ]),
     const SizedBox(height: 8),
     if (RestApiConfig.configured)
-      SchoolSchedulePanel(uid: widget.accountUid, schoolId: widget.membership.schoolId,
+      SchoolSchedulePanel(refresh:_refresh,uid: widget.accountUid, schoolId: widget.membership.schoolId,
         role: widget.membership.role, todayOnly: true, schoolName: widget.schoolName)
     else _connectionCard(p, Icons.calendar_today_outlined, 'dashboardScheduleUnavailable'.tr),
     const SizedBox(height:20),
     if (RestApiConfig.configured && widget.accountUid.isNotEmpty)
-      AttendanceRecordsPanel(uid:widget.accountUid,schoolId:widget.membership.schoolId,role:widget.membership.role,summaryOnly:true,independentTerm:widget.membership.academicTerm)
+      AttendanceRecordsPanel(refresh:_refresh,uid:widget.accountUid,schoolId:widget.membership.schoolId,role:widget.membership.role,summaryOnly:true,independentTerm:widget.membership.academicTerm)
     else _summaryCard(p),
     const SizedBox(height: 22),
     WorkspaceActionSection(title:_lecturer ? profileText('Công cụ giảng dạy','Teaching tools') : profileText('Công cụ học tập','Academic tools'),children:[
     if(RestApiConfig.configured&&widget.accountUid.isNotEmpty&&
       ['student','lecturer'].contains(widget.membership.role))...[
-      _actionTile(p,Icons.support_agent_rounded,profileText('Trợ lý học tập','Academic assistant'),
-        ()=>Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>AcademicAssistantPage(
-          schoolName:widget.schoolName,service:AcademicAssistantService(
-            uid:widget.accountUid,schoolId:widget.membership.schoolId,role:widget.membership.role,
-          ),
-        ))),key:const Key('academic-assistant')),
+      _actionTile(p,Icons.support_agent_rounded,profileText('Trợ lý QIRI','QIRI assistant'),
+        _openQiri,key:const Key('academic-assistant')),
     ],
     if(RestApiConfig.configured&&widget.accountUid.isNotEmpty)...[
       _actionTile(p,Icons.campaign_outlined,announcementTitle,()=>Navigator.of(context).push<void>(MaterialPageRoute(
@@ -554,16 +590,16 @@ class _SchoolDashboardState extends State<SchoolDashboard> with WidgetsBindingOb
   );
 
   List<Widget> _account(AuthPalette p) => [
-    ..._heading(p, 'account'.tr),
+    ..._heading(p, profileText('Tôi','Me')),
     _panel(p, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(children: [
         _tileIcon(p, Icons.person_outline_rounded),
         const SizedBox(width: 12),
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(_name, style: TextStyle(color: p.ink, fontWeight: FontWeight.w800, fontSize: 18)),
-          if (widget.email.isNotEmpty && _name != widget.email) ...[
+          if (_visibleEmail.isNotEmpty && _name != _visibleEmail) ...[
             const SizedBox(height: 5),
-            Text(widget.email, style: TextStyle(color: p.muted)),
+            Text(_visibleEmail, style: TextStyle(color: p.muted)),
           ],
         ])),
       ]),
@@ -585,6 +621,14 @@ class _SchoolDashboardState extends State<SchoolDashboard> with WidgetsBindingOb
       ]),
       const SizedBox(height: 12),
     ],
+    if(_qiriAvailable)ExpansionTile(
+      key:const Key('qiri-settings'),leading:const Icon(Icons.settings_outlined),
+      title:Text('settings'.tr),children:[
+        SwitchListTile(key:const Key('qiri-enabled'),title:Text(profileText('Nút nổi QIRI','QIRI floating shortcut')),
+          value:_qiriEnabled,onChanged:_setQiri),
+        ListTile(leading:const Icon(Icons.help_outline),title:Text('onboardingTitle'.tr),
+          onTap:()=>Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>const OnboardingHelpPage()))),
+      ]),
     _actionTile(p, Icons.swap_horiz_rounded, 'dashboardSwitchSchool'.tr, widget.onSwitchSchool,
       key: const Key('account-switch-school')),
     const SizedBox(height: 12),

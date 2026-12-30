@@ -1,3 +1,4 @@
+import 'package:qr_attendly/services/WorkspaceRefresh.dart';
 import 'package:qr_attendly/models/IndependentTerm.dart';
 import 'dart:async';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -14,10 +15,11 @@ import 'package:qr_attendly/views/shared/AuthShell.dart';
 class SchoolSchedulePanel extends StatefulWidget {
   final String uid, schoolId, role, schoolName;
   final bool todayOnly;
+  final WorkspaceRefresh? refresh;
   final String? focusLessonId;
   final DateTime? focusStartAt;
   const SchoolSchedulePanel({super.key, required this.uid, required this.schoolId,
-    required this.role, this.todayOnly = false, this.schoolName = '',this.focusLessonId,this.focusStartAt});
+    required this.role, this.todayOnly = false, this.schoolName = '',this.focusLessonId,this.focusStartAt,this.refresh});
 
   @override
   State<SchoolSchedulePanel> createState() => _SchoolSchedulePanelState();
@@ -29,11 +31,13 @@ class _SchoolSchedulePanelState extends State<SchoolSchedulePanel> {
   bool _loading=false,_quiet=false,_focusPending=true,_archived=false;
   int? _currentTermWeek;
   Timer? _poll;
+  ApiSchedule? _lastData;
   late Future<ApiSchedule> _future;
 
   @override
   void initState(){
     super.initState();
+    widget.refresh?.add(_refresh);
     _future=_load();
     // Refresh the current-week student status while the route is visible;
     // other weeks and lecturer views retain their manual refresh.
@@ -45,18 +49,26 @@ class _SchoolSchedulePanelState extends State<SchoolSchedulePanel> {
   }
 
   void _move(int offset)=>setState((){
-    _weekOffset=offset;_quiet=false;_future=_load();
+    _weekOffset=offset;_quiet=false;_lastData=null;_future=_load();
   });
 
-  void _refresh(){
-    if(!mounted||_loading)return;
-    setState((){_quiet=true;_future=_load();});
+  Future<void> _refresh()async{
+    if(!mounted)return;
+    if(!_loading)setState((){_quiet=true;_future=_load();});
+    try{await _future;}catch(_){}
   }
 
   Future<ApiSchedule> _load()async{
     final generation=++_generation;
     _loading=true;
-    try{return await _request(generation);}
+    try{
+      final data=await _request(generation);
+      if(mounted&&generation==_generation)_lastData=data;
+      return data;
+    }catch(e){
+      if(generation==_generation&&workspaceAccessDenied(e))_lastData=null;
+      rethrow;
+    }
     finally{if(generation==_generation)_loading=false;}
   }
 
@@ -104,11 +116,12 @@ class _SchoolSchedulePanelState extends State<SchoolSchedulePanel> {
   @override
   void didUpdateWidget(covariant SchoolSchedulePanel oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if(oldWidget.refresh!=widget.refresh){oldWidget.refresh?.remove(_refresh);widget.refresh?.add(_refresh);}
     if (oldWidget.uid != widget.uid || oldWidget.schoolId != widget.schoolId ||
         oldWidget.role != widget.role || oldWidget.todayOnly != widget.todayOnly) {
       _client?.close();
       _client = null;
-      _weekOffset = 0;
+      _weekOffset = 0;_lastData=null;
       _quiet=false;_focusPending=true;_archived=false;_currentTermWeek=null;
       _future = _load();
     }
@@ -116,6 +129,7 @@ class _SchoolSchedulePanelState extends State<SchoolSchedulePanel> {
 
   @override
   void dispose() {
+    widget.refresh?.remove(_refresh);
     _poll?.cancel();
     _client?.close();
     super.dispose();
@@ -137,8 +151,9 @@ class _SchoolSchedulePanelState extends State<SchoolSchedulePanel> {
         if (snapshot.connectionState != ConnectionState.done && (!_quiet || !snapshot.hasData)) {
           return _card(p, const LinearProgressIndicator());
         }
-        final data = snapshot.data;
-        if (snapshot.hasError || data == null) {
+        final stale=snapshot.hasError&&!workspaceAccessDenied(snapshot.error)&&_quiet&&_lastData!=null;
+        final data = stale?_lastData:snapshot.data;
+        if ((snapshot.hasError&&!stale) || data == null) {
           final error = snapshot.error;
           final denied = error is QrApiException && (error.status == 401 || error.status == 403);
           return _card(p, Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -150,12 +165,18 @@ class _SchoolSchedulePanelState extends State<SchoolSchedulePanel> {
         if (!data.connected) {
           return _card(p, Text('dashboardScheduleUnavailable'.tr, style: TextStyle(color: p.muted)));
         }
-        return SchoolWeekSchedule(
+        final panel=SchoolWeekSchedule(
           key: ValueKey('${widget.schoolId}:${widget.role}:${data.weekStart ?? _weekOffset}'),
           schedule: data, schoolName: widget.schoolName, accountUid:widget.uid, todayOnly: widget.todayOnly,
           weekOffset: _weekOffset, onWeekChanged: _move,focusLessonId:widget.focusLessonId,
           onRefresh: _refresh,
         );
+        if(!stale)return panel;
+        return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+          _card(p,Text(Get.locale?.languageCode=='vi'?'Chưa cập nhật được. Đang hiển thị lịch đã tải trước đó.':
+            'Could not refresh. Showing the previously loaded timetable.')),
+          panel,
+        ]);
       },
     );
   }

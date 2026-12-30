@@ -102,6 +102,8 @@ void main() {
       ],
     ));
     await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds:2));
+    await tester.pumpAndSettle();
     final choice=find.byKey(const Key('onboarding-personal'));
     await tester.ensureVisible(choice);
     await tester.tap(choice);

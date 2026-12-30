@@ -6,10 +6,26 @@ import 'package:qr_attendly/services/QrApiClient.dart';
 
 String _t(String vi,String en) => Get.locale?.languageCode == 'vi' ? vi : en;
 
+/// Kept in the dashboard's memory only; neither questions nor academic data
+/// are persisted on the device. Scope includes account, school and role.
+class AcademicConversation {
+  AcademicConversation(this.uid,this.schoolId,this.role);
+  final String uid,schoolId,role;
+  final _messages=<({String question,AcademicAnswer answer})>[];
+  bool matches(AcademicAssistantService service)=>uid==service.uid&&
+    schoolId==service.schoolId&&role==service.role;
+  void clear()=>_messages.clear();
+  void add(String question,AcademicAnswer answer){
+    _messages.add((question:question,answer:answer));
+    if(_messages.length>50)_messages.removeAt(0);
+  }
+}
+
 class AcademicAssistantPage extends StatefulWidget {
   final AcademicAssistantService service;
   final String schoolName;
-  const AcademicAssistantPage({super.key,required this.service,required this.schoolName});
+  final AcademicConversation? conversation;
+  const AcademicAssistantPage({super.key,required this.service,required this.schoolName,this.conversation});
   @override
   State<AcademicAssistantPage> createState()=>_AcademicAssistantPageState();
 }
@@ -20,7 +36,15 @@ class _AcademicAssistantPageState extends State<AcademicAssistantPage> {
   AnalyticsTermCatalog? _catalog;
   List<AnalyticsTerm> get _terms=>_catalog?.ordered??const [];
   AnalyticsTerm? _term;
-  AcademicAnswer? _answer;
+  late AcademicConversation _history=_conversation();
+  AcademicConversation _conversation(){
+    final service=widget.service,shared=widget.conversation;
+    return shared!=null&&shared.matches(service)?shared:
+      AcademicConversation(service.uid,service.schoolId,service.role);
+  }
+  final _scroll=ScrollController();
+  String? _pending;
+  AcademicAnswer? _notice;
   bool _loadingTerms=false,_asking=false,_manualTerm=false;
   String? _termError;
   int _generation=0,_scanned=0;
@@ -33,13 +57,14 @@ class _AcademicAssistantPageState extends State<AcademicAssistantPage> {
     if(old.service.uid!=widget.service.uid||old.service.schoolId!=widget.service.schoolId||
         old.service.role!=widget.service.role){
       _generation++;
-      _catalog=null;_term=null;_answer=null;_termError=null;_scanned=0;
+      _history.clear();_history=_conversation();
+      _catalog=null;_term=null;_pending=null;_notice=null;_termError=null;_scanned=0;
       _loadingTerms=false;_asking=false;_manualTerm=false;_question.clear();_course.clear();
       WidgetsBinding.instance.addPostFrameCallback((_){if(mounted)_loadTerms();});
     }
   }
   @override
-  void dispose(){_generation++;_question.dispose();_course.dispose();super.dispose();}
+  void dispose(){_generation++;_question.dispose();_course.dispose();_scroll.dispose();super.dispose();}
 
   String _failure(Object error){
     if(error is QrApiException){
@@ -59,7 +84,7 @@ class _AcademicAssistantPageState extends State<AcademicAssistantPage> {
     if(_loadingTerms||_asking||more&&(_catalog?.complete!=false))return;
     final generation=++_generation,service=widget.service,priorKey=_manualTerm?_term?.key:null;
     bool active()=>mounted&&generation==_generation;
-    setState((){_loadingTerms=true;_termError=null;_answer=null;});
+    setState((){_loadingTerms=true;_termError=null;_notice=null;});
     try{
       final result=await service.catalog(previous:more?_catalog:null,active:active);
       if(active())setState((){
@@ -67,7 +92,7 @@ class _AcademicAssistantPageState extends State<AcademicAssistantPage> {
         _term=result.terms[priorKey]??result.recommended;
       });
     }catch(e){
-      if(active())setState((){_catalog=null;_term=null;_termError=_failure(e);});
+      if(active())setState((){_catalog=null;_term=null;_termError=_failure(e);if(_denied(e))_history.clear();});
     }finally{if(active())setState(()=>_loadingTerms=false);}
   }
 
@@ -93,6 +118,25 @@ class _AcademicAssistantPageState extends State<AcademicAssistantPage> {
     return range==null?label:'$label · ${range.firstDay} – ${range.lastDay}';
   }
 
+  bool _denied(Object e)=>e is QrApiException&&
+    (e.status==403||e.status==401||const ['MEMBERSHIP_REQUIRED','ACCOUNT_CHANGED','UNAUTHENTICATED'].contains(e.code));
+
+  void _bottom(){
+    WidgetsBinding.instance.addPostFrameCallback((_){
+      if(mounted&&_scroll.hasClients)_scroll.jumpTo(_scroll.position.maxScrollExtent);
+    });
+  }
+  void _reply(String question,AcademicAnswer answer){
+    _history.add(question,answer);_pending=null;_notice=_catalog==null?answer:null;_bottom();
+  }
+  Future<void> _clearHistory()async{
+    final confirmed=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
+      title:Text(_t('Xóa lịch sử QIRI?','Clear QIRI history?')),
+      content:Text(_t('Các câu hỏi và câu trả lời trong phiên này sẽ bị xóa.','Questions and answers in this session will be removed.')),
+      actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:Text(_t('Hủy','Cancel'))),
+        FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:Text(_t('Xóa','Delete')))]));
+    if(mounted&&confirmed==true)setState((){_history.clear();_notice=null;});
+  }
   Future<void> _ask([String? text])async{
     if(_asking||_loadingTerms)return;
     if(text!=null)_question.text=text;
@@ -103,9 +147,10 @@ class _AcademicAssistantPageState extends State<AcademicAssistantPage> {
     if(academicPreviousTermPhrase.hasMatch(question)){
       resolvedTerm=_catalog?.previousTerm;
       if(resolvedTerm==null){
-        setState(()=>_answer=AcademicAnswer('',_t(
+        setState(()=>_reply(question,AcademicAnswer('',_t(
           'Không xác định chắc chắn học kỳ trước. Hãy chọn kỳ cần xem trong danh sách rồi hỏi số buổi vắng hoặc tỷ lệ điểm danh.',
-          'The previous term cannot be determined reliably. Select the term in the list, then ask about absences or attendance rate.'),available:false));
+          'The previous term cannot be determined reliably. Select the term in the list, then ask about absences or attendance rate.'),available:false)));
+        _question.clear();
         return;
       }
       final label='${resolvedTerm.semester} ${resolvedTerm.academicYear.isEmpty?resolvedTerm.legacyYear:resolvedTerm.academicYear}';
@@ -114,17 +159,20 @@ class _AcademicAssistantPageState extends State<AcademicAssistantPage> {
     FocusScope.of(context).unfocus();
     final vi=Get.locale?.languageCode=='vi',generation=++_generation,service=widget.service;
     bool active()=>mounted&&generation==_generation;
-    setState((){_asking=true;_answer=null;_scanned=0;if(resolvedTerm!=null){_term=resolvedTerm;_manualTerm=true;}});
+    setState((){_asking=true;_pending=question;_notice=null;_question.clear();_scanned=0;if(resolvedTerm!=null){_term=resolvedTerm;_manualTerm=true;}});
+    _bottom();
     try{
       final answer=await service.answer(question:resolvedQuestion,term:_term,course:_course.text.trim(),
         vi:vi,active:active,catalogVersion:_catalog?.meta?.version,
         reportProgress:(n){if(active())setState(()=>_scanned=n);});
-      if(active())setState(()=>_answer=answer);
+      if(active())setState(()=>_reply(question,answer));
     }catch(e){
       if(active())setState((){
-        _answer=AcademicAnswer('',_failure(e),available:false);
-        if(e is FormatException||e is QrApiException&&(e.code=='ANALYTICS_CHANGED'||e.status==403||e.status==401)){
-          _catalog=null;_term=null;_termError=_failure(e);
+        if(_denied(e)){
+          _history.clear();_pending=null;_notice=AcademicAnswer('',_failure(e),available:false);
+        }else{_reply(question,AcademicAnswer('',_failure(e),available:false));}
+        if(e is FormatException||_denied(e)||e is QrApiException&&e.code=='ANALYTICS_CHANGED'){
+          _catalog=null;_term=null;_termError=_failure(e);_notice=AcademicAnswer('',_termError!,available:false);
         }
       });
     }finally{if(active())setState(()=>_asking=false);}
@@ -132,12 +180,11 @@ class _AcademicAssistantPageState extends State<AcademicAssistantPage> {
 
   void _cancel(){
     _generation++;
-    setState((){_asking=false;_scanned=0;_answer=null;});
+    setState((){_asking=false;_scanned=0;_pending=null;});
   }
 
   @override
   Widget build(BuildContext context){
-    final color=Theme.of(context).colorScheme;
     final busy=_loadingTerms||_asking;
     final suggestions=[
       _t('Tôi vắng bao nhiêu buổi?','How many absences?'),
@@ -151,10 +198,13 @@ class _AcademicAssistantPageState extends State<AcademicAssistantPage> {
       suggestions[1]=_t('Các lớp tôi có bao nhiêu lượt đi muộn?','How many late arrivals in my assigned classes?');
       suggestions[3]=_t('Hôm nay có bao nhiêu buổi dạy?','How many teaching lessons today?');
     }
-    return Scaffold(appBar:AppBar(title:Text(_t('Trợ lý học tập','Academic assistant'))),
+    return Scaffold(appBar:AppBar(title:const Text('QIRI'),actions:[
+      IconButton(key:const Key('qiri-clear-history'),tooltip:_t('Xóa lịch sử','Clear history'),
+        onPressed:busy||_history._messages.isEmpty?null:_clearHistory,icon:const Icon(Icons.delete_outline)),
+    ]),
       body:SafeArea(child:Center(child:ConstrainedBox(
         constraints:const BoxConstraints(maxWidth:700),
-        child:ListView(padding:const EdgeInsets.all(20),children:[
+        child:ListView(controller:_scroll,padding:const EdgeInsets.all(20),children:[
           Text(widget.schoolName,style:Theme.of(context).textTheme.titleMedium),
           const SizedBox(height:6),
           Text(widget.service.role=='student'?
@@ -170,7 +220,7 @@ class _AcademicAssistantPageState extends State<AcademicAssistantPage> {
                 child:Text('${term.semester} · ${term.academicYear.isEmpty?term.legacyYear:term.academicYear}',
                   overflow:TextOverflow.ellipsis))).toList(),
               onChanged:busy||_terms.isEmpty?null:(value){
-                if(value!=null)setState((){_term=_terms.singleWhere((term)=>term.key==value);_answer=null;_manualTerm=true;});
+                if(value!=null)setState((){_term=_terms.singleWhere((term)=>term.key==value);_manualTerm=true;});
               },
             )),
             IconButton(onPressed:busy?null:_loadTerms,tooltip:_t('Tải lại học kỳ','Reload terms'),
@@ -182,39 +232,53 @@ class _AcademicAssistantPageState extends State<AcademicAssistantPage> {
             child:Text(_t('Tải thêm học kỳ cũ','Load older terms'))),
           const SizedBox(height:12),
           TextField(controller:_course,enabled:!busy,maxLength:100,
-            onChanged:(_)=>setState(()=>_answer=null),
             decoration:InputDecoration(labelText:_t('Tên/mã môn cho câu hỏi điểm danh (tùy chọn)','Course for attendance questions (optional)'))),
           const SizedBox(height:8),
-          TextField(key:const Key('academic-assistant-question'),controller:_question,enabled:!busy,
-            maxLength:180,maxLines:2,onChanged:(_)=>setState(()=>_answer=null),decoration:InputDecoration(
-              labelText:_t('Hỏi về điểm danh hoặc lịch học','Ask about attendance or timetable'),
-              border:const OutlineInputBorder())),
-          const SizedBox(height:6),
-          FilledButton.icon(key:const Key('academic-assistant-ask'),onPressed:busy?null:()=>_ask(),
-            icon:const Icon(Icons.send_rounded),label:Text(_t('Hỏi trợ lý','Ask assistant'))),
-          const SizedBox(height:12),
           Wrap(spacing:8,runSpacing:6,children:[
             for(final q in suggestions) ActionChip(label:Text(q),onPressed:busy?null:()=>_ask(q)),
           ]),
+          const SizedBox(height:12),
+          if(_catalog!=null&&!_loadingTerms)for(final entry in _history._messages)...[
+            _bubble(context,entry.question,own:true),
+            _bubble(context,entry.answer.message,scope:entry.answer.scope),
+          ],
+          if(_pending!=null)_bubble(context,_pending!,own:true),
+          if(_notice!=null&&_termError!=_notice!.message)_bubble(context,_notice!.message,scope:_notice!.scope),
           if(busy)const Padding(padding:EdgeInsets.symmetric(vertical:16),child:LinearProgressIndicator()),
           if(_asking)...[
             if(_scanned>0)Text(_t('Đã đọc $_scanned buổi, đang tổng hợp…','Scanned $_scanned occurrences, aggregating…')),
             TextButton(onPressed:_cancel,child:Text(_t('Dừng','Stop'))),
           ],
-          if(_answer!=null)Card(child:Padding(padding:const EdgeInsets.all(16),
-            child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-              Row(children:[Icon(Icons.support_agent_rounded,color:color.primary),const SizedBox(width:8),
-                Expanded(child:Text(_t('Trả lời','Answer'),style:Theme.of(context).textTheme.titleMedium))]),
-              if(_answer!.scope.isNotEmpty)Padding(padding:const EdgeInsets.only(top:10),
-                child:Text(_answer!.scope,style:Theme.of(context).textTheme.bodySmall)),
-              const SizedBox(height:8),Text(_answer!.message),
-            ]))),
+          TextField(key:const Key('academic-assistant-question'),controller:_question,enabled:!busy,
+            maxLength:180,maxLines:2,decoration:InputDecoration(
+              labelText:_t('Hỏi về điểm danh hoặc lịch học','Ask about attendance or timetable'),
+              border:const OutlineInputBorder())),
+          const SizedBox(height:6),
+          FilledButton.icon(key:const Key('academic-assistant-ask'),onPressed:busy?null:()=>_ask(),
+            icon:const Icon(Icons.send_rounded),label:Text(_t('Hỏi QIRI','Ask QIRI'))),
           const SizedBox(height:12),
+          Text(_t('Lịch sử chỉ lưu trong phiên trường này.','History is kept only in this school session.'),
+            style:Theme.of(context).textTheme.bodySmall),
+          const SizedBox(height:8),
           Text(_t('Trợ lý chỉ đọc, không sửa điểm danh hoặc thời khóa biểu. Kết quả lấy từ API khi bạn gửi câu hỏi.',
             'Read-only assistant. It cannot edit attendance or the timetable. Answers are retrieved when you ask.'),
             style:Theme.of(context).textTheme.bodySmall),
         ]),
       ))),
     );
+  }
+
+  Widget _bubble(BuildContext context,String message,{bool own=false,String scope=''}) {
+    final colors=Theme.of(context).colorScheme;
+    return Align(alignment:own?Alignment.centerRight:Alignment.centerLeft,
+      child:FractionallySizedBox(widthFactor:.87,alignment:own?Alignment.centerRight:Alignment.centerLeft,
+        child:Card(color:own?colors.primaryContainer:colors.surfaceContainerHigh,
+          child:Padding(padding:const EdgeInsets.all(13),child:Column(
+            crossAxisAlignment:CrossAxisAlignment.start,children:[
+              Text(own?_t('Bạn','You'):'QIRI',style:const TextStyle(fontWeight:FontWeight.bold)),
+              if(scope.isNotEmpty)Padding(padding:const EdgeInsets.only(top:4),child:Text(scope,
+                style:Theme.of(context).textTheme.bodySmall)),
+              const SizedBox(height:5),Text(message),
+            ])))));
   }
 }
