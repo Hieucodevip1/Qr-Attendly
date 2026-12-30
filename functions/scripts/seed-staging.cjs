@@ -7,6 +7,7 @@ const {randomBytes} = require('node:crypto');
 const {buildSyntheticDemo} = require('./demo-plan.cjs');
 const policy = require('../src/staging-policy.cjs');
 const {smoke} = require('../../tools/staging.cjs');
+const {createStageSemester}=require('./staging-semester-plan.cjs');
 function fixturePlan(now = new Date()) {
   const source = buildSyntheticDemo(now);
   const ids = new Map(source.users.map(u => [u.uid, u.uid.replace(/^demo-api-/, 'stg-')]));
@@ -23,6 +24,12 @@ function fixturePlan(now = new Date()) {
   };
 }
 async function main(args) {
+  if(args.length===1&&args[0]==='--plan'){
+    const plan=createStageSemester(fixturePlan());
+    console.log(JSON.stringify({accounts:plan.users.length,documents:plan.documents.length,
+      semesterLessons:plan.semesterSessions,termWeeks:plan.termWeeks,cloudWrites:false},null,2));
+    return;
+  }
   if (args.length !== 6 || args[0] !== '--project' || args[2] !== '--confirm-project' || args[4] !== '--execute' || args[5] !== 'yes')
     throw new Error('Use --project ID --confirm-project ID --execute yes.');
   const id = policy.projectId(args[1]);
@@ -37,7 +44,7 @@ async function main(args) {
   // Refuse to run on a non-empty environment; never overwrite or delete.
   const [existing, collections] = await Promise.all([auth.listUsers(1), db.listCollections()]);
   if (existing.users.length || collections.length) throw new Error('Staging must have empty Auth and Firestore. Review existing data manually.');
-  const plan = fixturePlan();
+  const plan = createStageSemester(fixturePlan());
   const credentials = plan.users.map(u => ({
     uid:u.uid,email:u.email,role:u.role||u.access||'outsider',password:randomBytes(24).toString('base64url')+'Aa1!',
   }));
@@ -48,12 +55,17 @@ async function main(args) {
   // Save credentials first for recovery after partial failure; no automatic cleanup.
   for (const u of plan.users) {
     const credential = credentials.find(c=>c.uid===u.uid);
-    await auth.createUser({uid:u.uid,email:u.email,password:credential.password,displayName:u.name,emailVerified:true});
+    await auth.createUser({uid:u.uid,email:u.email,password:credential.password,displayName:u.name,emailVerified:true,disabled:true});
     await auth.setCustomUserClaims(u.uid,{qr_staging_tester:true});
   }
-  const batch = db.batch();
-  for (const d of plan.documents) batch.create(db.doc(d.path),d.data);
-  await batch.commit();
+  // All invited accounts remain disabled until every bounded batch is
+  // committed; incomplete fixtures stay inaccessible to testers.
+  for(let i=0;i<plan.documents.length;i+=350){
+    const batch=db.batch();
+    for(const d of plan.documents.slice(i,i+350))batch.create(db.doc(d.path),d.data);
+    await batch.commit();
+  }
+  for(const u of plan.users)await auth.updateUser(u.uid,{disabled:false});
   console.log('Created synthetic fixture accounts. Keep this private:', file);
 }
 if (require.main === module) main(process.argv.slice(2)).catch(()=>{console.error('Staging seed refused or incomplete. Review the target project and private credential file; no automatic deletion.');process.exitCode=1;});

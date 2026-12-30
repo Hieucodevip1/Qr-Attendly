@@ -32,6 +32,7 @@ on:
       - feature/academic-calendar-exams
       - feature/functional-regression-polish
       - feature/exam-data-entry
+      - feature/android-staging-qa
 
 permissions:
   contents: read
@@ -132,7 +133,7 @@ jobs:
 
   load-resilience:
     name: Synthetic load and resilience drill
-    if: github.ref != 'refs/heads/feature/smart-document-import' && github.ref != 'refs/heads/feature/academic-risk-alerts' && github.ref != 'refs/heads/feature/school-class-announcements' && github.ref != 'refs/heads/feature/school-portal-assistant' && github.ref != 'refs/heads/feature/ui-ux-redesign' && github.ref != 'refs/heads/release/1.0.0' && github.ref != 'refs/heads/feature/four-role-workspace-polish' && github.ref != 'refs/heads/feature/device-production-preflight' && github.ref != 'refs/heads/feature/auth-personal-workspace' && github.ref != 'refs/heads/feature/auth-security-forms' && github.ref != 'refs/heads/feature/academic-term-context' && github.ref != 'refs/heads/feature/attendance-scan-permissions' && github.ref != 'refs/heads/feature/qiri-onboarding-settings' && github.ref != 'refs/heads/feature/academic-calendar-exams' && github.ref != 'refs/heads/feature/functional-regression-polish' && github.ref != 'refs/heads/feature/exam-data-entry'
+    if: github.ref != 'refs/heads/feature/smart-document-import' && github.ref != 'refs/heads/feature/academic-risk-alerts' && github.ref != 'refs/heads/feature/school-class-announcements' && github.ref != 'refs/heads/feature/school-portal-assistant' && github.ref != 'refs/heads/feature/ui-ux-redesign' && github.ref != 'refs/heads/release/1.0.0' && github.ref != 'refs/heads/feature/four-role-workspace-polish' && github.ref != 'refs/heads/feature/device-production-preflight' && github.ref != 'refs/heads/feature/auth-personal-workspace' && github.ref != 'refs/heads/feature/auth-security-forms' && github.ref != 'refs/heads/feature/academic-term-context' && github.ref != 'refs/heads/feature/attendance-scan-permissions' && github.ref != 'refs/heads/feature/qiri-onboarding-settings' && github.ref != 'refs/heads/feature/academic-calendar-exams' && github.ref != 'refs/heads/feature/functional-regression-polish' && github.ref != 'refs/heads/feature/exam-data-entry' && github.ref != 'refs/heads/feature/android-staging-qa'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
@@ -177,7 +178,7 @@ jobs:
 
   multi-school:
     name: Synthetic multi-school load and isolation
-    if: github.ref != 'refs/heads/feature/smart-document-import' && github.ref != 'refs/heads/feature/academic-risk-alerts' && github.ref != 'refs/heads/feature/school-class-announcements' && github.ref != 'refs/heads/feature/school-portal-assistant' && github.ref != 'refs/heads/feature/ui-ux-redesign' && github.ref != 'refs/heads/release/1.0.0' && github.ref != 'refs/heads/feature/four-role-workspace-polish' && github.ref != 'refs/heads/feature/device-production-preflight' && github.ref != 'refs/heads/feature/auth-personal-workspace' && github.ref != 'refs/heads/feature/auth-security-forms' && github.ref != 'refs/heads/feature/academic-term-context' && github.ref != 'refs/heads/feature/attendance-scan-permissions' && github.ref != 'refs/heads/feature/qiri-onboarding-settings' && github.ref != 'refs/heads/feature/academic-calendar-exams' && github.ref != 'refs/heads/feature/functional-regression-polish' && github.ref != 'refs/heads/feature/exam-data-entry'
+    if: github.ref != 'refs/heads/feature/smart-document-import' && github.ref != 'refs/heads/feature/academic-risk-alerts' && github.ref != 'refs/heads/feature/school-class-announcements' && github.ref != 'refs/heads/feature/school-portal-assistant' && github.ref != 'refs/heads/feature/ui-ux-redesign' && github.ref != 'refs/heads/release/1.0.0' && github.ref != 'refs/heads/feature/four-role-workspace-polish' && github.ref != 'refs/heads/feature/device-production-preflight' && github.ref != 'refs/heads/feature/auth-personal-workspace' && github.ref != 'refs/heads/feature/auth-security-forms' && github.ref != 'refs/heads/feature/academic-term-context' && github.ref != 'refs/heads/feature/attendance-scan-permissions' && github.ref != 'refs/heads/feature/qiri-onboarding-settings' && github.ref != 'refs/heads/feature/academic-calendar-exams' && github.ref != 'refs/heads/feature/functional-regression-polish' && github.ref != 'refs/heads/feature/exam-data-entry' && github.ref != 'refs/heads/feature/android-staging-qa'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
@@ -348,6 +349,41 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: qr-attendly-android-usb-demo
+          path: build/app/outputs/flutter-apk/app-debug.apk
+          if-no-files-found: error
+          retention-days: 7
+
+  android-staging:
+    name: Android staging APK (no deployment)
+    if: github.ref == 'refs/heads/feature/android-staging-qa' || (github.ref == 'refs/heads/dev' && vars.QR_STAGING_PROJECT_ID != '')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install pinned Flutter SDK
+        run: |
+          git clone --depth 1 --branch 3.47.0 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          test "$(git -C "$RUNNER_TEMP/flutter" rev-parse HEAD)" = "4cf24164269a5ebf0c16a028a00727d0e77bbb05"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/flutter/bin/flutter" --disable-analytics
+      - name: Install locked dependencies
+        run: flutter pub get --enforce-lockfile
+      - name: Compile isolated Android staging APK with fake config (no cloud)
+        if: github.ref == 'refs/heads/feature/android-staging-qa'
+        run: node tools/staging-android.cjs ci-apk
+      - name: Build Android APK for the explicitly configured staging project
+        if: github.ref == 'refs/heads/dev'
+        env:
+          QR_STAGING_PROJECT_ID: ${{ vars.QR_STAGING_PROJECT_ID }}
+          QR_STAGING_ANDROID_CONFIG: ${{ secrets.QR_STAGING_ANDROID_CONFIG }}
+        run: node tools/staging-android.cjs env-apk
+      - name: Preserve configured staging APK
+        if: github.ref == 'refs/heads/dev'
+        uses: actions/upload-artifact@v4
+        with:
+          name: qr-attendly-android-staging
           path: build/app/outputs/flutter-apk/app-debug.apk
           if-no-files-found: error
           retention-days: 7

@@ -8,12 +8,13 @@ import 'package:qr_attendly/services/NotificationServices.dart';
 import 'package:get/get.dart';
 import 'package:get_storage/get_storage.dart';
 import 'package:qr_attendly/config/rest_api.dart';
+import 'package:qr_attendly/config/staging.dart';
 import 'package:qr_attendly/services/AttendanceContext.dart';
 
-/// Account V2 opt-in, installation-local. No FCM requests in demo or web.
+/// Account V2 opt-in, installation-local. No FCM requests in demo, web or staging.
 /// FCM payloads only signal that the authenticated inbox has changed.
 class WorkspacePush {
-  static bool get supported=>!kIsWeb&&!RestApiConfig.localDemo&&RestApiConfig.configured&&
+  static bool get supported=>!kIsWeb&&!StagingConfig.enabled&&!RestApiConfig.localDemo&&RestApiConfig.configured&&
     [TargetPlatform.android,TargetPlatform.iOS].contains(defaultTargetPlatform);
   static bool get soundSettingsAvailable=>kIsWeb||supported;
   static const _audibleChannel='qr_account_v2_default_v1',_silentChannel='qr_account_v2_silent_v1';
