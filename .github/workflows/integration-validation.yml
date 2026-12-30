@@ -326,14 +326,6 @@ jobs:
                 throw UnsupportedError('Production Firebase configuration is not available in CI.');
           }
           DART
-      - name: Analyze Dart code
-        run: flutter analyze --no-fatal-infos
-      - name: Run Flutter unit and widget tests
-        if: ${{ !cancelled() && steps.flutter-deps.outcome == 'success' }}
-        run: flutter test
-      - name: Verify strict Account V2 sign-in UI
-        if: ${{ !cancelled() && steps.flutter-deps.outcome == 'success' }}
-        run: flutter test --dart-define=QR_STRICT_ACCOUNT_V2=true --dart-define=QR_LOCAL_API_DEMO=true test/strict_account_mode_test.dart test/v2_auth_entry_test.dart
       - name: Render actual Flutter V2 entry review images
         if: github.ref == 'refs/heads/feature/ui-v2-auth-exact'
         timeout-minutes: 3
@@ -346,6 +338,14 @@ jobs:
           path: build/v2-entry-previews/*.png
           if-no-files-found: error
           retention-days: 7
+      - name: Analyze Dart code
+        run: flutter analyze --no-fatal-infos
+      - name: Run Flutter unit and widget tests
+        if: ${{ !cancelled() && steps.flutter-deps.outcome == 'success' }}
+        run: flutter test
+      - name: Verify strict Account V2 sign-in UI
+        if: ${{ !cancelled() && steps.flutter-deps.outcome == 'success' }}
+        run: flutter test --dart-define=QR_STRICT_ACCOUNT_V2=true --dart-define=QR_LOCAL_API_DEMO=true test/strict_account_mode_test.dart test/v2_auth_entry_test.dart
       - name: Build strict Account V2 web app for local emulator demo
         if: github.ref != 'refs/heads/feature/ui-v2-auth-exact'
         run: flutter build web --dart-define=QR_ACCOUNT_V2=true --dart-define=QR_LOCAL_API_DEMO=true --dart-define=QR_STRICT_ACCOUNT_V2=true

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
+import 'package:get_storage/get_storage.dart';
 import 'package:qr_attendly/config/account_v2.dart';
 import 'package:qr_attendly/controllers/Shared/LocaleController.dart';
 import 'package:qr_attendly/services/OrgService.dart';
@@ -20,6 +21,27 @@ const _capture=bool.fromEnvironment('QR_CAPTURE_AUTH_PREVIEWS');
 /// HTML prototype. Use a real CI font rather than the widget-test Ahem font.
 /// Android fonts and system chrome can still differ from these review images.
 void main(){
+  TestWidgetsFlutterBinding.ensureInitialized();
+  Directory? preferencesDir;
+  if(_capture){
+    // The widget-test runner has no Android path_provider plugin. Give the
+    // real locale controller an isolated temporary preferences directory,
+    // initialized before entering the widget test's fake async zone.
+    const channel=MethodChannel('plugins.flutter.io/path_provider');
+    final messenger=TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    setUpAll(() async {
+      preferencesDir=Directory.systemTemp.createTempSync('qr-v2-preview-');
+      messenger.setMockMethodCallHandler(channel,(call)async{
+        if(call.method=='getApplicationDocumentsDirectory')return preferencesDir!.path;
+        throw MissingPluginException(call.method);
+      });
+      await GetStorage.init();
+    });
+    tearDownAll(() {
+      messenger.setMockMethodCallHandler(channel,null);
+      preferencesDir?.deleteSync(recursive:true);
+    });
+  }
   testWidgets('capture the six V2 authentication review images',(tester)async{
     expect(AccountV2.strict,isTrue);
     tester.view.physicalSize=const Size(390,844);
