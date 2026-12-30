@@ -305,10 +305,18 @@ class QrApiClient {
     return result;
   }
 
+  Future<Map<String,dynamic>> personalExams({required String uid,required String action,
+    required Map<String,dynamic> data})async{
+    if(!['list','save','delete'].contains(action)||data.containsKey('uid'))throw const QrApiException('INVALID_SCOPE');
+    final result=await _notificationPost('/v1/me/personal-exams/$action',data);
+    if(result['uid']!=uid||result['source']!='personal')throw const FormatException('Invalid personal exam scope.');
+    return result;
+  }
+
   Future<Map<String,dynamic>> exams({required String schoolId,required String role,
     required String action,Map<String,dynamic> data=const {}})async{
     if(!RegExp(r'^[a-z0-9][a-z0-9-]{0,39}$').hasMatch(schoolId)||
-      !['student','lecturer','school_admin'].contains(role)||!['list','targets','preview','publish','cancel'].contains(action)||
+      !['student','lecturer','school_admin'].contains(role)||!['list','targets','preview','publish','cancel','import-preview','import-publish'].contains(action)||
       data.containsKey('role'))throw const QrApiException('INVALID_SCOPE');
     final result=await _notificationPost('/v1/schools/$schoolId/exams/$action',{'role':role,...data});
     if(result['schoolId']!=schoolId||result['role']!=role)throw const FormatException('Invalid exam scope.');

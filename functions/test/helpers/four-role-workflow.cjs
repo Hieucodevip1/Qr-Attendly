@@ -89,6 +89,23 @@ async function runFourRoleWorkflow({request,now,check=()=>{},direct=async()=>{}}
   assert.equal((await post(prefix+'/exams/list',student,examList('student'))).items[0].status,'cancelled');
   check('Scoped exam preview, publication, read-only student and lecturer access, cancellation and private roster');
 
+  const csvExam=['examKey,lessonId,startAt,endAt,room,mode',
+    ['import-1','integration-leave',examDraft.startAt,examDraft.endAt,'R2','in_person'].join(',')].join('\n');
+  const bulk=await post(prefix+'/exams/import-preview',rep,{role:'school_admin',csv:csvExam});
+  assert.equal(bulk.published,false);assert.equal(bulk.count,1);
+  assert.equal((await post(prefix+'/exams/import-publish',rep,{role:'school_admin',csv:csvExam,previewHash:bulk.previewHash})).published,true);
+  const personal='/v1/me/personal-exams';
+  const privateRange={from:date(0),until:date(12)};
+  const privateEntry=(await post(personal+'/save',student,{requestId:'d'.repeat(32),title:'Private exam',
+    startAt:examDraft.startAt,endAt:examDraft.endAt,room:'Room',notes:'private synthetic reminder'})).item;
+  assert.equal((await post(personal+'/list',student,privateRange)).items[0].id,privateEntry.id);
+  assert.deepEqual((await post(personal+'/list',rep,privateRange)).items,[]);
+  await post(personal+'/delete',rep,{id:privateEntry.id,revision:1},409);
+  await direct('deny-personal-exam',student,privateEntry.id);
+  await post(personal+'/delete',student,{id:privateEntry.id,revision:1});
+  check('Verified bulk exam import and owner-only personal exam calendar');
+
+
 
   await notify('preferences',student,{role:'student',remindersEnabled:true,reminderMinutes:15});
   const scoped=await notify('lesson-settings',student,{role:'student',lessonId:'integration-leave',enabled:false});

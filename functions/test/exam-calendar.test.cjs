@@ -90,3 +90,21 @@ test('exact academic term filter is independent of month and cannot spoof roster
   assert.equal((await call('other','list',term)).items.length,0);
   assert.throws(()=>parseExam('list',{...term,...list('student')}),e=>e.code==='INVALID_EXAM');
 });
+test('CSV preview is write-free, atomic publish verifies all canonical rows and rejects changed content',async()=>{
+  const {call,store,lesson}=fixture();
+  const row=(key,lessonId='lesson-a',room='R1')=>[key,lessonId,'2027-01-18T07:00:00+07:00','2027-01-18T09:00:00+07:00',room,'in_person'].join(',');
+  const csv=['examKey,lessonId,startAt,endAt,room,mode',row('e1'),row('e2')].join('\n');
+  const payload={role:'school_admin',csv};
+  const preview=await call('rep','import-preview',payload);
+  assert.equal(preview.published,false);assert.equal(preview.count,2);
+  assert.equal((await call('student','list',list('student'))).items.length,0);
+  await assert.rejects(call('rep','import-publish',{...payload,csv:csv.replace('R1','R2'),previewHash:preview.previewHash}),e=>e.code==='EXAM_CHANGED');
+  store.set(root+'/timetable_sessions/lesson-a',{...lesson,studentUids:['other']});
+  await assert.rejects(call('rep','import-publish',{...payload,previewHash:preview.previewHash}),e=>e.code==='EXAM_CHANGED');
+  store.set(root+'/timetable_sessions/lesson-a',lesson);
+  assert.equal((await call('rep','import-publish',{...payload,previewHash:preview.previewHash})).published,true);
+  assert.equal((await call('student','list',list('student'))).items.length,2);
+  await call('rep','import-publish',{...payload,previewHash:preview.previewHash});
+  assert.equal((await call('student','list',list('student'))).items.length,2);
+  await assert.rejects(call('other','import-preview',payload),e=>e.code==='EXAM_FORBIDDEN');
+});

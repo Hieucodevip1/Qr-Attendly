@@ -27,6 +27,7 @@ details before the full UI redesign. It adds:
   both denied and granted flows on actual hardware.
 - The school must supply actual exam data; this iteration supports manual
   verified section publication and does not synthesize exam entries.
-  Bulk exam import, school-specific external exam adapters and private
-  personal exam entry remain follow-up scope.
+  The follow-up exam-data-entry branch adds bulk CSV and private personal
+  exams. A school-specific external adapter remains dependent on the
+  school's actual exam API contract.
 - No production deployment or changes to main or the UI backup.
