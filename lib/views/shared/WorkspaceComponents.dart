@@ -129,3 +129,68 @@ class WorkspaceDetailSection extends StatelessWidget {
     );
   }
 }
+
+/// V2 shortcut group. Each tile receives a real, already-authorized action.
+/// Flexible widths keep Vietnamese labels readable at larger font scales.
+class WorkspaceShortcutGroup extends StatelessWidget {
+  final String title;
+  final List<WorkspaceShortcut> shortcuts;
+  final Widget? trailing;
+  const WorkspaceShortcutGroup({super.key, required this.title,
+    required this.shortcuts, this.trailing});
+
+  @override
+  Widget build(BuildContext context) {
+    if (shortcuts.isEmpty) return const SizedBox.shrink();
+    final p = AuthPalette.of(context);
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Row(children: [
+        Expanded(child: Text(title, style: TextStyle(
+          color: p.ink, fontSize: 17, fontWeight: FontWeight.w800))),
+        if (trailing != null) trailing!,
+      ]),
+      const SizedBox(height: 10),
+      Container(
+        padding: const EdgeInsets.all(8),
+        decoration: BoxDecoration(color: p.panel,
+          border: Border.all(color: p.border),
+          borderRadius: BorderRadius.circular(18)),
+        child: LayoutBuilder(builder: (context, constraints) {
+          final scale = MediaQuery.textScalerOf(context).scale(1);
+          final columns = scale > 1.4 ? 2 : constraints.maxWidth >= 480 ? 4 : 3;
+          const gap = 6.0;
+          final width = (constraints.maxWidth - (columns - 1) * gap) / columns;
+          return Wrap(spacing: gap, runSpacing: gap, children: [
+            for (final shortcut in shortcuts)
+              SizedBox(width: width, child: shortcut),
+          ]);
+        }),
+      ),
+    ]);
+  }
+}
+
+class WorkspaceShortcut extends StatelessWidget {
+  final IconData icon;
+  final String title;
+  final VoidCallback onTap;
+  const WorkspaceShortcut({super.key, required this.icon, required this.title,
+    required this.onTap});
+  @override
+  Widget build(BuildContext context) {
+    final p = AuthPalette.of(context);
+    return Material(color: Colors.transparent,
+      child: InkWell(onTap: onTap, borderRadius: BorderRadius.circular(13),
+        child: Padding(padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 10),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Container(width: 44, height: 44,
+              decoration: BoxDecoration(color: p.accentSoft,
+                borderRadius: BorderRadius.circular(15)),
+              child: Icon(icon, color: p.accent, size: 23)),
+            const SizedBox(height: 8),
+            Text(title, textAlign: TextAlign.center,
+              style: TextStyle(color: p.ink, fontSize: 12.5,
+                fontWeight: FontWeight.w600, height: 1.35)),
+          ]))));
+  }
+}

@@ -22,18 +22,18 @@ class AuthPalette {
     final dark = Theme.of(context).brightness == Brightness.dark;
     return dark
         ? const AuthPalette(
-            background: Color(0xFF111822), panel: Color(0xFF1B2635),
-            ink: Color(0xFFF1F5F9), muted: Color(0xFFB5C3D6),
-            border: Color(0xFF3B4B60), field: Color(0xFF141F2D),
-            accent: Color(0xFF91B7FF), accentSoft: Color(0xFF233A5D),
-            button: Color(0xFF2563EB),
+            background: Color(0xFF142033), panel: Color(0xFF1F2C40),
+            ink: Color(0xFFE7EFFB), muted: Color(0xFFA8B8CE),
+            border: Color(0xFF364861), field: Color(0xFF18263A),
+            accent: Color(0xFFA3BCFF), accentSoft: Color(0xFF283E65),
+            button: Color(0xFF2858DF),
           )
         : const AuthPalette(
-            background: Color(0xFFF2F5F9), panel: Colors.white,
-            ink: Color(0xFF142236), muted: Color(0xFF52657D),
-            border: Color(0xFFDCE4EF), field: Color(0xFFF8FAFD),
-            accent: Color(0xFF1848B8), accentSoft: Color(0xFFE7EFFD),
-            button: Color(0xFF2454D3),
+            background: Color(0xFFF1F5FA), panel: Colors.white,
+            ink: Color(0xFF13263D), muted: Color(0xFF54657A),
+            border: Color(0xFFDFE7F1), field: Color(0xFFF7F9FC),
+            accent: Color(0xFF2858DF), accentSoft: Color(0xFFE9EFFF),
+            button: Color(0xFF2858DF),
           );
   }
 }
@@ -111,20 +111,18 @@ class AuthShell extends StatelessWidget {
   }
 }
 
-/// Shared mark for all auth screens. The installed launcher icon is unchanged.
+/// Approved QR Attendly V2 mark (logo 02), shared with the launcher.
 class AuthBrandMark extends StatelessWidget {
   final double size;
   const AuthBrandMark({super.key, this.size = 48});
 
   @override
-  Widget build(BuildContext context) => Container(
-    width: size, height: size,
-    decoration: BoxDecoration(
-      color: const Color(0xFF2454D3),
-      borderRadius: BorderRadius.circular(size * .29),
-    ),
-    child: Icon(Icons.qr_code_scanner_rounded, color: Colors.white,
-      size: size * .61),
+  Widget build(BuildContext context) => ClipRRect(
+    borderRadius: BorderRadius.circular(size * .24),
+    child: Image.asset('assets/icons/logos/appLogo.png',
+      key: const Key('qr-attendly-logo-02'),
+      width: size, height: size, fit: BoxFit.cover,
+      excludeFromSemantics: true),
   );
 }
 

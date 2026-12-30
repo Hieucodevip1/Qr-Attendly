@@ -15,11 +15,12 @@ import 'package:qr_attendly/views/shared/AuthShell.dart';
 class SchoolSchedulePanel extends StatefulWidget {
   final String uid, schoolId, role, schoolName;
   final bool todayOnly;
+  final HomeScheduleHeaderBuilder? homeHeaderBuilder;
   final WorkspaceRefresh? refresh;
   final String? focusLessonId;
   final DateTime? focusStartAt;
   const SchoolSchedulePanel({super.key, required this.uid, required this.schoolId,
-    required this.role, this.todayOnly = false, this.schoolName = '',this.focusLessonId,this.focusStartAt,this.refresh});
+    required this.role, this.todayOnly = false, this.schoolName = '',this.focusLessonId,this.focusStartAt,this.refresh,this.homeHeaderBuilder});
 
   @override
   State<SchoolSchedulePanel> createState() => _SchoolSchedulePanelState();
@@ -33,6 +34,7 @@ class _SchoolSchedulePanelState extends State<SchoolSchedulePanel> {
   Timer? _poll;
   ApiSchedule? _lastData;
   DateTime? _selectedDate;
+  TimetableView _view = TimetableView.day;
   late Future<ApiSchedule> _future;
 
   @override
@@ -134,7 +136,7 @@ class _SchoolSchedulePanelState extends State<SchoolSchedulePanel> {
         oldWidget.role != widget.role || oldWidget.todayOnly != widget.todayOnly) {
       _client?.close();
       _client = null;
-      _weekOffset = 0;_lastData=null;_selectedDate=null;
+      _weekOffset = 0;_lastData=null;_selectedDate=null;_view=TimetableView.day;
       _quiet=false;_focusPending=true;_archived=false;_currentTermWeek=null;
       _future = _load();
     }
@@ -155,6 +157,11 @@ class _SchoolSchedulePanelState extends State<SchoolSchedulePanel> {
     child: child,
   );
 
+  Widget _withHomeHeader(Widget child) => widget.homeHeaderBuilder == null ? child :
+    Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      widget.homeHeaderBuilder!(null, null, null, false), child,
+    ]);
+
   @override
   Widget build(BuildContext context) {
     final p = AuthPalette.of(context);
@@ -162,27 +169,29 @@ class _SchoolSchedulePanelState extends State<SchoolSchedulePanel> {
       future: _future,
       builder: (context, snapshot) {
         if (snapshot.connectionState != ConnectionState.done && (!_quiet || !snapshot.hasData)) {
-          return _card(p, const LinearProgressIndicator());
+          return _withHomeHeader(_card(p, const LinearProgressIndicator()));
         }
         final stale=snapshot.hasError&&!workspaceAccessDenied(snapshot.error)&&_quiet&&_lastData!=null;
         final data = stale?_lastData:snapshot.data;
         if ((snapshot.hasError&&!stale) || data == null) {
           final error = snapshot.error;
           final denied = error is QrApiException && (error.status == 401 || error.status == 403);
-          return _card(p, Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          return _withHomeHeader(_card(p, Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Text((denied ? 'apiScheduleDenied' : 'apiScheduleError').tr, style: TextStyle(color: p.muted)),
             TextButton(onPressed: _refresh,style:TextButton.styleFrom(foregroundColor:p.accent),
               child: Text('workspaceRefresh'.tr)),
-          ]));
+          ])));
         }
         if (!data.connected) {
-          return _card(p, Text('dashboardScheduleUnavailable'.tr, style: TextStyle(color: p.muted)));
+          return _withHomeHeader(_card(p, Text('dashboardScheduleUnavailable'.tr, style: TextStyle(color: p.muted))));
         }
         final panel=SchoolWeekSchedule(
           key: ValueKey('${widget.schoolId}:${widget.role}:${data.weekStart ?? _weekOffset}'),
           schedule: data, schoolName: widget.schoolName, accountUid:widget.uid, todayOnly: widget.todayOnly,
           weekOffset: _weekOffset, onWeekChanged: _move,focusLessonId:widget.focusLessonId,
           showManualRefresh:widget.refresh==null||MediaQuery.sizeOf(context).width>=700,
+          homeHeaderBuilder: widget.homeHeaderBuilder,
+          view: _view, onViewChanged: (view) => setState(() => _view = view),
           onRefresh: _refresh,selectedDate:_selectedDate,onDateSelected:(date)=>_selectDate(date,data),
         );
         if(!stale)return panel;

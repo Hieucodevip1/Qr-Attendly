@@ -88,6 +88,47 @@ void main(){
     expect(find.text('Database course'),findsOneWidget);
     expect(tester.takeException(),isNull);
   });
+  testWidgets('V2 calendar week and month modes on mobile retain real sessions', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(screen('student', change: (_) {}, locale: const Locale('en','US')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('tt-toggle-grid')));
+    await tester.pumpAndSettle();
+    expect(find.text('Testing course'), findsOneWidget);
+    expect(find.text('Database course'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('tt-view-month')));
+    await tester.pumpAndSettle();
+    expect(find.byType(CalendarDatePicker), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.byKey(const Key('tt-view-day')));
+    await tester.pumpAndSettle();
+    expect(find.byType(CalendarDatePicker), findsNothing);
+    expect(find.text('Testing course'), findsOneWidget);
+    expect(find.text('Database course'), findsNothing);
+  });
+
+  testWidgets('V2 home next lesson is selected from the authorized timetable', (tester) async {
+    ApiScheduleSession? next;
+    await tester.pumpWidget(GetMaterialApp(
+      translations: AppTranslations(), locale: const Locale('en','US'),
+      home: Scaffold(body: ListView(children: [
+        SchoolWeekSchedule(schedule: sampleSchedule('student'), todayOnly: true,
+          now: DateTime.utc(2026,12,21,1), weekOffset: 0,
+          onWeekChanged: (_) {}, onRefresh: () {},
+          homeHeaderBuilder: (row, start, end, available) {
+            next = row;
+            return Text('Preview: ${row?.title ?? ''}');
+          }),
+      ])),
+    ));
+    await tester.pumpAndSettle();
+    expect(next?.id, 'monday');
+    expect(find.text('Preview: Testing course'), findsOneWidget);
+  });
+
   testWidgets('lecturer action appears on lesson card without narrow-screen overflow',(tester) async {
     tester.view.physicalSize=const Size(320,720);
     tester.view.devicePixelRatio=1;
