@@ -73,7 +73,7 @@ class _UserProfilePageState extends State<UserProfilePage>{
  }
  Future<void> _linkSchool()async{
    List<SchoolInfo> schools;
-   try{schools=(await OrgService.watchSchools().first.timeout(const Duration(seconds:12))).where(schoolSsoSupported).toList();}
+   try{schools=(await OrgService.fetchSchools()).where(schoolSsoSupported).toList();}
    catch(_){_message(profileText('Không tải được trường.','School catalogue unavailable.'));return;}
    if(!mounted)return;
    String selected='';
@@ -252,7 +252,7 @@ class _AffiliationDialogState extends State<_AffiliationDialog>{
     key:TextEditingController(text:widget.initial[key]?.toString()??'')};
  late String role=widget.initial['role']=='lecturer'?'lecturer':'student';
  late String schoolId=widget.initial['schoolId']?.toString()??'',degree=widget.initial['degree']?.toString()??'',rank=widget.initial['academicRank']?.toString()??'';
- late final Future<List<SchoolInfo>> schools=OrgService.watchSchools().first.timeout(const Duration(seconds:12));
+ late final Future<List<SchoolInfo>> schools=OrgService.fetchSchools();
  @override void dispose(){for(final c in fields.values)c.dispose();super.dispose();}
  @override Widget build(BuildContext context)=>AlertDialog(title:Text(profileText('Thông tin trường','School information')),
    content:SizedBox(width:400,child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[

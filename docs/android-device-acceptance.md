@@ -52,8 +52,17 @@ adb install -r build\app\outputs\flutter-apk\app-debug.apk
 ```
 
 The Firebase emulator addresses remain on loopback and ADB forwards those
-ports over USB. Android cannot use this mode in a production/profile
+ports over USB or a trusted paired Wireless Debugging (ADB Wi-Fi) session. Android cannot use this mode in a production/profile
 build. Keep the emulator services bound to 127.0.0.1, not the network.
+For wireless QA, use Android Wireless debugging on the same trusted Wi-Fi
+network, pair with the displayed pairing address (or Android Studio), then
+connect to the separate device debugging address. Run the three `adb reverse`
+commands against that connected device; do not expose emulator ports to the LAN.
+If the school picker is empty, check the phone's browser can read the local
+public school document, then reload the school catalogue in the app. A server
+read is required for one-shot login catalogues; a disconnected SDK should show
+a retryable error rather than a misleading empty list.
+
 Use a fresh emulator per independent test; never import a real roster
 or personal timetable. The synthetic accounts are all local-only:
 
