@@ -70,8 +70,10 @@ void main(){
     capture!('bad');await tester.pump();expect(submits,0);
     capture!(qr);capture!(qr);await tester.pump();
     expect(submits,1);expect(find.text('Synthetic lesson'),findsNothing);
+    expect(find.byKey(const Key('v2-confirmed-receipt')),findsNothing);
     pending.complete(receipt());await tester.pumpAndSettle();
     expect(find.text('Synthetic lesson'),findsOneWidget);expect(find.text('Fake camera'),findsNothing);
+    expect(find.byKey(const Key('v2-confirmed-receipt')),findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());await tester.pumpAndSettle();Get.reset();
   });
   testWidgets('browser-owned camera is gated until location permission succeeds',(tester)async{

@@ -10,6 +10,9 @@ import 'package:qr_attendly/services/AttendanceContext.dart';
 import 'package:qr_attendly/services/QrApiClient.dart';
 import 'package:qr_attendly/views/shared/AuthShell.dart';
 import 'package:qr_attendly/views/shared/LeaveRequestsPage.dart';
+import 'package:qr_attendly/views/shared/WorkspaceComponents.dart';
+import 'package:qr_attendly/views/shared/AttendanceAnalyticsPage.dart' show attendanceMetrics;
+import 'package:qr_attendly/views/shared/AttendanceV2Components.dart' show attendanceUiText;
 
 String _status(String value)=>('recStatus_'+value).tr;
 String _error(Object e) {
@@ -27,14 +30,17 @@ String _date(DateTime value,String zone) {
 Widget _panel(AuthPalette p,Widget child)=>Container(
   padding:const EdgeInsets.all(15),decoration:BoxDecoration(color:p.panel,
     border:Border.all(color:p.border),borderRadius:BorderRadius.circular(18)),child:child);
-Color _tone(String s)=>switch(s){
-  'present'=>Colors.green.shade700,'late'=>Colors.orange.shade800,
-  'absent'=>Colors.red.shade700,'excused'=>Colors.blue.shade700,
-  _=>Colors.blueGrey.shade700,
-};
-Widget _chip(String status) => Container(padding:const EdgeInsets.symmetric(horizontal:9,vertical:5),
-  decoration:BoxDecoration(color:_tone(status).withOpacity(.12),borderRadius:BorderRadius.circular(12)),
-  child:Text(_status(status),style:TextStyle(color:_tone(status),fontWeight:FontWeight.w700,fontSize:12)));
+Widget _chip(String status) => Builder(builder:(context){
+  final tone=switch(status){
+    'present'=>WorkspaceTone.green,'late'=>WorkspaceTone.amber,
+    'absent'=>WorkspaceTone.red,'excused'=>WorkspaceTone.blue,
+    _=>WorkspaceTone.neutral,
+  };
+  final color=workspaceToneColor(context,tone);
+  return Container(padding:const EdgeInsets.symmetric(horizontal:9,vertical:5),
+    decoration:BoxDecoration(color:color.withValues(alpha:.12),borderRadius:BorderRadius.circular(12)),
+    child:Text(_status(status),style:TextStyle(color:color,fontWeight:FontWeight.w700,fontSize:12)));
+});
 Widget _counts(AuthPalette p,Map<String,int> counts)=>Wrap(spacing:9,runSpacing:9,children:[
   for(final status in AttendanceRecord.statuses)
     Container(padding:const EdgeInsets.symmetric(horizontal:11,vertical:9),
@@ -209,7 +215,7 @@ class _AttendanceLessonRecordsPageState extends State<AttendanceLessonRecordsPag
   late Future<AttendanceRoster> _future=_load();
   bool _saving=false;
   String? _message;
-  String _filter='all';
+  String _filter='all',_query='';
   Future<AttendanceRoster> _load()async=>AttendanceRoster.fromJson(
     await _request(widget.uid,widget.schoolId,'records-lesson',{'lessonId':widget.lessonId}),
     schoolId:widget.schoolId,lessonId:widget.lessonId);
@@ -298,47 +304,69 @@ class _AttendanceLessonRecordsPageState extends State<AttendanceLessonRecordsPag
             _panel(p,Text(_error(snapshot.error??const FormatException()))),
             TextButton(onPressed:_refresh,child:Text('workspaceRefresh'.tr)),
           ]);
-          final rows=data.students.where((s)=>_filter=='all'||s.record.status==_filter).toList();
-          return ListView(padding:const EdgeInsets.all(18),children:[
-            Container(padding:const EdgeInsets.all(18),decoration:BoxDecoration(color:p.button,
-              borderRadius:BorderRadius.circular(20)),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-                Text(widget.lessonTitle,style:const TextStyle(color:Colors.white,fontSize:22,fontWeight:FontWeight.w800)),
-                const SizedBox(height:6),Text('${_date(data.lesson.startAt,data.timeZone)} · ${data.students.length} ${'recStudents'.tr}',
-                  style:const TextStyle(color:Colors.white70)),
-              ])),
-            const SizedBox(height:12),
-            _panel(p,_counts(p,data.counts)),
-            if(!data.canCorrect)Padding(padding:const EdgeInsets.only(top:10),child:Text('recErr_CORRECTION_TOO_EARLY'.tr)),
-            if(_message!=null)Padding(padding:const EdgeInsets.only(top:10),child:Text(_message!)),
-            const SizedBox(height:10),
-            Row(children:[
-              Expanded(child:DropdownButton<String>(isExpanded:true,value:_filter,
-                items:['all',...AttendanceRecord.statuses].map((s)=>DropdownMenuItem(value:s,
-                  child:Text(s=='all'?'recAll'.tr:_status(s)))).toList(),
-                onChanged:(s){if(s!=null)setState(()=>_filter=s);})),
-              IconButton(onPressed:_saving?null:_refresh,tooltip:'workspaceRefresh'.tr,icon:const Icon(Icons.refresh)),
-            ]),
-            if(rows.isEmpty)_panel(p,Text('recEmptyRoster'.tr)),
-            for(final row in rows)Padding(padding:const EdgeInsets.only(bottom:9),
-              child:_panel(p,Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-                Text(row.name.isEmpty?row.uid:row.name,style:TextStyle(color:p.ink,fontWeight:FontWeight.w800)),
-                const SizedBox(height:6),
-                Wrap(spacing:8,runSpacing:5,crossAxisAlignment:WrapCrossAlignment.center,children:[
-                  _chip(row.record.status),
-                  if(row.record.method=='manual')Text('recManual'.tr,style:TextStyle(color:p.muted,fontSize:12)),
-                  if(row.record.method=='leave')Text('leaveApprovedResult'.tr,style:TextStyle(color:p.muted,fontSize:12)),
-                ]),
-                if(row.record.reason!=null)Text(row.record.reason!,style:TextStyle(color:p.muted,fontSize:12)),
-                if(row.record.recordedAt!=null)Text(_date(row.record.recordedAt!,data.timeZone),
+          final rows=data.students.where((s)=>(_filter=='all'||s.record.status==_filter)&&
+            (_query.isEmpty||s.name.toLowerCase().contains(_query)||s.uid.toLowerCase().contains(_query))).toList();
+          final counts=data.counts;
+          return RefreshIndicator(onRefresh:()async{if(_saving)return;_refresh();try{await _future;}catch(_){}},
+            child:CustomScrollView(physics:const AlwaysScrollableScrollPhysics(),slivers:[
+              SliverPadding(padding:const EdgeInsets.fromLTRB(18,18,18,10),sliver:SliverList(delegate:SliverChildListDelegate([
+                WorkspaceScopeHeader(icon:Icons.groups_outlined,title:widget.lessonTitle,
+                  scope:'${_date(data.lesson.startAt,data.timeZone)} · ${data.students.length} ${'recStudents'.tr}'),
+                const SizedBox(height:12),
+                WorkspaceMetricGrid(metrics:attendanceMetrics(counts,complete:true)),
+                const SizedBox(height:8),
+                Text('${_status('pending')}: ${counts['pending']} · ${_status('unrecorded')}: ${counts['unrecorded']}',
                   style:TextStyle(color:p.muted,fontSize:12)),
-                Wrap(spacing:8,children:[
-                  TextButton.icon(onPressed:_saving||!data.canCorrect?null:()=>_correct(row),
-                    icon:const Icon(Icons.edit_outlined,size:17),label:Text('recManual'.tr)),
-                  TextButton.icon(onPressed:_saving?null:()=>_history(row,data.timeZone),
-                    icon:const Icon(Icons.history,size:17),label:Text('recAudit'.tr)),
+                if(!data.canCorrect)Padding(padding:const EdgeInsets.only(top:10),child:Text('recErr_CORRECTION_TOO_EARLY'.tr)),
+                if(_message!=null)Padding(padding:const EdgeInsets.only(top:10),child:AuthInlineFeedback(message:_message!,success:_message=='recSaved'.tr)),
+                const SizedBox(height:14),
+                TextField(key:const Key('v2-roster-search'),onChanged:(value)=>setState(()=>_query=value.trim().toLowerCase()),
+                  decoration:InputDecoration(prefixIcon:const Icon(Icons.search),
+                    labelText:attendanceUiText('Tìm sinh viên','Find student'),border:const OutlineInputBorder())),
+                const SizedBox(height:10),
+                Wrap(spacing:8,runSpacing:4,children:[
+                  for(final status in ['all',...AttendanceRecord.statuses])
+                    ChoiceChip(key:ValueKey('v2-roster-filter-$status'),
+                      label:Text(status=='all'?'recAll'.tr:_status(status)),selected:_filter==status,
+                      onSelected:(_)=>setState(()=>_filter=status)),
                 ]),
+                Align(alignment:Alignment.centerRight,child:TextButton.icon(onPressed:_saving?null:_refresh,
+                  icon:const Icon(Icons.refresh),label:Text('workspaceRefresh'.tr))),
+                if(rows.isEmpty)_panel(p,Text(_query.isEmpty?'recEmptyRoster'.tr:
+                  attendanceUiText('Không tìm thấy sinh viên phù hợp','No matching students'))),
               ]))),
-          ]);
+              SliverPadding(padding:const EdgeInsets.fromLTRB(18,0,18,18),sliver:SliverList(delegate:SliverChildBuilderDelegate(
+                (context,index){
+                  final row=rows[index],display=row.name.trim().isEmpty?row.uid:row.name;
+                  return Padding(padding:const EdgeInsets.only(bottom:9),
+                    child:_panel(p,Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+                      Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
+                        CircleAvatar(backgroundColor:p.accentSoft,foregroundColor:p.accent,
+                          child:const Icon(Icons.person_outline)),
+                        const SizedBox(width:10),
+                        Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+                          Text(display,style:TextStyle(color:p.ink,fontWeight:FontWeight.w800)),
+                          const SizedBox(height:6),
+                          Wrap(spacing:8,runSpacing:5,crossAxisAlignment:WrapCrossAlignment.center,children:[
+                            _chip(row.record.status),
+                            if(row.record.method=='manual')Text('recManual'.tr,style:TextStyle(color:p.muted,fontSize:12)),
+                            if(row.record.method=='leave')Text('leaveApprovedResult'.tr,style:TextStyle(color:p.muted,fontSize:12)),
+                          ]),
+                        ])),
+                      ]),
+                      if(row.record.reason!=null)Padding(padding:const EdgeInsets.only(top:6),
+                        child:Text(row.record.reason!,style:TextStyle(color:p.muted,fontSize:12))),
+                      if(row.record.recordedAt!=null)Text(_date(row.record.recordedAt!,data.timeZone),
+                        style:TextStyle(color:p.muted,fontSize:12)),
+                      Wrap(spacing:8,children:[
+                        TextButton.icon(onPressed:_saving||!data.canCorrect?null:()=>_correct(row),
+                          icon:const Icon(Icons.edit_outlined,size:17),label:Text('recManual'.tr)),
+                        TextButton.icon(onPressed:_saving?null:()=>_history(row,data.timeZone),
+                          icon:const Icon(Icons.history,size:17),label:Text('recAudit'.tr)),
+                      ]),
+                    ])));
+                },childCount:rows.length))),
+            ]));
         })))));
   }
 }
