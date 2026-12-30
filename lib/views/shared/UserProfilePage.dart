@@ -11,6 +11,7 @@ import 'package:get/get.dart';
 import 'package:qr_attendly/config/rest_api.dart';
 import 'package:qr_attendly/config/staging.dart';
 import 'package:qr_attendly/services/AttendanceContext.dart';
+import 'package:qr_attendly/services/QrApiClient.dart';
 import 'package:qr_attendly/services/OrgService.dart';
 import 'package:qr_attendly/views/shared/AuthSchoolPicker.dart';
 import 'package:qr_attendly/views/shared/PhoneAccountRecovery.dart';
@@ -29,9 +30,12 @@ String _label(String key)=>({
  'employmentType':profileText('Hình thức công tác','Employment type'),
 })[key]??key;
 
+enum UserProfileMode { combined, profile, security }
+
 class UserProfilePage extends StatefulWidget{
  final String uid;
- const UserProfilePage({super.key,required this.uid});
+ final UserProfileMode mode;
+ const UserProfilePage({super.key,required this.uid,this.mode=UserProfileMode.combined});
  @override State<UserProfilePage> createState()=>_UserProfilePageState();
 }
 class _UserProfilePageState extends State<UserProfilePage>{
@@ -43,8 +47,9 @@ class _UserProfilePageState extends State<UserProfilePage>{
  void _message(String text,{bool success=false}){if(mounted)setState((){_error=text;_messageSuccess=success;});}
  Future<void> _load()async{
    if(_busy)return;setState((){_busy=true;_error='';});
-   final client=attendanceClient(widget.uid);
+   QrApiClient? client;
    try{
+     client=attendanceClient(widget.uid);
      final result=await client.profile();requireAttendanceAccount(widget.uid);
      if(!mounted)return;
      final personal=_map(result['personal']),identity=_map(result['identity']);
@@ -54,7 +59,7 @@ class _UserProfilePageState extends State<UserProfilePage>{
       _affiliations=_maps(personal['affiliations']);
      });
    }catch(_){_message(profileText('Không tải được hồ sơ.','Unable to load profile.'));}
-   finally{client.close();if(mounted)setState(()=>_busy=false);}
+   finally{client?.close();if(mounted)setState(()=>_busy=false);}
  }
  Future<void> _save()async{
    if(_busy)return;setState(()=>_busy=true);final client=attendanceClient(widget.uid);
@@ -163,7 +168,7 @@ class _UserProfilePageState extends State<UserProfilePage>{
  }
  @override Widget build(BuildContext context){
    final data=_data,identity=_map(data?['identity']),recovery=_map(data?['recovery']);
-   return Scaffold(appBar:AppBar(title:Text(profileText('Thông tin cá nhân','Personal profile'))),body:
+   return Scaffold(appBar:AppBar(title:Text(widget.mode==UserProfileMode.security?profileText('Bảo mật và khôi phục','Security and recovery'):profileText('Thông tin cá nhân','Personal profile'))),body:
      data==null&&_busy?const Center(child:CircularProgressIndicator()):WorkspaceDetailList(children:[
        if(data==null)...[Text(_error),FilledButton(onPressed:_busy?null:_load,child:Text(profileText('Thử lại','Retry')))]else...[
        if(data['mustChangePassword']==true)...[
@@ -176,6 +181,7 @@ class _UserProfilePageState extends State<UserProfilePage>{
              ? identity['displayName'].toString() : profileText('Tài khoản của bạn','Your account'),
          scope: identity['email']?.toString()??''),
        const SizedBox(height: 16),
+       if(widget.mode!=UserProfileMode.security)...[
        WorkspaceDetailSection(title: profileText('Thông tin liên hệ','Contact details'), children: [
          Align(alignment: Alignment.centerLeft, child: CircleAvatar(radius:28,
            backgroundImage:(identity['photoUrl']??'').toString().isNotEmpty?NetworkImage(identity['photoUrl'].toString()):null,
@@ -210,7 +216,8 @@ class _UserProfilePageState extends State<UserProfilePage>{
        const SizedBox(height: 10),
        if(!StagingConfig.enabled&&!RestApiConfig.localDemo)OutlinedButton.icon(onPressed:_busy?null:_linkSchool,icon:const Icon(Icons.link),label:Text(profileText('Liên kết tài khoản trường','Link school account'))),
        const SizedBox(height: 16),
-       WorkspaceDetailSection(title: profileText('Bảo mật và khôi phục','Security and recovery'), children: [
+       ],
+       if(widget.mode!=UserProfileMode.profile)WorkspaceDetailSection(title: profileText('Bảo mật và khôi phục','Security and recovery'), children: [
        Text(recovery['emailVerified']==true?profileText('Email đăng nhập đã xác thực','Verified sign-in email'):profileText('Chưa có email khôi phục đã xác thực','No verified recovery email')),
        if(recovery['passwordProvider']==false)Text(profileText('Mật khẩu trường do nhà trường quản lý; dùng cổng khôi phục của trường.','School passwords are managed by the school identity provider.')),
        Text(recovery['phoneVerified']==true?profileText('Điện thoại đã xác thực','Verified recovery phone'):profileText('Điện thoại chưa xác thực','Phone not verified')),

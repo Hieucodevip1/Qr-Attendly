@@ -311,8 +311,10 @@ class _ManagementWorkspaceState extends State<_ManagementWorkspace> {
         WorkspaceActionSection(title: _t('Công việc quản lý','Management tasks'),
           children: _platform ? _platformPage(1) : _schoolPage(1)),
       ] else if (_selected == 4) ...[
-        if (RestApiConfig.configured)
-          _card(Icons.person_outline, _t('Thông tin cá nhân','Personal profile'), UserProfilePage(uid: widget.uid)),
+        if (RestApiConfig.configured)...[
+          _card(Icons.person_outline, _t('Thông tin cá nhân','Personal profile'), UserProfilePage(uid: widget.uid,mode:UserProfileMode.profile)),
+          _card(Icons.shield_outlined, _t('Bảo mật và khôi phục','Security and recovery'), UserProfilePage(uid: widget.uid,mode:UserProfileMode.security)),
+        ],
         const SizedBox(height: 12),
         WorkspaceActionCard(icon: Icons.swap_horiz_rounded, title: _t('Đổi không gian làm việc','Switch workspace'),
           onTap: () => Navigator.of(context).pop()),
