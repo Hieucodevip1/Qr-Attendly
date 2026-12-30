@@ -81,6 +81,8 @@ async function runFourRoleWorkflow({request,now,check=()=>{},direct=async()=>{}}
     const data=await post(prefix+'/exams/list',uid,examList(role));
     assert.equal(data.items[0].id,exam.id);assert.equal(data.items[0].studentUids,undefined);
   }
+  assert.equal((await post(prefix+'/exams/list',student,{role:'student',academicYear:'2026-2027',semester:'HK1'})).items[0].id,exam.id);
+  assert.deepEqual((await post(prefix+'/exams/list',student,{role:'student',academicYear:'2026-2027',semester:'HK2'})).items,[]);
   await post(other+'/exams/list',student,examList('student'),403);
   await direct('deny-exam-roster',student,exam.id);
   await post(prefix+'/exams/cancel',rep,{role:'school_admin',id:exam.id,revision:1});

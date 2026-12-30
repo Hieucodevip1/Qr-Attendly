@@ -34,14 +34,18 @@ const dto=(id,d)=>({id,lessonId:d.lessonId,academicYear:d.academicYear,semester:
 
 function parseExam(action,d){
   if(!d||typeof d!=='object'||Array.isArray(d)||!roles.includes(d.role))bad();
-  const keys={list:['role','from','until','cursor'],targets:['role','from','until','cursor'],
+  const keys={list:['role','from','until','cursor','academicYear','semester'],targets:['role','from','until','cursor'],
     preview:['role','lessonId','requestId','id','revision','startAt','endAt','room','mode'],
     publish:['role','lessonId','requestId','id','revision','startAt','endAt','room','mode','previewHash'],
     cancel:['role','id','revision']}[action];
   if(!keys||Object.keys(d).some(k=>!keys.includes(k))||(action!=='list'&&d.role!=='school_admin'))bad();
   if(action==='list'||action==='targets'){
-    const from=instant(d.from),until=instant(d.until);
     if(d.cursor!==undefined&&(typeof d.cursor!=='string'||!(action==='list'?examId:identifier).test(d.cursor)))bad();
+    if(action==='list'&&(d.academicYear!==undefined||d.semester!==undefined)){
+      if(!text(d.academicYear,80)||!text(d.semester,80)||d.from!==undefined||d.until!==undefined)bad();
+      return d;
+    }
+    const from=instant(d.from),until=instant(d.until);
     if(until<=from||until-from>(action==='targets'?8:32)*day)bad();
     return {...d,from,until};
   }
@@ -98,13 +102,15 @@ function createExamRepository(db,now=()=>new Date()){
         return {...response,targets:[...found.values()],truncated:rows.length>200,nextCursor:rows.length>200?rows[199].id:null};
       }
       if(action==='list'){
-        let query=items.where('startAt','>=',d.from).where('startAt','<',d.until);
+        const term=typeof d.academicYear==='string';
+        let query=term?items.where('academicYear','==',d.academicYear).where('semester','==',d.semester):
+          items.where('startAt','>=',d.from).where('startAt','<',d.until);
         if(role==='student')query=query.where('studentUids','array-contains',uid);
         if(role==='lecturer')query=query.where('lecturerUid','==',uid);
         query=query.orderBy('startAt');
         if(d.cursor){
           const after=await tx.get(items.doc(d.cursor)),e=after.data();
-          if(e?.schoolId!==schoolId||millis(e.startAt)<+d.from||millis(e.startAt)>=+d.until||
+          if(e?.schoolId!==schoolId||(term?e.academicYear!==d.academicYear||e.semester!==d.semester:millis(e.startAt)<+d.from||millis(e.startAt)>=+d.until)||
              role==='student'&&!e.studentUids?.includes(uid)||role==='lecturer'&&e.lecturerUid!==uid)changed();
           query=query.startAfter(after);
         }

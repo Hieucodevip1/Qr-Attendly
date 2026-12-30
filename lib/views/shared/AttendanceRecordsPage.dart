@@ -192,7 +192,7 @@ class _AttendanceRecordsPanelState extends State<AttendanceRecordsPanel>{
                   label:Text('recRoster'.tr)),
               ],
             ]))),
-          TextButton.icon(onPressed:()=>_move(_offset),icon:const Icon(Icons.refresh),label:Text('workspaceRefresh'.tr)),
+          if(widget.refresh==null||MediaQuery.sizeOf(context).width>=700)TextButton.icon(onPressed:()=>_move(_offset),icon:const Icon(Icons.refresh),label:Text('workspaceRefresh'.tr)),
         ],
       ]);
     });

@@ -96,18 +96,21 @@ class _WelcomePageState extends State<WelcomePage> {
     return AuthShell(
       showBack: false,
       trailing: _languageMenu(context, p),
-      child: _showGuide ? (_intro?Column(
+      child: _showGuide ? (_intro?GestureDetector(behavior:HitTestBehavior.opaque,onTap:_revealGuide,child:Column(
         mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
           Icon(Icons.smart_toy_outlined,size:84,color:p.accent),
           const SizedBox(height:16),
           Text('QIRI',textAlign:TextAlign.center,style:TextStyle(fontSize:32,fontWeight:FontWeight.w800,color:p.ink)),
           const SizedBox(height:12),
-          Text('onboardingQiriHello'.tr,textAlign:TextAlign.center,style:TextStyle(color:p.muted,fontSize:16)),
+          TweenAnimationBuilder<double>(tween:Tween(begin:0,end:1),
+            duration:MediaQuery.of(context).disableAnimations?Duration.zero:const Duration(seconds:2),
+            builder:(context,value,child)=>Opacity(opacity:value,child:child),
+            child:Text('onboardingQiriHello'.tr,textAlign:TextAlign.center,style:TextStyle(color:p.muted,fontSize:16))),
           const SizedBox(height:18),
           FilledButton(key:const Key('qiri-intro-continue'),onPressed:_revealGuide,child:Text('onboardingQiriContinue'.tr)),
           TextButton(key:const Key('onboarding-skip'),onPressed:_busy?null:()=>_choose(OnboardingChoice.skip),child:Text('onboardingSkip'.tr)),
         ],
-      ):OnboardingGuide(
+      )):OnboardingGuide(
         schoolSignInAvailable: _schoolAvailable,
         onChoice: _choose,
         busy: _busy,

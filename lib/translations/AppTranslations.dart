@@ -7,7 +7,7 @@ class AppTranslations extends Translations {
   Map<String, Map<String, String>> get keys => {
         'en_US': {
           'onboardingTitle': "Getting started",
-          'onboardingQiriHello': "Hello! I am QIRI, your QR Attendly guide.",
+          'onboardingQiriHello': "Hello! I am QIRI. Welcome to QR Attendly.",
           'onboardingQiriContinue': "Continue",
           'onboardingIntro': "Choose the account you have. I’ll guide you to the right sign-in or registration screen.",
           'onboardingSchool': "I have a school-issued account",
@@ -1355,7 +1355,7 @@ class AppTranslations extends Translations {
         },
         'vi_VN': {
           'onboardingTitle': "Trợ lý hướng dẫn",
-          'onboardingQiriHello': "Xin chào! Tôi là QIRI, trợ lý hướng dẫn của QR Attendly.",
+          'onboardingQiriHello': "Xin chào! Tôi là QIRI, chào mừng bạn đến với QR Attendly.",
           'onboardingQiriContinue': "Tiếp tục",
           'onboardingIntro': "Bạn đang dùng loại tài khoản nào? Tôi sẽ hướng dẫn đến màn hình đăng nhập hoặc đăng ký phù hợp.",
           'onboardingSchool': "Tôi có tài khoản do trường cấp",
