@@ -61,6 +61,20 @@ void main(){
         fontLoader.addFont(Future.value(ByteData.sublistView(font.readAsBytesSync())));
       }
       await fontLoader.load();
+      // Flutter golden tests normally use Ahem, including for icon glyphs.
+      // Load the real Material Icons asset produced by the Flutter test build.
+      var icons=File('build/unit_test_assets/fonts/MaterialIcons-Regular.otf');
+      if(!icons.existsSync()){
+        Directory parent=File(Platform.resolvedExecutable).parent;
+        for(var i=0;i<9&&!icons.existsSync();i++){
+          icons=File('${parent.path}/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf');
+          parent=parent.parent;
+        }
+      }
+      if(!icons.existsSync())throw StateError('Material Icons review font not found.');
+      final iconLoader=FontLoader('MaterialIcons')
+        ..addFont(Future.value(ByteData.sublistView(icons.readAsBytesSync())));
+      await iconLoader.load();
     });
     expect(tester.takeException(),isNull);
     final boundaryKey=GlobalKey();
@@ -86,6 +100,12 @@ void main(){
       Get.reset();
       Get.put(LocaleController());
       await tester.pumpWidget(app(child));
+      // Decode the real app logo before taking any screenshot, so the first
+      // frame that uses it does not show an empty asset placeholder.
+      await tester.runAsync(()async{
+        await precacheImage(const AssetImage('assets/icons/logos/appLogo.png'),
+          boundaryKey.currentContext!);
+      });
       await tester.pumpAndSettle();
     }
 

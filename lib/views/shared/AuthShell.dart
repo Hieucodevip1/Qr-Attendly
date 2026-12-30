@@ -132,18 +132,20 @@ class AuthEntryShell extends StatelessWidget {
     final p=AuthPalette.of(context);
     final original=Theme.of(context);
     final shape=RoundedRectangleBorder(borderRadius:BorderRadius.circular(12));
+    // Preserve the application's actual font in locally styled buttons.
+    final labelStyle=original.textTheme.labelLarge??const TextStyle();
     final theme=original.copyWith(
       filledButtonTheme:FilledButtonThemeData(style:FilledButton.styleFrom(
         backgroundColor:p.button,foregroundColor:Colors.white,
-        minimumSize:const Size(0,46),textStyle:const TextStyle(fontSize:14,fontWeight:FontWeight.w700),
+        minimumSize:const Size(0,46),textStyle:labelStyle.copyWith(fontSize:14,fontWeight:FontWeight.w700),
         padding:const EdgeInsets.symmetric(horizontal:14,vertical:10),shape:shape)),
       outlinedButtonTheme:OutlinedButtonThemeData(style:OutlinedButton.styleFrom(
         foregroundColor:p.ink,minimumSize:const Size(0,46),
-        textStyle:const TextStyle(fontSize:14,fontWeight:FontWeight.w700),
+        textStyle:labelStyle.copyWith(fontSize:14,fontWeight:FontWeight.w700),
         padding:const EdgeInsets.symmetric(horizontal:14,vertical:10),
         side:BorderSide(color:p.border),shape:shape)),
       textButtonTheme:TextButtonThemeData(style:TextButton.styleFrom(
-        foregroundColor:p.accent,textStyle:const TextStyle(fontSize:13,fontWeight:FontWeight.w600),
+        foregroundColor:p.accent,textStyle:labelStyle.copyWith(fontSize:13,fontWeight:FontWeight.w600),
         padding:const EdgeInsets.symmetric(horizontal:4,vertical:4))),
     );
     final controls=Row(children:[
