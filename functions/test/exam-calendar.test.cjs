@@ -80,3 +80,13 @@ test('bounded pagination exposes each authorized exam once and rejects another r
   assert.equal(new Set([...first.items,...second.items].map(e=>e.id)).size,105);
   await assert.rejects(call('other','list',{...list('student'),cursor:first.nextCursor}),e=>e.code==='EXAM_CHANGED');
 });
+test('exact academic term filter is independent of month and cannot spoof roster scope',async()=>{
+  const {call}=fixture();
+  const preview=await call('rep','preview',draft);
+  await call('rep','publish',{...draft,previewHash:preview.previewHash});
+  const term={role:'student',academicYear:'2026-2027',semester:'HK01'};
+  assert.equal((await call('student','list',term)).items.length,1);
+  assert.equal((await call('student','list',{...term,semester:'HK02'})).items.length,0);
+  assert.equal((await call('other','list',term)).items.length,0);
+  assert.throws(()=>parseExam('list',{...term,...list('student')}),e=>e.code==='INVALID_EXAM');
+});

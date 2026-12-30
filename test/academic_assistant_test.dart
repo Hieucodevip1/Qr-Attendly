@@ -124,6 +124,19 @@ void main(){
     await tester.pumpAndSettle();
     expect(find.textContaining('Không có số liệu nào được suy đoán'),findsOneWidget);
     expect(tester.widget<FilledButton>(ask).onPressed,isNotNull);
+    // Input is always available while filters are moved behind the header.
+    final filters=find.byKey(const Key('qiri-filters'));
+    expect(find.byType(DropdownButtonFormField<String>),findsNothing);
+    await tester.tap(filters);await tester.pumpAndSettle();
+    expect(find.byType(DropdownButtonFormField<String>),findsOneWidget);
+    await tester.tap(filters);await tester.pumpAndSettle();
+    expect(find.byType(DropdownButtonFormField<String>),findsNothing);
+    final remove=find.byKey(const Key('qiri-clear-history'));
+    await tester.tap(remove);await tester.pumpAndSettle();
+    expect(find.text('Xóa lịch sử QIRI?'),findsOneWidget);
+    await tester.tap(find.text('Xóa'));await tester.pumpAndSettle();
+    expect(find.textContaining('Không có số liệu nào được suy đoán'),findsNothing);
+
     expect(tester.takeException(),isNull);
     await tester.pumpWidget(const SizedBox.shrink());
     Get.reset();

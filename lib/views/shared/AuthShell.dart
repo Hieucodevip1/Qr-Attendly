@@ -43,7 +43,8 @@ class AuthShell extends StatelessWidget {
   final bool showBack;
   final bool workspace;
   final Widget? trailing;
-  const AuthShell({super.key, required this.child, this.showBack = true, this.trailing,this.workspace=false});
+  final Future<void> Function()? onRefresh;
+  const AuthShell({super.key, required this.child, this.showBack = true, this.trailing,this.workspace=false,this.onRefresh});
 
   @override
   Widget build(BuildContext context) {
@@ -52,7 +53,8 @@ class AuthShell extends StatelessWidget {
       backgroundColor: p.background,
       body: SafeArea(
         child: LayoutBuilder(builder: (context, constraints) {
-          return SingleChildScrollView(
+          final content=SingleChildScrollView(
+            physics:onRefresh==null?null:const AlwaysScrollableScrollPhysics(),
             padding: EdgeInsets.fromLTRB(constraints.maxWidth<380?12:24, 12, constraints.maxWidth<380?12:24, 24),
             child: ConstrainedBox(
               constraints: BoxConstraints(
@@ -102,6 +104,7 @@ class AuthShell extends StatelessWidget {
               ),
             ),
           );
+          return onRefresh==null?content:RefreshIndicator(onRefresh:onRefresh!,color:p.accent,child:content);
         }),
       ),
     );

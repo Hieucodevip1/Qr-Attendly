@@ -30,7 +30,7 @@ int academicWeekOffsetForDay(DateTime monday,DateTime selected,int currentOffset
 class SchoolWeekSchedule extends StatefulWidget {
   final ApiSchedule schedule;
   final String schoolName, accountUid;
-  final bool todayOnly;
+  final bool todayOnly,showManualRefresh;
   final String? focusLessonId;
   final int weekOffset;
   final ValueChanged<int> onWeekChanged;
@@ -39,7 +39,7 @@ class SchoolWeekSchedule extends StatefulWidget {
   final ValueChanged<DateTime>? onDateSelected;
 
   const SchoolWeekSchedule({super.key, required this.schedule,
-    this.schoolName = '', this.accountUid = '', this.todayOnly = false, required this.weekOffset,
+    this.schoolName = '', this.accountUid = '', this.todayOnly = false,this.showManualRefresh=true, required this.weekOffset,
     required this.onWeekChanged, required this.onRefresh, this.now,this.focusLessonId,this.selectedDate,this.onDateSelected});
 
   @override
@@ -122,6 +122,24 @@ class _SchoolWeekScheduleState extends State<SchoolWeekSchedule> {
     try { return tz.getLocation(name); } catch (_) { return null; }
   }
 
+  Future<void> _pickWeek(int weeks)async{
+    final selected=await showModalBottomSheet<int>(context:context,showDragHandle:true,builder:(ctx)=>SafeArea(
+      child:Padding(padding:const EdgeInsets.all(16),child:Column(
+        crossAxisAlignment:CrossAxisAlignment.stretch,mainAxisSize:MainAxisSize.min,children:[
+          Text(Get.locale?.languageCode=='vi'?'Chọn tuần học':'Choose academic week',
+            style:Theme.of(ctx).textTheme.titleLarge),
+          const SizedBox(height:12),
+          Flexible(child:SingleChildScrollView(child:Wrap(spacing:8,runSpacing:8,children:[
+            for(var week=0;week<weeks;week++)ChoiceChip(
+              label:Text('${week+1}'),selected:week==widget.weekOffset,
+              onSelected:(_)=>Navigator.pop(ctx,week)),
+          ]))),
+        ],
+      )),
+    ));
+    if(mounted&&selected!=null)widget.onWeekChanged(selected);
+  }
+
   Future<void> _pickDay(DateTime monday,DateTime activeDay)async{
     final weeks=widget.schedule.termWeeks,offset=widget.weekOffset;
     final first=monday.add(Duration(days:7*((weeks==null?-12:0)-offset)));
@@ -202,9 +220,9 @@ class _SchoolWeekScheduleState extends State<SchoolWeekSchedule> {
             IconButton(key: const Key('tt-prev-week'), tooltip: 'ttPrevious'.tr,
               onPressed: widget.weekOffset <= (schedule.termWeeks!=null?0:-12) ? null : () => widget.onWeekChanged(widget.weekOffset - 1),
               icon: Icon(Icons.chevron_left, color: p.accent)),
-            Expanded(child: Text(
+            Expanded(child:TextButton(key:const Key('tt-date-range'),onPressed:()=>_pickDay(monday,activeDay),child:Text(
               '${DateFormat('dd/MM').format(monday)} – ${DateFormat('dd/MM/yyyy').format(days.last)}',
-              textAlign: TextAlign.center, style: TextStyle(color: p.ink, fontWeight: FontWeight.w800))),
+              textAlign:TextAlign.center,style:TextStyle(color:p.ink,fontWeight:FontWeight.w800)))),
             IconButton(key: const Key('tt-next-week'), tooltip: 'ttNext'.tr,
               onPressed: widget.weekOffset >= (schedule.termWeeks!=null?schedule.termWeeks!-1:12) ? null : () => widget.onWeekChanged(widget.weekOffset + 1),
               icon: Icon(Icons.chevron_right, color: p.accent)),
@@ -217,10 +235,9 @@ class _SchoolWeekScheduleState extends State<SchoolWeekSchedule> {
             TextButton.icon(key:const Key('tt-pick-date'),onPressed:()=>_pickDay(monday,activeDay),
               icon:const Icon(Icons.calendar_today_outlined),
               label:Text(Get.locale?.languageCode=='vi'?'Chọn ngày':'Choose date')),
-            if(schedule.termWeeks!=null) DropdownButton<int>(
-              value:widget.weekOffset,items:List.generate(schedule.termWeeks!, (i)=>DropdownMenuItem(
-                value:i,child:Text('${'ttAcademicWeek'.tr} ${i+1}'))),
-              onChanged:(i){if(i!=null)widget.onWeekChanged(i);}),
+            if(schedule.termWeeks!=null)TextButton.icon(key:const Key('tt-choose-week'),
+              onPressed:()=>_pickWeek(schedule.termWeeks!),icon:const Icon(Icons.date_range_outlined),
+              label:Text('${'ttAcademicWeek'.tr} ${widget.weekOffset+1}')),
             if (wide) TextButton.icon(key: const Key('tt-toggle-grid'),
               onPressed: () => setState(() => grid = !grid),
               style:TextButton.styleFrom(foregroundColor:p.accent),
@@ -261,7 +278,7 @@ class _SchoolWeekScheduleState extends State<SchoolWeekSchedule> {
           for (final row in visibleRows) Padding(padding: const EdgeInsets.only(bottom: 10),
             child: _sessionTile(p, row, local, timeLabel)),
         ],
-        TextButton.icon(onPressed: widget.onRefresh,style:TextButton.styleFrom(foregroundColor:p.accent), icon: const Icon(Icons.refresh),
+        if(widget.showManualRefresh)TextButton.icon(onPressed: widget.onRefresh,style:TextButton.styleFrom(foregroundColor:p.accent), icon: const Icon(Icons.refresh),
           label: Text('workspaceRefresh'.tr)),
       ]);
     });

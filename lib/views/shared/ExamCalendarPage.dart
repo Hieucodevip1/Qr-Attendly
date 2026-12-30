@@ -42,7 +42,7 @@ class _ExamCalendarPageState extends State<ExamCalendarPage>{
   String _zone='Asia/Ho_Chi_Minh';
   List<Map<String,dynamic>> _items=[];
   bool _busy=false;
-  String? _failure,_cursor;
+  String? _failure,_cursor,_academicYear,_semester;
   bool get _admin=>widget.role=='school_admin';
   @override void initState(){super.initState();_load();}
   Future<Map<String,dynamic>> _request(String action,Map<String,dynamic> data)async{
@@ -63,8 +63,11 @@ class _ExamCalendarPageState extends State<ExamCalendarPage>{
     setState((){_busy=true;_failure=null;if(!more){_items=[];_cursor=null;}});
 
     try{
-      Map<String,dynamic> range()=>{'from':_iso(_month,_zone),
-        'until':_iso(DateTime(_month.year,_month.month+1),_zone),if(more)'cursor':_cursor};
+      Map<String,dynamic> range()=>{
+        if(_academicYear==null)...{'from':_iso(_month,_zone),'until':_iso(DateTime(_month.year,_month.month+1),_zone)}
+        else ...{'academicYear':_academicYear,'semester':_semester},
+        if(more)'cursor':_cursor,
+      };
       var data=await _request('list',range());
       if(!mounted)return;
       final zone=data['timeZone'] as String;
@@ -79,6 +82,33 @@ class _ExamCalendarPageState extends State<ExamCalendarPage>{
     final next=DateTime(_month.year,_month.month+delta);
     if(next.year<2020||next.year>2099)return;
     setState(()=>_month=next);_load();
+  }
+  Future<void> _chooseMonth()async{
+    final selected=await showDatePicker(context:context,initialDate:_month,firstDate:DateTime(2020),lastDate:DateTime(2099,12,31),
+      helpText:_t('Chọn tháng và năm','Choose month and year'));
+    if(!mounted||selected==null)return;
+    setState((){_month=DateTime(selected.year,selected.month);_academicYear=null;_semester=null;});
+    await _load();
+  }
+  Future<void> _chooseTerm()async{
+    var year=_academicYear??'',semester=_semester??'';
+    final form=GlobalKey<FormState>();
+    final result=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
+      title:Text(_t('Tìm theo năm học và học kỳ','Find by academic year and term')),
+      content:Form(key:form,child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
+        TextFormField(initialValue:year,maxLength:80,onChanged:(v)=>year=v.trim(),
+          decoration:InputDecoration(labelText:_t('Năm học (ví dụ 2026-2027)','Academic year (e.g. 2026-2027)')),
+          validator:(v)=>v==null||v.trim().isEmpty?_t('Nhập năm học','Enter academic year'):null),
+        TextFormField(initialValue:semester,maxLength:80,onChanged:(v)=>semester=v.trim(),
+          decoration:InputDecoration(labelText:_t('Mã học kỳ theo trường (ví dụ HK01)','School term code (e.g. HK01)')),
+          validator:(v)=>v==null||v.trim().isEmpty?_t('Nhập mã học kỳ','Enter term code'):null),
+      ]))),
+      actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:Text(_t('Hủy','Cancel'))),
+        FilledButton(onPressed:(){if(form.currentState?.validate()==true)Navigator.pop(ctx,true);},
+          child:Text(_t('Tìm','Find')))]));
+    if(!mounted||result!=true)return;
+    setState((){_academicYear=year;_semester=semester;});
+    await _load();
   }
   Future<void> _edit([Map<String,dynamic>? item])async{
     final result=await Navigator.of(context).push<bool>(MaterialPageRoute(builder:(_)=>_ExamEditor(
@@ -105,16 +135,24 @@ class _ExamCalendarPageState extends State<ExamCalendarPage>{
       child:RefreshIndicator(onRefresh:_load,child:ListView(physics:const AlwaysScrollableScrollPhysics(),
         padding:const EdgeInsets.fromLTRB(16,16,16,100),children:[
           Text(widget.schoolName,style:Theme.of(context).textTheme.titleMedium),
-          Row(children:[
+          Wrap(spacing:8,children:[
+            TextButton.icon(key:const Key('exam-filter-term'),onPressed:_busy?null:_chooseTerm,
+              icon:const Icon(Icons.filter_alt_outlined),label:Text(_t('Năm học / học kỳ','Academic year / term'))),
+            if(_academicYear!=null)TextButton(onPressed:_busy?null:(){setState((){_academicYear=null;_semester=null;});_load();},
+              child:Text(_t('Xem theo tháng','View by month'))),
+          ]),
+          if(_academicYear!=null)Text('$_academicYear · $_semester',style:Theme.of(context).textTheme.titleLarge)
+          else Row(children:[
             IconButton(onPressed:_busy?null:()=>_move(-1),icon:const Icon(Icons.chevron_left)),
-            Expanded(child:Text(DateFormat('MM/yyyy').format(_month),textAlign:TextAlign.center,
-              style:Theme.of(context).textTheme.titleLarge)),
+            Expanded(child:TextButton(onPressed:_busy?null:_chooseMonth,
+              child:Text(DateFormat('MM/yyyy').format(_month),textAlign:TextAlign.center,
+                style:Theme.of(context).textTheme.titleLarge))),
             IconButton(onPressed:_busy?null:()=>_move(1),icon:const Icon(Icons.chevron_right)),
           ]),
           if(_busy)const LinearProgressIndicator(),
           if(_failure!=null)Text(_failure!),
-          if(!_busy&&_failure==null&&_items.isEmpty&&_cursor==null)Text(_t('Chưa có lịch thi được công bố trong tháng này.',
-            'No exam has been published for this month.')),
+          if(!_busy&&_failure==null&&_items.isEmpty&&_cursor==null)Text(_t('Chưa có lịch thi được công bố trong phạm vi đã chọn.',
+            'No exam has been published for the selected period.')),
 
           for(final item in _items)Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(
             crossAxisAlignment:CrossAxisAlignment.start,children:[

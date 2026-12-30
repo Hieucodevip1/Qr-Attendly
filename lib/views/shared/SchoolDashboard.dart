@@ -270,7 +270,7 @@ class _SchoolDashboardState extends State<SchoolDashboard> with WidgetsBindingOb
       child:RefreshIndicator(onRefresh:_refresh.run,child:ListView(key:ValueKey('dashboard-page-${keys[_selected]}'),
         physics:const AlwaysScrollableScrollPhysics(),
         padding:EdgeInsets.fromLTRB(wide?32:16,24,wide?32:16,24),children:[
-          if(_hasInbox&&const [0,1,3].contains(_selected))
+          if(wide&&_hasInbox&&const [0,1,3].contains(_selected))
             Align(alignment:Alignment.centerRight,child:IconButton(tooltip:'workspaceRefresh'.tr,
               onPressed:()=>_refresh.run(),icon:const Icon(Icons.refresh))),
           ..._page(p),
@@ -380,6 +380,10 @@ class _SchoolDashboardState extends State<SchoolDashboard> with WidgetsBindingOb
       case 1:
         return [
           ..._heading(p, _scheduleTitle),
+          if(_hasInbox)Align(alignment:Alignment.centerRight,child:TextButton.icon(
+            key:const Key('schedule-exams'),icon:const Icon(Icons.event_note_outlined),
+            label:Text(examCalendarTitle),onPressed:()=>Navigator.of(context).push<void>(MaterialPageRoute(
+              builder:(_)=>ExamCalendarPage(uid:widget.accountUid,schoolId:widget.membership.schoolId,role:widget.membership.role,schoolName:widget.schoolName))))),
           if (RestApiConfig.configured)
             SchoolSchedulePanel(refresh:_refresh,uid: widget.accountUid, schoolId: widget.membership.schoolId,
               role: widget.membership.role, schoolName: widget.schoolName)

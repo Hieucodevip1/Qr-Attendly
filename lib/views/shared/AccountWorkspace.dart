@@ -489,6 +489,11 @@ class _AccountWorkspaceState extends State<AccountWorkspace> {
     }
   }
 
+  Future<void> _refreshWorkspace()async{
+    if(_loading||_busy||_schoolDetailsLoading||_autoOpening)return;
+    await _load();
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = AuthPalette.of(context);
@@ -502,7 +507,7 @@ class _AccountWorkspaceState extends State<AccountWorkspace> {
     final filtered=independent.where((m)=>(year.isEmpty||m.independentTerm!.academicYear==year)&&
       (_independentSemester.isEmpty||m.independentTerm!.semester==_independentSemester)).toList();
     return PopScope(canPop: !_busy, child: AuthShell(
-      showBack: false,workspace:true,
+      showBack: false,workspace:true,onRefresh:_refreshWorkspace,
       trailing: IconButton(
         onPressed: _busy || _loading ? null : _confirmSignOut,
         tooltip: 'signOut'.tr,
@@ -817,7 +822,7 @@ class _AccountWorkspaceState extends State<AccountWorkspace> {
               ),
             ],
           ),
-          OutlinedButton.icon(onPressed: _busy ? null : _load,
+          if(MediaQuery.sizeOf(context).width>=700)OutlinedButton.icon(onPressed: _busy ? null : _refreshWorkspace,
             style: OutlinedButton.styleFrom(foregroundColor: p.accent,
               side: BorderSide(color: p.border), minimumSize: const Size.fromHeight(46)),
             icon: const Icon(Icons.refresh), label: Text('workspaceRefresh'.tr)),

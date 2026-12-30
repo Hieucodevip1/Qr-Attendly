@@ -182,6 +182,7 @@ class _SchoolSchedulePanelState extends State<SchoolSchedulePanel> {
           key: ValueKey('${widget.schoolId}:${widget.role}:${data.weekStart ?? _weekOffset}'),
           schedule: data, schoolName: widget.schoolName, accountUid:widget.uid, todayOnly: widget.todayOnly,
           weekOffset: _weekOffset, onWeekChanged: _move,focusLessonId:widget.focusLessonId,
+          showManualRefresh:widget.refresh==null||MediaQuery.sizeOf(context).width>=700,
           onRefresh: _refresh,selectedDate:_selectedDate,onDateSelected:(date)=>_selectDate(date,data),
         );
         if(!stale)return panel;
