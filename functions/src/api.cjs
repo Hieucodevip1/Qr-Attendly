@@ -280,7 +280,7 @@ function createApiHandler({verifyToken, repository, onError = () => {}, performa
         }else await authorizeSchool(uid,schoolId,data.role);
         return res.status(200).json(await repository.announcements(uid,schoolId,action,data));
       }
-      const analyticsMatch=/^\/v1\/schools\/([a-z0-9][a-z0-9-]{0,39})\/analytics\/(meta|terms|report|policy)$/.exec(path);
+      const analyticsMatch=/^\/v1\/schools\/([a-z0-9][a-z0-9-]{0,39})\/analytics\/(meta|terms|report|policy|school-day|school-day-detail|school-classes)$/.exec(path);
       if(analyticsMatch){
         if(req.method!=='POST'){
           res.set('Allow','POST');

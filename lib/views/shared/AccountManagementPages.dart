@@ -99,7 +99,7 @@ class _SchoolMembersPageState extends State<SchoolMembersPage>{
   List<Map<String,dynamic>> _rows=[];
   String? _cursor,_errorText;
   bool _busy=false,_audit=false;
-  String _filter='';
+  String _filter='',_roleFilter='all';
   @override
   void initState(){super.initState();_load();}
   Future<void> _load({bool more=false})async{
@@ -110,7 +110,7 @@ class _SchoolMembersPageState extends State<SchoolMembersPage>{
       if(r['schoolId']!=widget.schoolId||r['items'] is! List)throw const FormatException('Invalid scope.');
       final rows=(r['items'] as List).map((v)=>Map<String,dynamic>.from(v as Map)).toList();
       if(mounted)setState((){_rows.addAll(rows);_cursor=r['nextCursor'] as String?;});
-    }catch(e){if(mounted)setState(()=>_errorText=_error(e));}
+    }catch(e){if(mounted)setState((){_rows=[];_cursor=null;_errorText=_error(e);});}
     finally{if(mounted)setState(()=>_busy=false);}
   }
   Future<void> _change(Map<String,dynamic> row,String action)async{
@@ -133,12 +133,18 @@ class _SchoolMembersPageState extends State<SchoolMembersPage>{
     SegmentedButton<bool>(segments:[ButtonSegment(value:false,label:Text('schoolMembersTitle'.tr)),ButtonSegment(value:true,label:Text('memberAudit'.tr))],
       selected:{_audit},onSelectionChanged:_busy?null:(v){setState(()=>_audit=v.first);_load();}),
     if(!_audit)...[
-      const SizedBox(height:12),TextField(onChanged:(v)=>setState(()=>_filter=v.trim().toLowerCase()),
+      const SizedBox(height:12),
+      Wrap(spacing:8,runSpacing:4,children:[
+        for(final role in ['all','student','lecturer'])ChoiceChip(
+          label:Text(role=='all'?profileText('Tất cả','All'):role=='student'?profileText('Sinh viên','Students'):profileText('Giảng viên','Lecturers')),
+          selected:_roleFilter==role,onSelected:(_)=>setState(()=>_roleFilter=role)),
+      ]),
+      const SizedBox(height:8),TextField(onChanged:(v)=>setState(()=>_filter=v.trim().toLowerCase()),
         decoration:InputDecoration(prefixIcon:const Icon(Icons.search),labelText:'memberFilterLoaded'.tr)),
     ],
     if(_busy)const LinearProgressIndicator(),
     if(_errorText!=null)Text(_errorText!,style:TextStyle(color:Theme.of(context).colorScheme.error)),
-    for(final r in _rows.where((v)=>_audit||_filter.isEmpty||'${v['name']} ${v['uid']} ${v['role']}'.toLowerCase().contains(_filter)))
+    for(final r in _rows.where((v)=>_audit||(_roleFilter=='all'||v['role']==_roleFilter)&&(_filter.isEmpty||'${v['name']} ${v['uid']} ${v['role']}'.toLowerCase().contains(_filter))))
       Card(child:_audit?ListTile(title:Text('${_state(r['previous'])} → ${_state(r['status'])}'),
         subtitle:Text('${r['targetUid']} · ${r['role']}\n${r['reason']}\n${_date(r['createdAt'])} · ${r['actorUid']}')):
         ListTile(title:Text((r['name'] as String? ?? '').isEmpty?'${r['uid']}':r['name'] as String),
@@ -149,6 +155,9 @@ class _SchoolMembersPageState extends State<SchoolMembersPage>{
             if(r['status']!='revoked')PopupMenuItem(value:'revoke',child:Text('memberAction_revoke'.tr)),
             if(r['status']!='active')PopupMenuItem(value:'restore',child:Text('memberAction_restore'.tr)),
           ]))),
+    if(!_audit&&_rows.isNotEmpty&&!_rows.any((v)=>(_roleFilter=='all'||v['role']==_roleFilter)&&
+      (_filter.isEmpty||'${v['name']} ${v['uid']} ${v['role']}'.toLowerCase().contains(_filter))))
+      Text(profileText('Không có thành viên phù hợp trong dữ liệu đã tải.','No matching members in loaded data.')),
     if(_cursor!=null)OutlinedButton(onPressed:_busy?null:()=>_load(more:true),child:Text('accountLoadMore'.tr)),
     if(!_busy&&_rows.isEmpty&&_errorText==null)Text('accountNoRows'.tr),
   ]));

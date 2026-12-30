@@ -167,6 +167,12 @@ function localBoundary(day, zone) {
   }
   return new Date(lo);
 }
+function dayWindow(now,zone,requestedDay) {
+  const day=requestedDay??localDay(now,zone);
+  const tomorrow=new Date(day+'T00:00:00Z');
+  tomorrow.setUTCDate(tomorrow.getUTCDate()+1);
+  return {day,from:localBoundary(day,zone),to:localBoundary(tomorrow.toISOString().slice(0,10),zone)};
+}
 function weekWindow(now,zone,offset) {
   const day=new Date(localDay(now,zone)+'T00:00:00Z');
   day.setUTCDate(day.getUTCDate()-((day.getUTCDay()+6)%7)+7*offset);
@@ -182,4 +188,4 @@ function parseImport(body) {
   }
   return {timeZone:body.timeZone,sessions:parseTable(body.csv)};
 }
-module.exports={TimetableError,parseImport,parseTable,parseDelimitedRows,parseIso,assertNoConflicts,validTimeZone,weekWindow,header,extendedHeader,metadataDto};
+module.exports={TimetableError,parseImport,parseTable,parseDelimitedRows,parseIso,assertNoConflicts,validTimeZone,weekWindow,dayWindow,header,extendedHeader,metadataDto};

@@ -26,8 +26,16 @@ Approved prototype (do not overwrite):
 - Roster: four real metrics, status filters, search, lazy list rendering; manual corrections and audit trail retain the existing permission and revision checks.
 - No API contract, production Firebase or private demo data changes.
 
+## Phase 4: school representative
+- V2 academic-data shortcut grid: members, course directory, whole-school daily timetable, examinations, import and synchronization. Oversight retains review, audit, announcements and reports.
+- Daily monitoring uses the school's time zone and canonical timetable. At most 15 lessons per request, with their current QR lock states; list cards never return QR payloads, GPS, student identities or per-student evidence. Cancelled lessons remain visible separately. A school-scoped aggregate count (present + late vs enrolled) loads only when requested, and a calendar date is available in the timetable (within one year of today). The four state metrics are for loaded lessons, not extrapolated school-wide counts. Refresh is explicit; no background polling.
+- Semester course directory reads up to 100 canonical timetable occurrences per request with grouping by explicit course and section. No speculative faculty, unique enrollment or “active now” status; show lesson/cancellation counts and label incomplete pages. Term catalog and paging are versioned.
+- Membership role/search filters act on loaded data, audit filters separate cancellation/makeup, integration status cards display real API metrics. Revoked/failed reads clear stale sensitive data.
+- New backend actions: analytics/school-day, analytics/school-day-detail, analytics/school-classes. They require the existing school-admin authorization plus repository grant recheck. No writes, permission relaxation, production Firebase deployment or private K46 seed changes.
+- Remaining design differences: whole-school timetable is paginated by selected day rather than a full weekly grid; faculty filter and distinct enrollment count need an authoritative faculty/course roster source. No invented data.
+
 ## Remaining V2 fidelity work
-- School representative and system administrator: detailed dashboards (live attendance monitoring, scope-aware metrics, audit views) and pixel-level refinements. Current sections route to existing authorized pages.
+- System administrator: detailed dashboard, scope-aware metrics, system controls and audit views. School representative: weekly grid, authoritative faculty mapping and visual device QA.
 - Student/lecturer: additional class workflow details, cross-school class directory (the current version is scoped to the selected school), and pixel-level refinements against the prototype. QR camera/expiry and physical-device legibility still require actual-device acceptance.
 - Prototype-only features (personal QR, timer, random grouping, device/security settings) must be implemented and authorized separately before showing real actions. No fake metrics or mock actions in the app.
 - Validate both themes, Vietnamese/English, small Android screens, Windows layout, and all roles with the existing private K46 emulator fixture. Use only synthetic material for CI. Do not publish private demo data.

@@ -326,7 +326,7 @@ class QrApiClient {
   Future<Map<String,dynamic>> attendanceAnalytics({required String schoolId,required String role,
     required String action,Map<String,dynamic> data=const {}})async{
     if(!RegExp(r'^[a-z0-9][a-z0-9-]{0,39}$').hasMatch(schoolId)||
-      !['student','lecturer','school_admin'].contains(role)||!['meta','terms','report','policy'].contains(action)||
+      !['student','lecturer','school_admin'].contains(role)||!['meta','terms','report','policy','school-day','school-day-detail','school-classes'].contains(action)||
       data.containsKey('role'))throw const QrApiException('INVALID_SCOPE');
     final result=await _notificationPost('/v1/schools/$schoolId/analytics/$action',{'role':role,...data});
     if(result['schoolId']!=schoolId||result['role']!=role)throw const FormatException('Invalid analytics scope.');

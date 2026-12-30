@@ -284,3 +284,66 @@ test('isolated fixed-term membership uses configured academic dates rather than 
   const found=await run(a,'terms',{role:'student'});
   assert.deepEqual(found.termWindows,[{term,kind:'configured',firstDay:'2026-08-24',lastDay:'2027-01-24'}]);
 });
+
+test('school day is scoped, local-time aware, bounded, and exposes only aggregate metadata',async()=>{
+  const {docs,lesson,round,run,db}=fixture();
+  docs.set(base+'/api_config/schedule',{mode:'manual',timeZone:'Asia/Ho_Chi_Minh'});
+  const today={startAt:new Date('2026-12-27T17:00:00Z'),endAt:new Date('2026-12-28T04:00:00Z')};
+  lesson('prior',{startAt:new Date('2026-12-27T16:59:00Z'),endAt:new Date('2026-12-27T18:00:00Z')});
+  lesson('next',{startAt:new Date('2026-12-28T17:00:00Z'),endAt:new Date('2026-12-28T18:00:00Z')});
+  for(const id of ['open','expired','closed','not-open','broken','cancelled'])lesson(id,{...today,...(id==='cancelled'?{status:'cancelled'}:{})});
+  for(const [id,state,expiresAt] of [['open','open',new Date(stamp+60000)],['expired','open',new Date(stamp-1)],['closed','closed',new Date(stamp+60000)]]){
+    const ref=round(id,{[a]:'present',[b]:'late'},{state,expiresAt,secret:'private-round-secret'});
+    docs.set(base+'/attendance_locks/'+id,{sessionId:ref.split('/').at(-1)});
+  }
+  docs.set(base+'/attendance_locks/broken',{sessionId:'missing'});
+  for(let i=0;i<12;i++)lesson('normal-'+i,{...today,startAt:new Date(stamp+i*1000),endAt:new Date(stamp+3600000)});
+  const params={role:'school_admin'};
+  const first=await run('rep','school-day',params);
+  assert.equal(first.day,'2026-12-28');assert.equal(first.today,first.day);
+  assert.equal(first.lessons.length,15);assert.ok(first.nextCursor);
+  const continuation={...params,cursor:first.nextCursor,day:first.day,version:first.version};
+  const second=await run('rep','school-day',continuation);
+  assert.equal(second.lessons.length,3);assert.equal(second.nextCursor,null);
+  const rows=[...first.lessons,...second.lessons];
+  assert.equal(new Set(rows.map(l=>l.lessonId)).size,18);
+  assert.equal(rows[0].startTime,'00:00');
+  const status=Object.fromEntries(rows.map(l=>[l.lessonId,l.status]));
+  assert.deepEqual([status.open,status.expired,status.closed,status['not-open'],status.broken,status.cancelled],
+    ['open','closed','closed','not_open','needs_review','cancelled']);
+  assert.ok(!rows.some(l=>['prior','next'].includes(l.lessonId)));
+  for(const secret of ['private-round-secret','studentUids','lecturerUid','sessionId','alice','bob','counts'])
+    assert.equal(JSON.stringify(rows).includes(secret),false);
+  const detail=await run('rep','school-day-detail',{...params,lessonId:'open',day:first.day,version:first.version});
+  assert.equal(detail.studentCount,2);assert.equal(detail.counts.present,1);assert.equal(detail.counts.late,1);
+  assert.equal(detail.rows,undefined);assert.equal(detail.studentUids,undefined);
+  await assert.rejects(async()=>run(a,'school-day',{role:'student'}),code('INVALID_ANALYTICS_REQUEST'));
+  await assert.rejects(run('root','school-day',params),code('SCHOOL_ADMIN_REQUIRED'));
+  await assert.rejects(createAttendanceAnalyticsRepository(db,clock)('rep','school-b','school-day',params),code('SCHOOL_ADMIN_REQUIRED'));
+  await assert.rejects(run('rep','school-day',{...continuation,cursor:'prior'}),code('ANALYTICS_CHANGED'));
+  await assert.rejects(run('rep','school-day',{...continuation,day:'2026-12-27'}),code('ANALYTICS_CHANGED'));
+  await assert.rejects(run('rep','school-day',{...params,date:'2026-02-30'}),code('INVALID_ANALYTICS_REQUEST'));
+  await assert.rejects(run('rep','school-day-detail',{...params,lessonId:'cancelled',day:first.day,version:first.version}),code('LESSON_UNAVAILABLE'));
+  const historical=await run('rep','school-day',{...params,date:'2026-12-27'});
+  assert.deepEqual(historical.lessons.map(l=>l.lessonId),['prior']);
+  docs.delete('users/rep/school_admins/'+schoolId);
+  await assert.rejects(run('rep','school-day',params),code('SCHOOL_ADMIN_REQUIRED'));
+  await assert.rejects(run('rep','school-day-detail',{...params,lessonId:'open',day:first.day,version:first.version}),code('SCHOOL_ADMIN_REQUIRED'));
+});
+
+test('school course directory pages schedule metadata without student attendance or identity',async()=>{
+  const {lesson,round,run}=fixture();
+  for(let i=0;i<105;i++)lesson('directory-'+i,{sectionCode:i<101?'SECTION-A':'SECTION-B',...(i===2?{status:'cancelled'}:{})});
+  round('directory-0',{[a]:'present'});
+  const params={role:'school_admin',term};
+  const first=await run('rep','school-classes',params);
+  assert.equal(first.scanned,100);assert.ok(first.nextCursor);
+  const second=await run('rep','school-classes',{...params,cursor:first.nextCursor,version:first.version});
+  assert.equal(second.scanned,5);assert.equal(second.nextCursor,null);
+  const all=[...first.classes,...second.classes];
+  assert.equal(all.reduce((n,g)=>n+g.lessons,0),104);assert.equal(all.reduce((n,g)=>n+g.cancelled,0),1);
+  assert.ok(all.every(g=>!('counts'in g)&&!('students'in g)));
+  assert.equal(JSON.stringify(all).includes('alice'),false);
+  await assert.rejects(async()=>run(a,'school-classes',{role:'student',term}),code('INVALID_ANALYTICS_REQUEST'));
+  await assert.rejects(run('rep','school-classes',{...params,cursor:first.nextCursor,version:'999'}),code('ANALYTICS_CHANGED'));
+});

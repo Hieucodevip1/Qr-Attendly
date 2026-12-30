@@ -17,6 +17,8 @@ import 'package:qr_attendly/views/shared/SchoolApiSyncPage.dart';
 import 'package:qr_attendly/views/shared/AccountManagementPages.dart';
 import 'package:qr_attendly/views/shared/OperationsStatusPage.dart';
 import 'package:qr_attendly/views/shared/AttendanceAnalyticsPage.dart';
+import 'package:qr_attendly/views/shared/SchoolAttendanceMonitorPage.dart';
+import 'package:qr_attendly/views/shared/SchoolCourseDirectoryPage.dart';
 import 'package:qr_attendly/views/shared/UserProfilePage.dart';
 import 'package:qr_attendly/views/shared/WorkspaceLayout.dart';
 import 'package:qr_attendly/views/shared/LessonChangePages.dart';
@@ -194,7 +196,7 @@ class _ManagementWorkspace extends StatefulWidget {
 class _ManagementWorkspaceState extends State<_ManagementWorkspace> {
   int _selected = 0;
   bool get _platform => widget.schoolId == null;
-  String get _scope => widget.schoolName ?? profileText('Hệ thống đa trường','Multi-school platform');
+  String get _scope => widget.schoolName ?? widget.schoolId ?? profileText('Hệ thống đa trường','Multi-school platform');
   String _t(String vi, String en) => profileText(vi, en);
 
   Future<void> _open(Widget page) async {
@@ -232,35 +234,48 @@ class _ManagementWorkspaceState extends State<_ManagementWorkspace> {
     }
   }
 
+  Widget _schoolSchedule() => SchoolAttendanceMonitorPage(uid:widget.uid,schoolId:widget.schoolId!,
+    schoolName:_scope,scheduleMode:true);
+  Widget _schoolDataTools() {
+    final school=widget.schoolId!, name=_scope;
+    return WorkspaceShortcutGroup(title:_t('Dữ liệu học vụ','Academic data'),shortcuts:[
+      if(RestApiConfig.configured)...[
+        WorkspaceShortcut(icon:Icons.groups_outlined,title:_t('Thành viên','Members'),
+          onTap:()=>_open(SchoolMembersPage(uid:widget.uid,schoolId:school,schoolName:name))),
+        WorkspaceShortcut(icon:Icons.menu_book_outlined,title:_t('Học phần','Courses'),
+          onTap:()=>_open(SchoolCourseDirectoryPage(uid:widget.uid,schoolId:school,schoolName:name,
+            onSchedule:()=>_open(_schoolSchedule())))),
+        WorkspaceShortcut(icon:Icons.calendar_month_outlined,title:_t('Lịch học','Timetable'),
+          onTap:()=>_open(_schoolSchedule())),
+        WorkspaceShortcut(icon:Icons.event_note_outlined,title:examCalendarTitle,
+          onTap:()=>_open(ExamCalendarPage(uid:widget.uid,schoolId:school,role:'school_admin',schoolName:name))),
+      ],
+      WorkspaceShortcut(icon:Icons.upload_file_rounded,title:_t('Nhập dữ liệu','Import data'),
+        onTap:()=>_open(SchoolTimetableAdmin(uid:widget.uid,schoolId:school,schoolName:name))),
+      if(RestApiConfig.configured)
+        WorkspaceShortcut(icon:Icons.sync_rounded,title:_t('Đồng bộ','Sync'),
+          onTap:()=>_open(SchoolApiSyncPage(uid:widget.uid,schoolId:school,schoolName:name))),
+    ]);
+  }
   List<Widget> _schoolPage(int page) {
-    final school = widget.schoolId!, name = widget.schoolName ?? school;
+    final school = widget.schoolId!, name = _scope;
     switch (page) {
       case 1: return [
-        if (RestApiConfig.configured)
-          _card(Icons.groups_outlined, 'schoolMembersTitle'.tr,
-            SchoolMembersPage(uid: widget.uid, schoolId: school, schoolName: name), primary: true),
         _card(Icons.fact_check_outlined, 'reviewSchools'.tr, _ReviewSchools(school: school)),
-        _card(Icons.calendar_month_outlined, 'ttAdmin'.tr,
-          SchoolTimetableAdmin(uid: widget.uid, schoolId: school, schoolName: name)),
         if (RestApiConfig.configured) ...[
           _card(Icons.warning_amber_rounded, _t('Lịch cần kiểm tra','Schedule review'),
             TimetableReviewPage(uid: widget.uid, schoolId: school, role: 'school_admin')),
-          _card(Icons.sync_rounded, 'schoolApiTitle'.tr,
-            SchoolApiSyncPage(uid: widget.uid, schoolId: school, schoolName: name)),
-          _card(Icons.event_note_outlined, examCalendarTitle,
-            ExamCalendarPage(uid: widget.uid, schoolId: school, role: 'school_admin', schoolName: name)),
+          _card(Icons.history_rounded, 'lessonChangeAudit'.tr,
+            LessonChangeAuditPage(uid:widget.uid,schoolId:school,schoolName:name),
+            description:_t('Báo nghỉ, học bù, thay đổi','Cancellations, makeups and changes')),
+          WorkspaceActionCard(icon:Icons.bar_chart_rounded,title:'analyticsTitle'.tr,
+            onTap:()=>setState(()=>_selected=3)),
+          _card(Icons.campaign_outlined, announcementTitle,
+            SchoolAnnouncementsPage(uid:widget.uid,schoolId:school,role:'school_admin',schoolName:name)),
         ],
-      ];
-      case 2: return [
-        if (RestApiConfig.configured)
-          _card(Icons.fact_check_outlined, _t('Chuyên cần của trường','School attendance'),
-            AttendanceAnalyticsPage(uid: widget.uid, schoolId: school, role: 'school_admin', schoolName: name),
-            description: _t('Xem dữ liệu chuyên cần theo phạm vi được cấp.', 'View attendance in the authorized scope.'), primary: true),
       ];
       case 3: return [
         if (RestApiConfig.configured) ...[
-          _card(Icons.bar_chart_rounded, 'analyticsTitle'.tr,
-            AttendanceAnalyticsPage(uid: widget.uid, schoolId: school, role: 'school_admin', schoolName: name), primary: true),
           _card(Icons.history_rounded, 'lessonChangeAudit'.tr,
             LessonChangeAuditPage(uid: widget.uid, schoolId: school, schoolName: name)),
           _card(Icons.campaign_outlined, announcementTitle,
@@ -308,7 +323,8 @@ class _ManagementWorkspaceState extends State<_ManagementWorkspace> {
             WorkspaceShortcut(icon: icons[i], title: labels[i], onTap: () => setState(() => _selected = i)),
         ]),
         const SizedBox(height: 20),
-        WorkspaceActionSection(title: _t('Công việc quản lý','Management tasks'),
+        if(!_platform)...[_schoolDataTools(),const SizedBox(height:20)],
+        WorkspaceActionSection(title: _platform?_t('Công việc quản lý','Management tasks'):_t('Kiểm soát','Oversight'),
           children: _platform ? _platformPage(1) : _schoolPage(1)),
       ] else if (_selected == 4) ...[
         if (RestApiConfig.configured)...[
@@ -318,6 +334,9 @@ class _ManagementWorkspaceState extends State<_ManagementWorkspace> {
         const SizedBox(height: 12),
         WorkspaceActionCard(icon: Icons.swap_horiz_rounded, title: _t('Đổi không gian làm việc','Switch workspace'),
           onTap: () => Navigator.of(context).pop()),
+      ] else if(!_platform&&_selected==1)...[
+        _schoolDataTools(),const SizedBox(height:20),
+        WorkspaceActionSection(title:_t('Kiểm soát','Oversight'),children:actions),
       ] else if (actions.isEmpty)
         Text('dashboardNotConnected'.tr, style: TextStyle(color: p.muted))
       else
@@ -325,7 +344,28 @@ class _ManagementWorkspaceState extends State<_ManagementWorkspace> {
     ];
     final wide = WorkspaceLayout.wideNavigation(MediaQuery.sizeOf(context).width,
       MediaQuery.textScalerOf(context).scale(1));
-    final content = WorkspaceDetailList(children: children);
+    final Widget content = !_platform&&RestApiConfig.configured&&_selected==2
+      ? SchoolAttendanceMonitorPage(key:ValueKey('school-day-${widget.schoolId}'),
+          uid:widget.uid,schoolId:widget.schoolId!,schoolName:_scope,embedded:true,
+          onReports:()=>setState(()=>_selected=3))
+      : !_platform&&RestApiConfig.configured&&_selected==3
+        ? AttendanceAnalyticsPage(key:ValueKey('school-report-${widget.schoolId}'),
+            uid:widget.uid,schoolId:widget.schoolId!,role:'school_admin',schoolName:_scope,embedded:true,
+            header:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+              Text(_t('Báo cáo chuyên cần','Attendance reports'),
+                style:TextStyle(color:p.ink,fontSize:23,fontWeight:FontWeight.w800)),
+              Text(_scope,style:TextStyle(color:p.muted)),
+              const SizedBox(height:12),
+              WorkspaceShortcutGroup(title:_t('Công cụ báo cáo','Reporting tools'),shortcuts:[
+                WorkspaceShortcut(icon:Icons.history_rounded,title:'lessonChangeAudit'.tr,
+                  onTap:()=>_open(LessonChangeAuditPage(uid:widget.uid,schoolId:widget.schoolId!,schoolName:_scope))),
+                WorkspaceShortcut(icon:Icons.campaign_outlined,title:announcementTitle,
+                  onTap:()=>_open(SchoolAnnouncementsPage(uid:widget.uid,schoolId:widget.schoolId!,schoolName:_scope,role:'school_admin'))),
+                WorkspaceShortcut(icon:Icons.support_agent_rounded,title:portalAssistantTitle,
+                  onTap:()=>_open(PortalAssistantPage(uid:widget.uid,schoolId:widget.schoolId!,schoolName:_scope))),
+              ]),
+            ]))
+        : WorkspaceDetailList(children: children);
     return Scaffold(backgroundColor: p.background,
       appBar: AppBar(title: Text('QR Attendly')),
       body: wide ? Row(children: [

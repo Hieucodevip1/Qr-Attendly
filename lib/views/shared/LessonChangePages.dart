@@ -161,6 +161,7 @@ class LessonChangeAuditPage extends StatefulWidget{
 class _LessonChangeAuditPageState extends State<LessonChangeAuditPage>{
   final rows=<Map<String,dynamic>>[];
   String? cursor,error;
+  String filter='all';
   bool busy=false;
   @override
   void initState(){super.initState();load();}
@@ -180,7 +181,7 @@ class _LessonChangeAuditPageState extends State<LessonChangeAuditPage>{
         throw const FormatException('Invalid audit response.');
       if(!mounted)return;
       setState((){if(!more)rows.clear();rows.addAll(raw.cast<Map<String,dynamic>>());cursor=next as String?;});
-    }catch(e){if(mounted)setState(()=>error=_changeError(e));}
+    }catch(e){if(mounted)setState((){rows.clear();cursor=null;error=_changeError(e);});}
     finally{client?.close();if(mounted)setState(()=>busy=false);}
   }
   String timestamp(Object? value){
@@ -196,10 +197,19 @@ class _LessonChangeAuditPageState extends State<LessonChangeAuditPage>{
         child:ListView(padding:const EdgeInsets.all(20),children:[
           Text(widget.schoolName,style:TextStyle(color:p.accent,fontWeight:FontWeight.w700)),
           Text('apiScheduleDeviceTime'.tr,style:TextStyle(color:p.muted)),
+          const SizedBox(height:12),
+          Wrap(spacing:8,runSpacing:4,children:[
+            for(final action in ['all','cancel','makeup'])ChoiceChip(
+              label:Text(action=='all'?(Get.locale?.languageCode=='vi'?'Tất cả':'All'):
+                (action=='makeup'?'lessonMakeup':'lessonCancelled').tr),
+              selected:filter==action,onSelected:(_)=>setState(()=>filter=action)),
+          ]),
           if(busy)const LinearProgressIndicator(),
           if(error!=null)Text(error!,style:const TextStyle(color:Colors.red)),
           if(rows.isEmpty&&!busy&&error==null)Text('lessonChangeAuditEmpty'.tr),
-          for(final row in rows)if(row['lesson'] is Map)Card(child:Padding(padding:const EdgeInsets.all(14),
+          if(rows.isNotEmpty&&!rows.any((r)=>filter=='all'||r['action']==filter))
+            Text(Get.locale?.languageCode=='vi'?'Không có nhật ký phù hợp trong dữ liệu đã tải.':'No matching entries in loaded data.'),
+          for(final row in rows)if(row['lesson'] is Map&&(filter=='all'||row['action']==filter))Card(child:Padding(padding:const EdgeInsets.all(14),
             child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
               Text((row['action']=='makeup'?'lessonMakeup':'lessonCancelled').tr,
                 style:TextStyle(color:p.accent,fontWeight:FontWeight.w800)),

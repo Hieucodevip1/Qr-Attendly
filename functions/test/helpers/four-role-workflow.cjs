@@ -124,6 +124,20 @@ async function runFourRoleWorkflow({request,now,check=()=>{},direct=async()=>{}}
   const opened=await attendance('open',teacher,settings);
   assert.equal(opened.active,true);assert.equal(opened.secret,undefined);
   await direct('deny-secret-round',student,opened.sessionId);
+  const schoolDayRequest={role:'school_admin'};
+  // Use the scheduled occurrence's school-local date (robust if the test runs
+  // across midnight while the active lesson started yesterday).
+  const live=studentSchedule.items.find(x=>x.id==='demo-01');
+  const localParts=new Intl.DateTimeFormat('en-CA',{timeZone:studentSchedule.timeZone,year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date(live.startAt));
+  const part=type=>localParts.find(p=>p.type===type).value;
+  const liveDay=part('year')+'-'+part('month')+'-'+part('day');
+  const dayBody={...schoolDayRequest,date:liveDay};
+  const monitored=await post(prefix+'/analytics/school-day',rep,dayBody);
+  assert.equal(monitored.lessons.find(x=>x.lessonId==='demo-01').status,'open');
+  assert.ok(!JSON.stringify(monitored.lessons).includes(opened.sessionId));
+  await post(prefix+'/analytics/school-day',student,schoolDayRequest,403);
+  await post(other+'/analytics/school-day',rep,schoolDayRequest,403);
+
   async function scan(actor,overrides={},expected=200){
     // The QR rotates every 20s; retry only an expired QR, not a policy failure.
     for(let i=0;i<3;i++){
@@ -142,6 +156,13 @@ async function runFourRoleWorkflow({request,now,check=()=>{},direct=async()=>{}}
   assert.equal(receipt.status,'present');
   assert.equal((await scan(student)).alreadyRecorded,true);
   await attendance('close',teacher,{lessonId:'demo-01',sessionId:opened.sessionId});
+  const closedDay=await post(prefix+'/analytics/school-day',rep,dayBody);
+  assert.equal(closedDay.lessons.find(x=>x.lessonId==='demo-01').status,'closed');
+  const countDay=await post(prefix+'/analytics/school-day-detail',rep,{...schoolDayRequest,
+    day:closedDay.day,version:closedDay.version,lessonId:'demo-01'});
+  assert.equal(countDay.counts.present,1);assert.equal(countDay.rows,undefined);
+  check('School-day monitor scoped reads, real open/closed state and aggregate-only check-ins');
+
   const records=await attendance('records-lesson',teacher,{lessonId:'demo-01'});
   assert.equal(records.students.find(r=>r.studentUid===student).status,'present');
   await attendance('records-lesson',student,{lessonId:'demo-01'},403);
@@ -171,6 +192,9 @@ async function runFourRoleWorkflow({request,now,check=()=>{},direct=async()=>{}}
   const inbox=await notify('list',student,{role:'student'});
   for(const type of ['leave_approved','lesson_cancelled','makeup_scheduled'])assert.ok(inbox.items.some(x=>x.type===type),type);
   const terms=await post(prefix+'/analytics/terms',rep,{role:'school_admin'});
+  const courseDirectory=await post(prefix+'/analytics/school-classes',rep,{role:'school_admin',term:terms.terms[0],version:terms.version});
+  assert.ok(courseDirectory.classes.length>0);assert.equal(courseDirectory.classes[0].students,undefined);
+
   assert.ok(terms.terms.length);
   await post(prefix+'/analytics/policy',student,{role:'school_admin',warningPercent:85},403);
   assert.equal((await post(prefix+'/analytics/policy',rep,{role:'school_admin',warningPercent:85})).warningPercent,85);
