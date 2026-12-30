@@ -7,6 +7,8 @@ const path = require('node:path');
 const p = require('../src/staging-policy.cjs');
 const t = require('../../tools/staging.cjs');
 const {fixturePlan} = require('../scripts/seed-staging.cjs');
+const {createStageSemester}=require('../scripts/staging-semester-plan.cjs');
+const android=require('../../tools/staging-android.cjs');
 const id = 'qr-attendly-stg-ci01';
 const env = {QR_STAGING_PROJECT_ID:id,GCLOUD_PROJECT:id,FIREBASE_CONFIG:JSON.stringify({projectId:id})};
 const actor = {uid:'stg-student',aud:id,email:'student@example.test',email_verified:true,qr_staging_tester:true};
@@ -88,6 +90,78 @@ test('fixture plan contains five synthetic actors, isolated memberships and cano
   assert(plan.documents.some(d=>d.data.lecturerUid==='stg-lecturer'));
   assert(!JSON.stringify(plan).includes('demo-api-student'));
 });
+test('anonymous semester fixture has 36 invited actors, full synthetic schedule and bounded batches', ()=>{
+  const now=new Date('2026-12-30T07:00:00+07:00');
+  const plan=createStageSemester(fixturePlan(now),now);
+  assert.equal(plan.users.length,36);
+  assert.equal(plan.semesterSessions,1800);
+  assert.equal(plan.termWeeks,22);
+  assert(plan.documents.length>7000&&plan.documents.length<10000);
+  assert(plan.users.every(u=>p.isTester({...actor,uid:u.uid,email:u.email},id)));
+  const docs=new Map(plan.documents.map(d=>[d.path,d.data]));
+  assert.equal(docs.size,plan.documents.length);
+  const school=docs.get('schools/demo-k46-school');
+  assert.equal(school.kind,'personal_demo');
+  assert.equal(school.termWeeks,22);
+  assert.equal(school.termStartAt.toISOString(),'2026-08-23T17:00:00.000Z');
+  const canonical=plan.documents.filter(d=>d.path.startsWith('schools/demo-k46-school/timetable_sessions/'));
+  assert.equal(canonical.length,1800);
+  for(const {path,data} of canonical){
+    const lesson=path.split('/').at(-1);
+    assert.equal(data.studentUids.length,2);
+    for(const [member,role] of [[data.lecturerUid,'lecturer'],...data.studentUids.map(u=>[u,'student'])]){
+      assert.equal(docs.get('users/'+member+'/memberships/'+role+'__demo-k46-school').status,'active');
+      assert(docs.has('schools/demo-k46-school/schedule_views/'+member+'/roles/'+role+'/sessions/'+lesson));
+    }
+  }
+  assert(docs.has('users/stg-admin/school_admins/demo-k46-school'));
+  assert(!docs.has('users/stg-outsider/memberships/student__demo-k46-school'));
+  const future=new Date('2028-03-20T10:00:00+07:00');
+  const rolling=createStageSemester(fixturePlan(future),future).documents.find(d=>d.path==='schools/demo-k46-school').data;
+  assert(rolling.termStartAt<future&&rolling.termEndAt>future);
+});
+test('Android staging config binds exact package, project, Firebase SDK app and debug arguments',()=>{
+  const valid=android.offlineConfig();
+  const normalized=android.normalize(id,valid);
+  assert.equal(normalized.native.client[0].client_info.android_client_info.package_name,android.packageId);
+  assert(android.buildArgs(valid,id).includes('--debug'));
+  assert(android.buildArgs(valid,id).includes('--dart-define=QR_STAGING=true'));
+  assert.throws(()=>android.normalize('qr-attendly',valid));
+  assert.throws(()=>android.normalize(id,{...valid,type:'service_account',private_key:'not permitted'}));
+  assert.throws(()=>android.normalize('qr-attendly-stg-ci02',valid));
+  for(const changed of ['web','bad-package','wrong-key','mixed-sender']){
+    const raw=structuredClone(valid),client=raw.client[0];
+    if(changed==='web')client.client_info.mobilesdk_app_id='1:123456789012:web:abcdef';
+    if(changed==='bad-package')client.client_info.android_client_info.package_name='com.example.qrattend';
+    if(changed==='wrong-key')client.api_key[0].current_key='wrong';
+    if(changed==='mixed-sender')raw.project_info.project_number='999999999999';
+    assert.throws(()=>android.normalize(id,raw));
+  }
+  assert.throws(()=>android.parse(['ci-apk'],{}));
+  assert.throws(()=>android.parse(['env-apk'],{CI:'true',QR_STAGING_PROJECT_ID:'qr-attendly',QR_STAGING_ANDROID_CONFIG:JSON.stringify(valid)}));
+  assert.equal(android.parse(['env-apk'],{CI:'true',QR_STAGING_PROJECT_ID:id,QR_STAGING_ANDROID_CONFIG:JSON.stringify(valid)}).id,id);
+});
+test('Android staging prep is reversible and will never overwrite existing config',()=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'qr-stage-android-test-'));
+  try{
+    fs.mkdirSync(path.join(dir,'lib'));
+    fs.mkdirSync(path.join(dir,'android/app'),{recursive:true});
+    const valid=android.offlineConfig();
+    assert.throws(()=>android.prepare(dir,id,valid,{QR_PRODUCTION_PROJECT_ID:'production'}));
+    const original=path.join(dir,'android/app/google-services.json');
+    fs.writeFileSync(original,'production config');
+    assert.throws(()=>android.prepare(dir,id,valid,{}));
+    assert.equal(fs.readFileSync(original,'utf8'),'production config');
+    fs.unlinkSync(original);
+    const clean=android.prepare(dir,id,valid,{});
+    const config=path.join(dir,'android/app/src/debug/google-services.json');
+    assert.equal(JSON.parse(fs.readFileSync(config,'utf8')).project_info.project_id,id);
+    assert.throws(()=>android.prepare(dir,id,valid,{}));
+    clean();
+    assert(!fs.existsSync(config));
+    assert(!fs.existsSync(path.join(dir,'lib/firebase_options.dart')));
+  }finally{fs.rmSync(dir,{recursive:true,force:true});}
+});
 test('bundle includes only staging entrypoint and replaces production web push', () => {
   const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'qr-stage-test-'));
   try {
@@ -104,6 +178,11 @@ test('bundle includes only staging entrypoint and replaces production web push',
     const files=fs.readdirSync(path.join(tmp,'output','functions'));
     assert.deepEqual(files.sort(),['.env.'+id,'package-lock.json','package.json','src','staging-index.cjs'].sort());
     assert.equal(JSON.parse(fs.readFileSync(path.join(tmp,'output/functions/package.json'))).main,'staging-index.cjs');
+    fs.mkdirSync(path.join(tmp,'backend'));
+    t.makeBackendBundle(tmp,path.join(tmp,'backend'),id);
+    assert(!JSON.parse(fs.readFileSync(path.join(tmp,'backend/firebase.json'))).hosting);
+    assert(!fs.existsSync(path.join(tmp,'backend/web')));
+    assert.equal(t.parseArgs(['backend-prepare','--project',id,'--confirm-project',id]).id,id);
   } finally {fs.rmSync(tmp,{recursive:true,force:true});}
 });
 test('smoke checks fixed URL, project identity, worker state and auth rejection', async () => {

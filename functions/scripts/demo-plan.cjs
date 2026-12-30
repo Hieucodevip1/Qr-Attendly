@@ -120,4 +120,4 @@ function buildScheduleDemo(raw,now=new Date()){
     documents:documents(id,raw.schoolName+' (Demo)',accounts,sessions,now,{fingerprint,term})};
 }
 
-module.exports={projectId,password,users,schoolId,buildSyntheticDemo,buildScheduleDemo};
+module.exports={projectId,password,users,schoolId,buildSyntheticDemo,buildScheduleDemo,documents};

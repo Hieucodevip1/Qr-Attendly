@@ -1,6 +1,6 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart' show FirebaseFirestore;
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show kIsWeb, kDebugMode, defaultTargetPlatform, TargetPlatform;
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
@@ -107,6 +107,10 @@ void main() async {
         application: StagingConfig.appId,
         sender: StagingConfig.senderId,
         web: kIsWeb,
+        android: !kIsWeb && defaultTargetPlatform == TargetPlatform.android,
+        debug: kDebugMode,
+        androidLocalDemo: AndroidDeviceDemo.requested,
+        production: ProductionRelease.enabled,
         strict: AccountV2.strict,
         localDemo: RestApiConfig.localDemo,
         configuredBase: RestApiConfig.configuredBase,
@@ -118,10 +122,10 @@ void main() async {
         projectId: StagingConfig.projectId,
         authDomain: '${StagingConfig.projectId}.firebaseapp.com',
       ));
-      if (Firebase.app().options.projectId != StagingConfig.projectId ||
-          Firebase.app().options.appId != StagingConfig.appId) {
-        throw StateError('Unexpected staging project.');
-      }
+      final options = Firebase.app().options;
+      StagingConfig.verifyFirebase(project: options.projectId,
+        application: options.appId, key: options.apiKey,
+        sender: options.messagingSenderId);
     } else if (RestApiConfig.localDemo) {
       // Native mode is separately guarded and uses a different Android package.
       if ((!kIsWeb && !AndroidDeviceDemo.requested) || !AccountV2.enabled) {

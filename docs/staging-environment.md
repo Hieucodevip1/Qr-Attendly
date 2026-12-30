@@ -1,14 +1,16 @@
 # Staging kín — QR Attendly
 
+Android Staging qua Internet và bộ dữ liệu ẩn danh mở rộng: xem [Android Staging QA](android-staging-qa.md). Không dùng bộ K46 riêng trên cloud.
+
 ## Phạm vi
 - Nhánh `feature/staging-environment`, tích hợp vào `dev` khi CI xanh. Không triển khai từ `main`, không thay đổi `firebase.json` production.
 - Môi trường Web riêng, Firebase Auth/Firestore/Hosting/Functions riêng. Project ID bắt buộc dạng `qr-attendly-stg-<4–14 ký tự chữ thường hoặc số>`; ví dụ minh họa `qr-attendly-stg-ci01` **không phải project đã tạo**.
 - Strict Account V2, API `qrStageApi` tại asia-southeast1, tối đa 2 instances. Chỉ cấp truy cập cho tài khoản giả lập được mời (UID `stg-...`, email `@example.test` đã xác minh, custom claim `qr_staging_tester: true`). API cũng kiểm tra token bị thu hồi và project; Firestore áp rule strict có thêm lớp kiểm tra tester. Hosting công khai chỉ chứa mã ứng dụng, không chứa dữ liệu riêng.
 - Không có FCM/scheduled workers, đồng bộ API trường, xóa tài khoản tự động, mã đăng nhập demo trường, Google/phone/recovery email trên màn đăng nhập. Firebase web messaging service worker bị vô hiệu hóa chỉ trong bản build staging. Chức năng inbox và các API nghiệp vụ vẫn có thể kiểm thử. Không dùng thông tin sinh viên/giảng viên thật hoặc lịch cá nhân đã nhập demo local.
-- Chưa chứng nhận khả năng tải trên cloud, chưa kiểm thử Android/iOS, QR camera trên thiết bị thật, FCM, SMS hoặc tích hợp trường thực tế.
+- Chưa chứng nhận khả năng tải trên cloud, chưa kiểm thử Android/iOS trên cloud thật, QR camera trên thiết bị thật, FCM, SMS hoặc tích hợp trường thực tế.
 
 ## Chuẩn bị thủ công (người quản trị Firebase)
-1. Tạo **project mới, trống**, theo mẫu trên. Không chọn project `qr-attendly`. Chọn region Firestore sau khi xem xét yêu cầu lưu trú dữ liệu; API chạy Singapore. Không bật Google/Phone/OIDC hay email gửi thật. Bật Email/Password và tạo Web app của project staging; tạo Firestore default database. Không ghi dữ liệu thật.
+1. Tạo **project mới, trống**, theo mẫu trên. Không chọn project `qr-attendly`. Chọn region Firestore sau khi xem xét yêu cầu lưu trú dữ liệu; API chạy Singapore. Không bật Google/Phone/OIDC hay email gửi thật. Bật Email/Password và tạo Web app của project staging nếu triển khai Web; tạo Firestore default database. Không ghi dữ liệu thật.
 2. Chỉ bật Cloud Functions/Hosting và billing nếu chủ project đồng ý; nếu yêu cầu Blaze, kiểm tra giá/giới hạn và thiết lập budget alerts/quota trước. Budget alert không tự động giới hạn chi phí. Không cấp quyền ghi production cho identity triển khai staging. Không đặt khóa dịch vụ production trong checkout hay biến môi trường. Dùng IAM tối thiểu, ADC đăng nhập tại máy operator; không gửi credential/mật khẩu qua chat hoặc Git.
 3. Clone checkout sạch từ `dev` sau khi CI qua, Node 22, Firebase CLI 14.27.0, Flutter 3.47.0. Dùng Linux/WSL. Chạy `flutter pub get --enforce-lockfile` và `npm --prefix functions ci`. Không có `lib/firebase_options.dart` trong checkout staging; công cụ chỉ tạo placeholder tạm. Không chạy lệnh build đồng thời cùng checkout.
 4. Đặt biến project và web app ID thực tế (Web app ID lấy từ Project settings):
@@ -28,7 +30,7 @@
    node tools/staging.cjs deploy --project "$STAGE_ID" --confirm-project "$STAGE_ID" --web-app "$STAGE_APP" --execute yes
    ```
    Mọi cloud action bị từ chối nếu project sai. Runtime kiểm tra project môi trường. Lệnh smoke chạy sau deploy, kiểm tra health nhận đúng project và `/v1/me` không token trả 401. Nếu deploy lỗi, kiểm tra Console staging trước khi thử lại.
-7. Tạo 5 tài khoản synthetic lần đầu (student, lecturer, outsider, school representative, platform admin) **chỉ khi staging hoàn toàn trống**. Dùng ADC có quyền đúng project; thiết lập cả hai biến môi trường để xác nhận:
+7. Tạo 36 tài khoản synthetic lần đầu (bao gồm student, lecturer, outsider, school representative, platform admin và lịch học 22 tuần) **chỉ khi staging hoàn toàn trống**. Dùng ADC có quyền đúng project; thiết lập cả hai biến môi trường để xác nhận:
    ```sh
    export QR_STAGING_PROJECT_ID="$STAGE_ID"
    export GOOGLE_CLOUD_PROJECT="$STAGE_ID"

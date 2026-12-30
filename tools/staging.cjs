@@ -65,8 +65,9 @@ function stageWebBuild(id, config) {
   if (fs.readFileSync(path.join(root, 'build', 'web', 'firebase-messaging-sw.js'), 'utf8') !== disabledWorker)
     throw new Error('Staging messaging worker was not disabled.');
 }
-function makeBundle(rootPath, output, id) {
+function makeBackendBundle(rootPath, output, id) {
   const config = deployConfig(id);
+  delete config.hosting;
   fs.mkdirSync(path.join(output, 'functions'));
   const source = path.join(rootPath, 'functions');
   const target = path.join(output, 'functions');
@@ -87,6 +88,11 @@ function makeBundle(rootPath, output, id) {
   fs.writeFileSync(path.join(target, '.env.' + id), 'QR_STAGING_PROJECT_ID=' + id + '\n', {flag:'wx'});
   makeRules(rootPath, output);
   writeJson(path.join(output, 'firebase.json'), config);
+  return output;
+}
+function makeBundle(rootPath, output, id) {
+  makeBackendBundle(rootPath, output, id);
+  fs.writeFileSync(path.join(output,'firebase.json'), JSON.stringify(deployConfig(id),null,2)+'\n');
   if (fs.readFileSync(path.join(rootPath, 'build', 'web', 'firebase-messaging-sw.js'), 'utf8') !== disabledWorker)
     throw new Error('Refusing to bundle an active messaging worker.');
   fs.cpSync(path.join(rootPath, 'build', 'web'), path.join(output, 'web'), {recursive: true, errorOnExist:true, force:false});
@@ -106,7 +112,7 @@ function parseArgs(argv) {
     }
     args[key] = value;
   }
-  if (!['plan','prepare','deploy','smoke','rules-test','ci-web'].includes(command)) throw new Error('Unknown staging command.');
+  if (!['plan','prepare','deploy','smoke','rules-test','ci-web','backend-prepare'].includes(command)) throw new Error('Unknown staging command.');
   if (['rules-test','ci-web'].includes(command)) {
     if (Object.keys(args).length || process.env.CI !== 'true') throw new Error('Offline CI only.');
     return {command};
@@ -148,6 +154,16 @@ async function main(argv) {
     return;
   }
   if (command === 'smoke') { await smoke(id); console.log('Staging health and authentication smoke passed.'); return; }
+  if (command === 'backend-prepare') {
+    // Windows-compatible, offline preparation. The operator explicitly
+    // deploys only the generated backend from its own directory.
+    if (app) throw new Error('Backend preparation does not require a web app.');
+    fs.mkdirSync(path.join(root,'build'),{recursive:true});
+    const output = fs.mkdtempSync(path.join(root,'build','staging-backend-'+id+'-'));
+    makeBackendBundle(root,output,id);
+    console.log(output);
+    return;
+  }
   if (process.platform === 'win32') throw new Error('Use WSL/Linux with the pinned Flutter and Firebase CLI.');
   const firebaseOptions = path.join(root, 'lib', 'firebase_options.dart');
   if (fs.existsSync(firebaseOptions)) throw new Error('Use a fresh checkout without default Firebase options.');
@@ -172,4 +188,4 @@ async function main(argv) {
   }
 }
 if (require.main === module) main(process.argv.slice(2)).catch(error => { console.error(error.message); process.exitCode = 1; });
-module.exports = {assertWebConfig, deployConfig, deployArgs, webBuildArgs, makeRules, makeBundle, offlineConfig, parseArgs, smoke};
+module.exports = {assertWebConfig, deployConfig, deployArgs, webBuildArgs, makeRules, makeBackendBundle, makeBundle, offlineConfig, parseArgs, smoke};
