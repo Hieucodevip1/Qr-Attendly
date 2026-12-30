@@ -32,8 +32,13 @@ void main(){
         ]))));
       await tester.pumpAndSettle();
       expect(find.text('18'),findsOneWidget);
-      await tester.scrollUntilVisible(find.byKey(const Key('security')),100);
-      await tester.tap(find.byKey(const Key('security')));
+      final security=find.byKey(const Key('security'));
+      await tester.scrollUntilVisible(security,100);
+      await tester.pumpAndSettle();
+      await Scrollable.ensureVisible(tester.element(security),alignment:0.5);
+      await tester.pumpAndSettle();
+      expect(security.hitTestable(),findsOneWidget);
+      await tester.tap(security.hitTestable());
       await tester.pumpAndSettle();
       expect(taps,1);
       expect(tester.takeException(),isNull);
