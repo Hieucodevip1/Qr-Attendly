@@ -17,7 +17,7 @@ function peerTitles(row,rows,{schoolWide=false}={}){
 }
 // The local review lane is separate from operational timetable/attendance.
 // Canonical ownership and the active membership are rechecked in one snapshot.
-async function loadHeldWeek(db,uid,schoolId,role,from,to,{enabled=false,limit=50}={}){
+async function loadHeldWeek(db,uid,schoolId,role,from,to,{enabled=false,limit=50,staging=false}={}){
   if(!enabled||schoolId!=='demo-k46-school'||!['student','lecturer'].includes(role))return {rows:[],truncated:false,unavailable:false};
   const school=db.collection('schools').doc(schoolId);
   const grant=db.collection('users').doc(uid).collection('memberships').doc(role+'__'+schoolId);
@@ -28,7 +28,7 @@ async function loadHeldWeek(db,uid,schoolId,role,from,to,{enabled=false,limit=50
       const scope=root.data(),g=member.data();
       if(!scope||scope.status!=='active'||g?.schoolId!==schoolId||g.role!==role||g.status!=='active')
         throw new TimetableError(403,'MEMBERSHIP_REQUIRED','Active school membership required.');
-      if(scope.kind!=='personal_demo'||scope.authMode!=='demo_school'||typeof scope.demoSeedFingerprint!=='string')
+      if(scope.kind!=='personal_demo'||(staging?scope.reviewMode!=='staging_k46':scope.authMode!=='demo_school')||typeof scope.demoSeedFingerprint!=='string')
         return {rows:[],truncated:false,unavailable:false};
       const views=(await tx.get(school.collection('review_views').doc(uid).collection('roles').doc(role).collection('sessions')
         .where('startAt','>=',from).where('startAt','<',to).orderBy('startAt').limit(limit+1))).docs;

@@ -26,7 +26,7 @@ class ProductionRelease {
     required bool staging,
   }) {
     final match = RegExp(r'^[a-z][a-z0-9-]{4,28}[a-z0-9]$').stringMatch(project);
-    final reserved = project.split('-').any(
+    final reserved = project == 'qr-attendly-695d7' || project.split('-').any(
         const {'demo', 'test', 'stg', 'staging', 'dev'}.contains);
     if (match != project ||
         reserved ||

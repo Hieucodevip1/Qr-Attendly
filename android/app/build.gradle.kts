@@ -22,7 +22,7 @@ val keyAliasValue = System.getenv("QR_ANDROID_RELEASE_KEY_ALIAS").orEmpty()
 val keyPasswordValue = System.getenv("QR_ANDROID_RELEASE_KEY_PASSWORD").orEmpty()
 val validAppId = appId.matches(Regex("[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+")) &&
     !appId.startsWith("com.example.") && !appId.startsWith("org.example.")
-val validProject = projectId.matches(Regex("[a-z][a-z0-9-]{4,28}[a-z0-9]")) &&
+val validProject = projectId != "qr-attendly-695d7" && projectId.matches(Regex("[a-z][a-z0-9-]{4,28}[a-z0-9]")) &&
     projectId.split("-").none { it in setOf("demo", "test", "stg", "staging", "dev") }
 val signingReady = validAppId && validProject &&
     apiBase == "https://asia-southeast1-$projectId.cloudfunctions.net/qrApi" &&
@@ -54,7 +54,7 @@ if (androidStaging) {
     val stageSender = stageValue("QR_STAGING_MESSAGING_SENDER_ID")
     val stageApp = stageValue("QR_STAGING_APP_ID")
     val stageKey = stageValue("QR_STAGING_API_KEY")
-    check(stageProject.matches(Regex("qr-attendly-stg-[a-z0-9]{4,14}")) &&
+    check((stageProject == "qr-attendly-695d7" || stageProject.matches(Regex("qr-attendly-stg-[a-z0-9]{4,14}"))) &&
         stageSender.matches(Regex("[0-9]{6,20}")) &&
         stageApp.matches(Regex("1:$stageSender:android:[a-f0-9]+")) &&
         stageKey.matches(Regex("AIza[A-Za-z0-9_-]{30,50}")) &&

@@ -62,7 +62,7 @@ async function assertLecturerAvailability(tx,db,uid,candidates,{excludeScopeId}=
       fail(409,'TEACHING_CONFLICT','The lecturer has another overlapping teaching lesson. Choose another time.');
   }
 }
-function createTeachingScheduleRepository(db,now,sessionDto,{reviewDemo=false}={}){
+function createTeachingScheduleRepository(db,now,sessionDto,{reviewDemo=false,reviewStage=false}={}){
   return async(uid,weekStart)=>{
     const from=weekStart??weekWindow(now(),zone,0).from,to=new Date(from.getTime()+weekMs);
     const grants=await listGrants({get:r=>r.get()},db,uid);
@@ -81,7 +81,7 @@ function createTeachingScheduleRepository(db,now,sessionDto,{reviewDemo=false}={
         if(!schools.has(schoolKey))schools.set(schoolKey,school);
         if(reviewDemo&&s.id==='demo-k46-school'){
           try{
-            const held=await loadHeldWeek(db,uid,s.id,'lecturer',from,to,{enabled:true,limit:50});
+            const held=await loadHeldWeek(db,uid,s.id,'lecturer',from,to,{enabled:true,limit:50,staging:reviewStage});
             if(held.truncated||held.unavailable)unavailableCount++;
             for(const {id,data} of held.rows){
               const dto=sessionDto(id,data);

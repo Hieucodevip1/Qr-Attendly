@@ -1,10 +1,11 @@
 'use strict';
 
 const projectPattern = /^qr-attendly-stg-[a-z0-9]{4,14}$/;
+const legacyStagingProject = 'qr-attendly-695d7';
 const region = 'asia-southeast1';
 function projectId(value) {
-  if (typeof value !== 'string' || projectPattern.exec(value)?.[0] !== value) {
-    throw new Error('Use a dedicated qr-attendly-stg- project ID.');
+  if (typeof value !== 'string' || (value !== legacyStagingProject && projectPattern.exec(value)?.[0] !== value)) {
+    throw new Error('Use a dedicated qr-attendly-stg- project ID or the reserved legacy test project.');
   }
   return value;
 }
@@ -78,4 +79,4 @@ function createStagingHandler({id, initialize, verifyToken, dispatch}) {
     return dispatch(req,res,token,identity);
   };
 }
-module.exports = {projectId, region, apiBase, hostingOrigins, assertCloudRuntime, isTester, stagingRules, createStagingHandler};
+module.exports = {legacyStagingProject, projectId, region, apiBase, hostingOrigins, assertCloudRuntime, isTester, stagingRules, createStagingHandler};

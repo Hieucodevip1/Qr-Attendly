@@ -26,6 +26,8 @@ void main() {
     expect(() => validate(), returnsNormally);
     expect(() => validate(base: base), returnsNormally);
     expect(() => validate(id: 'qr-attendly'), throwsStateError);
+    expect(() => validate(id: 'qr-attendly-695d7'), returnsNormally);
+    expect(() => validate(id: 'qr-attendly-695d8'), throwsStateError);
     expect(() => validate(id: 'demo-qr-attendly'), throwsStateError);
     expect(() => validate(id: '$project\n'), throwsStateError);
     expect(() => validate(base: 'https://asia-southeast1-qr-attendly.cloudfunctions.net/qrApi'), throwsStateError);

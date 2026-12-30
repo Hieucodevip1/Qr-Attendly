@@ -28,6 +28,11 @@ test('rejects demo, placeholder ID and wrong endpoint', () => {
     {QR_ANDROID_RELEASE_KEY_PASSWORD: ''},
   ]) assert.ok(issues({...env, ...change}, inputs).length > 0);
 });
+test('reserved legacy staging project cannot be released as production',()=>{
+  const project='qr-attendly-695d7';
+  assert(issues({...env,QR_PRODUCTION_PROJECT_ID:project,QR_API_BASE_URL:'https://asia-southeast1-'+project+'.cloudfunctions.net/qrApi'},
+    {...inputs,googleServices:{...googleServices,project_info:{project_id:project}}}).length);
+});
 test('rejects missing key and FlutterFire files and wrong native Firebase project', () => {
   assert.ok(issues(env, {...inputs, exists: () => false}).length >= 2);
   assert.ok(issues(env, {...inputs, googleServices: {...googleServices, project_info: {project_id: 'wrong-project'}}}).length > 0);

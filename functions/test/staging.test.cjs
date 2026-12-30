@@ -16,6 +16,8 @@ test('staging refuses production, demo, URLs and malformed project IDs', () => {
   for(const value of ['qr-attendly','demo-qr-attendly','qr-attendly-stg-x','qr-attendly-stg-ci01\n','qr-attendly-stg-ci01.example.com','qr-attendly-stg-CI01',null])
     assert.throws(()=>p.projectId(value));
   assert.equal(p.projectId(id),id);
+  assert.equal(p.projectId('qr-attendly-695d7'),'qr-attendly-695d7');
+  assert.throws(()=>p.projectId('qr-attendly-695d8'));
   assert.equal(p.apiBase(id),'https://asia-southeast1-'+id+'.cloudfunctions.net/qrStageApi');
   assert.deepEqual(p.hostingOrigins(id),['https://'+id+'.web.app','https://'+id+'.firebaseapp.com']);
 });

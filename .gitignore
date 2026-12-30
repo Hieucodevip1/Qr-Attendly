@@ -67,3 +67,8 @@ lib/firebase_options.dart
 **/Pods/
 **/node_modules/
 
+
+# Local/private staging datasets and generated account credentials
+*staging-schedule*.json
+*realistic*.private.json
+*-test-accounts.json

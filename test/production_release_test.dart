@@ -27,7 +27,7 @@ void main() {
     expect(() => check(staging: true), throwsStateError);
   });
   test('rejects reserved non-production project and invalid IDs', () {
-    for (final id in ['demo-qr-attendly', 'qr-attendly-stg-ci01', 'BAD!']) {
+    for (final id in ['demo-qr-attendly', 'qr-attendly-stg-ci01', 'qr-attendly-695d7', 'BAD!']) {
       expect(() => check(id: id, firebase: id,
           endpoint: 'https://asia-southeast1-$id.cloudfunctions.net/qrApi'),
           throwsStateError);

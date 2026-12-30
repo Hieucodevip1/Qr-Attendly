@@ -17,7 +17,8 @@ class StagingConfig {
       fixtureEmail(email) && verified && claim == true;
 
   static String apiBaseFor(String project) {
-    if (!_matches(r'^qr-attendly-stg-[a-z0-9]{4,14}$', project)) {
+    if (project != 'qr-attendly-695d7' &&
+        !_matches(r'^qr-attendly-stg-[a-z0-9]{4,14}$', project)) {
       throw StateError('Invalid staging project.');
     }
     return 'https://asia-southeast1-$project.cloudfunctions.net/qrStageApi';

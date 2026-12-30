@@ -11,7 +11,7 @@ function issues(env, { exists, googleServices }) {
       /^(com|org)\.example\./.test(id)) {
     problems.push('Choose a non-placeholder Android application ID.');
   }
-  if (!/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(project) ||
+  if (project === 'qr-attendly-695d7' || !/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(project) ||
       project.split('-').some(x => ['demo', 'test', 'stg', 'staging', 'dev'].includes(x))) {
     problems.push('Choose an isolated production Firebase project ID.');
   }
