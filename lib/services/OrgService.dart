@@ -61,22 +61,35 @@ class OrgService {
   static String normalizeName(String raw) =>
       raw.toLowerCase().replaceAll(RegExp(r'\s+'), ' ').trim();
 
-  static Stream<List<SchoolInfo>> watchSchools() {
-    return _firestore.collection(schoolsCol).snapshots().map((snap) {
-      final list = snap.docs.where((doc)=>doc.data()['status']!= 'provisioning').map((doc) {
-        final data = doc.data();
-        return SchoolInfo(
-          id: doc.id,
-          code: (data['code'] ?? doc.id).toString(),
-          name: (data['name'] ?? doc.id).toString(),
-          authProviderId: (data['authProviderId']??'').toString(),authMode:(data['authMode']??'').toString(),
-          countryCode: SchoolCountries.normalize(data['countryCode'] ??
+  static List<SchoolInfo> _schoolCatalogue(
+      QuerySnapshot<Map<String, dynamic>> snap) {
+    final list = snap.docs.where((doc) => doc.data()['status'] != 'provisioning').map((doc) {
+      final data = doc.data();
+      return SchoolInfo(
+        id: doc.id,
+        code: (data['code'] ?? doc.id).toString(),
+        name: (data['name'] ?? doc.id).toString(),
+        authProviderId: (data['authProviderId'] ?? '').toString(),
+        authMode: (data['authMode'] ?? '').toString(),
+        countryCode: SchoolCountries.normalize(data['countryCode'] ??
             (doc.id == defaultSchoolId ? 'VN' : '')),
-        );
-      }).toList();
-      list.sort((a, b) => a.name.compareTo(b.name));
-      return list;
-    });
+      );
+    }).toList();
+    list.sort((a, b) => a.name.compareTo(b.name));
+    return list;
+  }
+
+  static Stream<List<SchoolInfo>> watchSchools() =>
+      _firestore.collection(schoolsCol).snapshots().map(_schoolCatalogue);
+
+  /// One-shot catalogues used for sign-in and account linking must not take
+  /// the first possibly empty cached snapshot. A fresh server read either
+  /// returns an authoritative list or raises a retryable connection error.
+  static Future<List<SchoolInfo>> fetchSchools() async {
+    final snap = await _firestore.collection(schoolsCol)
+        .get(const GetOptions(source: Source.server))
+        .timeout(const Duration(seconds: 12));
+    return _schoolCatalogue(snap);
   }
 
   /// Only a trusted platform administrator can add a school. The transaction

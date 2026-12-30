@@ -26,7 +26,8 @@ bool demoSchoolSupported(SchoolInfo s)=>RestApiConfig.localDemo&&s.id=='demo-k46
 /// Schools own real credentials. Only the isolated demo resolves numeric
 /// identifiers to synthetic Auth aliases; no production credential forwarding.
 class SchoolAccountSignIn extends StatefulWidget {
-  const SchoolAccountSignIn({super.key});
+  final Future<List<SchoolInfo>> Function()? loadSchools;
+  const SchoolAccountSignIn({super.key, this.loadSchools});
   @override State<SchoolAccountSignIn> createState()=>_SchoolAccountSignInState();
 }
 class _SchoolAccountSignInState extends State<SchoolAccountSignIn>{
@@ -37,7 +38,30 @@ class _SchoolAccountSignInState extends State<SchoolAccountSignIn>{
   String? _messageKey;
   bool _busy=false, _success=false;
 
-  Future<List<SchoolInfo>> _loadSchools() => OrgService.watchSchools().first.timeout(const Duration(seconds:12));
+  Future<List<SchoolInfo>> _loadSchools() async =>
+      widget.loadSchools != null ? widget.loadSchools!() : OrgService.fetchSchools();
+
+  void _refreshSchools() {
+    if (_busy) return;
+    setState(() {
+      _school = '';
+      _identifier.clear();
+      _password.clear();
+      _messageKey = null;
+      _schools = _loadSchools();
+    });
+  }
+
+  Widget _catalogueFeedback(String message) => AuthFormBody(children: [
+    AuthInlineFeedback(message: message),
+    const SizedBox(height: 12),
+    OutlinedButton.icon(
+      key: const ValueKey('refresh-school-catalogue'),
+      onPressed: _refreshSchools,
+      icon: const Icon(Icons.refresh),
+      label: Text('authSchoolCatalogueRetry'.tr),
+    ),
+  ]);
 
   @override void dispose(){_identifier.dispose();_password.dispose();super.dispose();}
 
@@ -121,12 +145,10 @@ class _SchoolAccountSignInState extends State<SchoolAccountSignIn>{
     appBar:AppBar(title:Text(profileText('Đăng nhập tài khoản trường','School sign-in'))),
     body:FutureBuilder<List<SchoolInfo>>(future:_schools,builder:(context,snapshot){
       if(snapshot.connectionState!=ConnectionState.done)return const Center(child:CircularProgressIndicator());
-      if(snapshot.hasError||!snapshot.hasData)return AuthFormBody(children:[
-        AuthInlineFeedback(message:'authSchoolCatalogueUnavailable'.tr),
-        const SizedBox(height:12),
-        OutlinedButton(onPressed:()=>setState(()=>_schools=_loadSchools()),child:Text('workspaceRefresh'.tr)),
-      ]);
+      if(snapshot.hasError||!snapshot.hasData)
+        return _catalogueFeedback('authSchoolCatalogueUnavailable'.tr);
       final schools=snapshot.data!;
+      if(schools.isEmpty) return _catalogueFeedback('authSchoolCatalogueEmpty'.tr);
       SchoolInfo? selected;for(final s in schools){if(s.id==_school)selected=s;}
       final demo=selected!=null&&demoSchoolSupported(selected);
       final supported=selected!=null&&(demo||(!RestApiConfig.localDemo&&schoolSsoSupported(selected)));
@@ -135,7 +157,13 @@ class _SchoolAccountSignInState extends State<SchoolAccountSignIn>{
           AuthSchoolField(schools:schools,selectedId:_school,enabled:!_busy,onChanged:(id){
             if(!_busy)setState((){_school=id??'';_identifier.clear();_password.clear();_messageKey=null;});
           }),
-          const SizedBox(height:20),
+          Align(alignment: Alignment.centerRight, child: TextButton.icon(
+            key: const ValueKey('refresh-school-catalogue'),
+            onPressed: _busy ? null : _refreshSchools,
+            icon: const Icon(Icons.refresh, size: 18),
+            label: Text('authSchoolCatalogueRetry'.tr),
+          )),
+          const SizedBox(height:12),
           if(demo)...[
             AuthTextField(controller:_identifier,enabled:!_busy,label:'authSchoolUsername'.tr,
               hint:'authSchoolUsernameHint'.tr,icon:Icons.badge_outlined,

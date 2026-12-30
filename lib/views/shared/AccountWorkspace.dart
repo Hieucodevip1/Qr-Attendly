@@ -240,7 +240,7 @@ class _AccountWorkspaceState extends State<AccountWorkspace> {
     var requests = <SchoolMembershipRequest>[];
     await Future.wait<void>([
       () async {
-        try { schools = await OrgService.watchSchools().first.timeout(const Duration(seconds: 12)); }
+        try { schools = await OrgService.fetchSchools(); }
         catch (_) { failed = true; }
       }(),
       () async {
