@@ -338,6 +338,18 @@ jobs:
           path: build/v2-entry-previews/*.png
           if-no-files-found: error
           retention-days: 7
+      - name: Render actual V2 workspace review images
+        if: github.ref == 'refs/heads/feature/ui-v2-auth-exact'
+        timeout-minutes: 6
+        run: flutter test --update-goldens --reporter expanded --timeout 4m --dart-define=QR_CAPTURE_WORKSPACE_PREVIEWS=true --dart-define=QR_STRICT_ACCOUNT_V2=true test/v2_workspace_preview_test.dart
+      - name: Preserve V2 workspace review images
+        if: github.ref == 'refs/heads/feature/ui-v2-auth-exact' && !cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qr-attendly-v2-workspace-previews
+          path: build/v2-workspace-previews/*.png
+          if-no-files-found: error
+          retention-days: 7
       - name: Analyze Dart code
         run: flutter analyze --no-fatal-infos
       - name: Run Flutter unit and widget tests
