@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
@@ -110,6 +113,11 @@ class _ExamCalendarPageState extends State<ExamCalendarPage>{
     setState((){_academicYear=year;_semester=semester;});
     await _load();
   }
+  Future<void> _import()async{
+    final result=await Navigator.of(context).push<bool>(MaterialPageRoute(
+      builder:(_)=>_ExamImportPage(request:_request,zone:_zone)));
+    if(mounted&&result==true)await _load();
+  }
   Future<void> _edit([Map<String,dynamic>? item])async{
     final result=await Navigator.of(context).push<bool>(MaterialPageRoute(builder:(_)=>_ExamEditor(
       request:_request,zone:_zone,existing:item)));
@@ -127,7 +135,10 @@ class _ExamCalendarPageState extends State<ExamCalendarPage>{
     finally{if(mounted){setState(()=>_busy=false);await _load();}}
   }
   @override Widget build(BuildContext context)=>Scaffold(
-    appBar:AppBar(title:Text(examCalendarTitle),actions:[IconButton(
+    appBar:AppBar(title:Text(examCalendarTitle),actions:[
+      if(_admin)IconButton(onPressed:_busy?null:_import,icon:const Icon(Icons.upload_file),
+        tooltip:_t('Nhập file lịch thi','Import exam file')),
+      IconButton(
       onPressed:_busy?null:_load,icon:const Icon(Icons.refresh),tooltip:_t('Tải lại','Refresh'))]),
     floatingActionButton:_admin?FloatingActionButton.extended(onPressed:_busy?null:()=>_edit(),
       icon:const Icon(Icons.add),label:Text(_t('Tạo lịch thi','Create exam'))):null,
@@ -284,7 +295,9 @@ class _ExamEditorState extends State<_ExamEditor>{
           items:_targets.map((r)=>DropdownMenuItem<String>(value:r['lessonId'] as String,
             child:Text('${r['title']} · ${r['sectionCode']}',overflow:TextOverflow.ellipsis))).toList(),
           onChanged:_busy?null:(value)=>setState(()=>_lesson=value)),
-        if(_lesson==null)Text(_t('Chọn lớp học phần từ thời khóa biểu đã xác nhận.','Select a section from the confirmed timetable.')),
+        if(_lesson==null)Text(_t('Chọn lớp học phần từ thời khóa biểu đã xác nhận.','Select a section from the confirmed timetable.'))
+        else TextButton.icon(onPressed:()=>Clipboard.setData(ClipboardData(text:_lesson!)),icon:const Icon(Icons.copy),
+          label:Text('${_t('Sao chép mã buổi nguồn','Copy source lesson ID')}: $_lesson')),
         TextFormField(controller:_room,enabled:!_busy,maxLength:120,
           decoration:InputDecoration(labelText:_t('Phòng / địa điểm thi','Exam room / location')),
           validator:(v)=>v==null||v.trim().isEmpty?_t('Nhập địa điểm','Enter a location'):null),
@@ -301,6 +314,82 @@ class _ExamEditorState extends State<_ExamEditor>{
         const SizedBox(height:16),
         FilledButton(onPressed:_busy||_lesson==null?null:_preview,child:Text(_t('Xem trước','Preview'))),
       ])),
+    ))),
+  );
+}
+
+class _ExamImportPage extends StatefulWidget{
+  const _ExamImportPage({required this.request,required this.zone});
+  final Future<Map<String,dynamic>> Function(String,Map<String,dynamic>) request;
+  final String zone;
+  @override State<_ExamImportPage> createState()=>_ExamImportPageState();
+}
+class _ExamImportPageState extends State<_ExamImportPage>{
+  static const header='examKey,lessonId,startAt,endAt,room,mode';
+  final _csv=TextEditingController(text:header);
+  Map<String,dynamic>? _preview;
+  bool _busy=false;
+  String? _failure;
+  @override void dispose(){_csv.dispose();super.dispose();}
+  Future<void> _pick()async{
+    if(_busy)return;
+    try{
+      final result=await FilePicker.platform.pickFiles(type:FileType.custom,
+        allowedExtensions:['csv','tsv','txt'],withData:true);
+      if(!mounted||result==null)return;
+      final bytes=result.files.single.bytes;
+      if(bytes==null||bytes.length>128*1024)throw const FormatException();
+      setState((){_csv.text=utf8.decode(bytes);_preview=null;_failure=null;});
+    }catch(_){if(mounted)setState(()=>_failure=_t('Không đọc được file UTF-8 hoặc file vượt 128 KiB.','Cannot read UTF-8 file or file exceeds 128 KiB.'));}
+  }
+  Future<void> _run(bool publish)async{
+    if(_busy||publish&&_preview==null)return;
+    final fingerprint=_preview?['previewHash'];
+    setState((){_busy=true;_failure=null;if(!publish)_preview=null;});
+    try{
+      final result=await widget.request(publish?'import-publish':'import-preview',{
+        'csv':_csv.text,if(publish)'previewHash':fingerprint,
+      });
+      if(!mounted)return;
+      if(publish){
+        if(result['published']!=true)throw const FormatException();
+        Navigator.of(context).pop(true);
+      }else{
+        if(result['published']!=false||result['previewHash'] is! String)throw const FormatException();
+        setState(()=>_preview=result);
+      }
+    }catch(e){if(mounted)setState((){_preview=null;_failure=_error(e);});}
+    finally{if(mounted)setState(()=>_busy=false);}
+  }
+  Future<void> _confirm()async{
+    final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
+      title:Text(_t('Công bố lịch thi đã xem trước?','Publish previewed exams?')),
+      content:Text('${_preview?['count']} ${_t('lịch thi','exams')}'),
+      actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:Text(_t('Hủy','Cancel'))),
+        FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:Text(_t('Công bố','Publish')))]));
+    if(mounted&&ok==true)await _run(true);
+  }
+  @override Widget build(BuildContext context)=>Scaffold(
+    appBar:AppBar(title:Text(_t('Nhập lịch thi','Import exams'))),
+    body:SafeArea(child:Center(child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:820),
+      child:ListView(padding:const EdgeInsets.all(16),children:[
+        Text(_t('Tối đa 100 lịch thi mỗi file. Dùng mã buổi nguồn đã xác nhận (lessonId/sessionId), mã lịch thi duy nhất (examKey), thời gian ISO 8601 có múi giờ. Hình thức: in_person, online hoặc other. Không nhập danh sách sinh viên.',
+          'Up to 100 exams per file. Use confirmed source lesson ID (lessonId/sessionId), unique examKey, times in ISO 8601 with offset. Mode: in_person, online or other. Do not include student rosters.')),
+        SelectableText(header),
+        OutlinedButton.icon(onPressed:_busy?null:_pick,icon:const Icon(Icons.upload_file),label:Text(_t('Chọn CSV/TSV','Choose CSV/TSV'))),
+        TextField(controller:_csv,enabled:!_busy,minLines:4,maxLines:8,
+          onChanged:(_)=>setState(()=>_preview=null),decoration:InputDecoration(labelText:_t('Nội dung file','File contents'))),
+        if(_failure!=null)Text(_failure!),
+        if(_busy)const LinearProgressIndicator(),
+        FilledButton(onPressed:_busy?null:()=>_run(false),child:Text(_t('Xem trước','Preview'))),
+        if(_preview!=null)...[
+          Text('${_preview!['count']} ${_t('lịch thi đã xác thực','verified exams')}'),
+          for(final row in _preview!['items'] as List)Card(child:ListTile(
+            title:Text('${row['title']} · ${row['sectionCode']}'),
+            subtitle:Text('${_range(_local(row['startAt'] as String,widget.zone),_local(row['endAt'] as String,widget.zone),widget.zone)} · ${row['room']} · ${row['studentCount']} SV'))),
+          FilledButton.icon(onPressed:_busy?null:_confirm,icon:const Icon(Icons.publish),label:Text(_t('Xác nhận công bố','Confirm publication'))),
+        ],
+      ]),
     ))),
   );
 }

@@ -1,3 +1,4 @@
+import 'package:qr_attendly/views/shared/PersonalExamPage.dart';
 import 'package:qr_attendly/utils/auth_password_policy.dart';
 import 'package:qr_attendly/utils/auth_feedback.dart';
 import 'package:qr_attendly/services/QrApiClient.dart';
@@ -608,6 +609,10 @@ class _AccountWorkspaceState extends State<AccountWorkspace> {
             _notice(p, 'schoolApiClaimPartial'.tr, Icons.sync_problem_outlined),
           if (_membershipError)
             _notice(p, 'dashboardMembershipUnavailable'.tr, Icons.cloud_off_outlined),
+          if(verified&&RestApiConfig.configured)OutlinedButton.icon(
+            key:const Key('personal-exams'),onPressed:_busy?null:()=>Navigator.of(context).push<void>(
+              MaterialPageRoute(builder:(_)=>PersonalExamPage(uid:_user!.uid))),
+            icon:const Icon(Icons.event_note_outlined),label:Text(personalExamTitle)),
           if(verified&&RestApiConfig.configured&&_memberships.any((m)=>m.lecturer))...[
             FilledButton.icon(onPressed:_busy?null:()=>Navigator.of(context).push<void>(MaterialPageRoute(
               builder:(_)=>TeachingSchedulePage(uid:_user!.uid))),

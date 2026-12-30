@@ -21,5 +21,6 @@ roster requires preview again. If a student enrolls after publication, the
 school representative needs to republish the exam to refresh its audience.
 If the canonical lesson becomes unavailable, ordinary users fail closed;
 the representative may select a current source lesson of the same section.
-No external school exam API connector or personal/independent exam authoring
-is added in this branch; actual exam data is supplied by the school.
+An external school-specific exam API still requires the school's documented
+contract and access; actual official exam data is supplied by the school.
+A separate data-entry branch adds CSV/TSV preview and personal entries.

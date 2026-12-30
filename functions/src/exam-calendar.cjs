@@ -3,7 +3,7 @@ const {createHash}=require('node:crypto');
 const {AttendanceError,millis}=require('./attendance.cjs');
 const {scopeRef,independentId,termArchived}=require('./class-scope.cjs');
 const {controlRef,accountOpen}=require('./account-state.cjs');
-const {validTimeZone}=require('./timetable.cjs');
+const {validTimeZone,parseDelimitedRows,parseIso}=require('./timetable.cjs');
 
 const day=86400000,roles=['student','lecturer','school_admin'];
 const hash=value=>createHash('sha256').update(value).digest('hex');
@@ -37,8 +37,26 @@ function parseExam(action,d){
   const keys={list:['role','from','until','cursor','academicYear','semester'],targets:['role','from','until','cursor'],
     preview:['role','lessonId','requestId','id','revision','startAt','endAt','room','mode'],
     publish:['role','lessonId','requestId','id','revision','startAt','endAt','room','mode','previewHash'],
-    cancel:['role','id','revision']}[action];
+    cancel:['role','id','revision'], 'import-preview':['role','csv'], 'import-publish':['role','csv','previewHash']}[action];
   if(!keys||Object.keys(d).some(k=>!keys.includes(k))||(action!=='list'&&d.role!=='school_admin'))bad();
+  if(action==='import-preview'||action==='import-publish'){
+    if(action==='import-publish'&&(typeof d.previewHash!=='string'||!examId.test(d.previewHash)))bad();
+    const rows=parseDelimitedRows(d.csv);
+    const header=['examKey','lessonId','startAt','endAt','room','mode'];
+    if(rows.length<2||rows.length>101||JSON.stringify(rows[0])!==JSON.stringify(header))bad();
+    const seen=new Set(),entries=rows.slice(1).map(row=>{
+      if(row.length!==6)bad();
+      const [key,lessonId,start,end,room,mode]=row;
+      if(!identifier.test(key)||seen.has(key)||!identifier.test(lessonId))bad();
+      seen.add(key);
+      const a=parseIso(start),b=parseIso(end);
+      if(!a||!b)bad();
+      const draft=parseExam('preview',{role:'school_admin',lessonId,requestId:hash(key).slice(0,32),
+        startAt:a.toISOString(),endAt:b.toISOString(),room,mode});
+      return {key,...draft};
+    });
+    return {...d,entries};
+  }
   if(action==='list'||action==='targets'){
     if(d.cursor!==undefined&&(typeof d.cursor!=='string'||!(action==='list'?examId:identifier).test(d.cursor)))bad();
     if(action==='list'&&(d.academicYear!==undefined||d.semester!==undefined)){
@@ -130,6 +148,39 @@ function createExamRepository(db,now=()=>new Date()){
         return {...response,items:visible.map(doc=>dto(doc.id,doc.data())),truncated:rows.length>100,nextCursor:rows.length>100?rows[99].id:null};
       }
       if(termArchived(root.data(),stamp.getTime()))fail(409,'TERM_ARCHIVED','This term is read-only.');
+      if(action==='import-preview'||action==='import-publish'){
+        const keys=[...new Set(d.entries.map(e=>e.lessonId))];
+        const lessons=await tx.getAll(...keys.map(k=>canonical.doc(k)));
+        const byId=new Map(lessons.map(l=>[l.id,l.data()]));
+        const rows=d.entries.map(e=>{
+          const l=byId.get(e.lessonId);
+          if(!stable(l,schoolId)||l.status==='cancelled')changed();
+          const id=hash('school-import:'+schoolId+':'+e.key);
+          const next={schoolId,lessonId:e.lessonId,title:l.title,academicYear:l.academicYear,semester:l.semester,
+            courseCode:l.courseCode,sectionCode:l.sectionCode,studentUids:[...l.studentUids].sort(),lecturerUid:l.lecturerUid,
+            room:e.room,mode:e.mode,startAt:e.startAt,endAt:e.endAt,status:'scheduled',revision:1,updatedAt:stamp};
+          const fingerprint=hash(JSON.stringify({...next,updatedAt:undefined,id}));
+          return {id,next,fingerprint};
+        });
+        const existing=await tx.getAll(...rows.map(r=>items.doc(r.id)));
+        for(let i=0;i<rows.length;i++){
+          const prior=existing[i].data(),r=rows[i];
+          if(prior&&(prior.fingerprint!==r.fingerprint||prior.revision!==1||prior.status!=='scheduled'))changed();
+        }
+        const previewHash=hash(JSON.stringify(rows.map(r=>r.fingerprint)));
+        if(action==='import-publish'&&previewHash!==d.previewHash)changed();
+        if(action==='import-publish'){
+          for(let i=0;i<rows.length;i++){
+            const r=rows[i];
+            if(existing[i].exists)continue;
+            tx.create(items.doc(r.id),{...r.next,fingerprint:r.fingerprint});
+            tx.create(school.collection('exam_calendar_audit').doc(hash(r.id+':1')),
+              {schoolId,examId:r.id,revision:1,actorUid:uid,action:'import',at:stamp});
+          }
+        }
+        return {...response,previewHash,published:action==='import-publish',count:rows.length,
+          items:rows.map(r=>({...dto(r.id,r.next),studentCount:r.next.studentUids.length}))};
+      }
       const id=d.id??hash(uid+':'+d.requestId),doc=items.doc(id),prior=(await tx.get(doc)).data();
       if(action==='cancel'){
         if(!prior||prior.schoolId!==schoolId||prior.revision!==d.revision)changed();

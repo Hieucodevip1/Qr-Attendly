@@ -1,3 +1,4 @@
+import 'package:qr_attendly/views/shared/PersonalExamPage.dart';
 import 'package:qr_attendly/views/shared/ExamCalendarPage.dart';
 import 'package:qr_attendly/views/shared/QiriBubble.dart';
 import 'package:qr_attendly/views/shared/OnboardingGuide.dart';
@@ -380,7 +381,11 @@ class _SchoolDashboardState extends State<SchoolDashboard> with WidgetsBindingOb
       case 1:
         return [
           ..._heading(p, _scheduleTitle),
-          if(_hasInbox)Align(alignment:Alignment.centerRight,child:TextButton.icon(
+          if(_hasInbox&&widget.membership.independent)Align(alignment:Alignment.centerRight,child:TextButton.icon(
+            key:const Key('schedule-personal-exams'),icon:const Icon(Icons.event_note_outlined),
+            label:Text(personalExamTitle),onPressed:()=>Navigator.of(context).push<void>(MaterialPageRoute(
+              builder:(_)=>PersonalExamPage(uid:widget.accountUid))))),
+          if(_hasInbox&&!widget.membership.independent)Align(alignment:Alignment.centerRight,child:TextButton.icon(
             key:const Key('schedule-exams'),icon:const Icon(Icons.event_note_outlined),
             label:Text(examCalendarTitle),onPressed:()=>Navigator.of(context).push<void>(MaterialPageRoute(
               builder:(_)=>ExamCalendarPage(uid:widget.accountUid,schoolId:widget.membership.schoolId,role:widget.membership.role,schoolName:widget.schoolName))))),
@@ -546,7 +551,9 @@ class _SchoolDashboardState extends State<SchoolDashboard> with WidgetsBindingOb
         _openQiri,key:const Key('academic-assistant')),
     ],
     if(RestApiConfig.configured&&widget.accountUid.isNotEmpty)...[
-      _actionTile(p,Icons.event_note_outlined,examCalendarTitle,()=>Navigator.of(context).push<void>(MaterialPageRoute(
+      if(widget.membership.independent)_actionTile(p,Icons.event_note_outlined,personalExamTitle,
+        ()=>Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>PersonalExamPage(uid:widget.accountUid))))
+      else _actionTile(p,Icons.event_note_outlined,examCalendarTitle,()=>Navigator.of(context).push<void>(MaterialPageRoute(
         builder:(_)=>ExamCalendarPage(uid:widget.accountUid,schoolId:widget.membership.schoolId,role:widget.membership.role,schoolName:widget.schoolName)))),
       _actionTile(p,Icons.campaign_outlined,announcementTitle,()=>Navigator.of(context).push<void>(MaterialPageRoute(
         builder:(_)=>SchoolAnnouncementsPage(uid:widget.accountUid,schoolId:widget.membership.schoolId,

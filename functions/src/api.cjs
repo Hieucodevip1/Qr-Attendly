@@ -7,6 +7,7 @@ const {parseLeave,leaveRole}=require('./leave-requests.cjs');
 
 const {parseNotifications,parsePushDevice}=require('./notifications.cjs');
 const {parseLessonChange}=require('./lesson-changes.cjs');
+const {parsePersonalExam}=require('./personal-exams.cjs');
 const {parseExam}=require('./exam-calendar.cjs');
 const {parseAnnouncement}=require('./school-announcements.cjs');
 const {parseAnalytics}=require('./attendance-analytics.cjs');
@@ -252,7 +253,13 @@ function createApiHandler({verifyToken, repository, onError = () => {}, performa
           throw new ApiError(400,'INVALID_ANALYTICS_REQUEST','Invalid platform analytics request.');
         return res.status(200).json(await repository.platformAnalytics(uid));
       }
-      const examMatch=/^\/v1\/schools\/([a-z0-9][a-z0-9-]{0,39})\/exams\/(list|targets|preview|publish|cancel)$/.exec(path);
+      const personalExam=/^\/v1\/me\/personal-exams\/(list|save|delete)$/.exec(path);
+      if(personalExam){
+        if(req.method!=='POST'||Object.keys(req.query||{}).length)throw new ApiError(400,'INVALID_PERSONAL_EXAM','Invalid request.');
+        const uid=await authenticate(req),action=personalExam[1],data=parsePersonalExam(action,req.body);
+        return res.status(200).json(await repository.personalExams(uid,action,data));
+      }
+      const examMatch=/^\/v1\/schools\/([a-z0-9][a-z0-9-]{0,39})\/exams\/(list|targets|preview|publish|cancel|import-preview|import-publish)$/.exec(path);
       if(examMatch){
         if(req.method!=='POST'||Object.keys(req.query||{}).length)
           throw new ApiError(400,'INVALID_EXAM','Invalid exam request.');
