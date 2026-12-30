@@ -216,6 +216,8 @@ class _AttendanceLessonRecordsPageState extends State<AttendanceLessonRecordsPag
   bool _saving=false;
   String? _message;
   String _filter='all',_query='';
+  final _search=TextEditingController();
+  @override void dispose(){_search.dispose();super.dispose();}
   Future<AttendanceRoster> _load()async=>AttendanceRoster.fromJson(
     await _request(widget.uid,widget.schoolId,'records-lesson',{'lessonId':widget.lessonId}),
     schoolId:widget.schoolId,lessonId:widget.lessonId);
@@ -320,7 +322,7 @@ class _AttendanceLessonRecordsPageState extends State<AttendanceLessonRecordsPag
                 if(!data.canCorrect)Padding(padding:const EdgeInsets.only(top:10),child:Text('recErr_CORRECTION_TOO_EARLY'.tr)),
                 if(_message!=null)Padding(padding:const EdgeInsets.only(top:10),child:AuthInlineFeedback(message:_message!,success:_message=='recSaved'.tr)),
                 const SizedBox(height:14),
-                TextField(key:const Key('v2-roster-search'),onChanged:(value)=>setState(()=>_query=value.trim().toLowerCase()),
+                TextField(key:const Key('v2-roster-search'),controller:_search,onChanged:(value)=>setState(()=>_query=value.trim().toLowerCase()),
                   decoration:InputDecoration(prefixIcon:const Icon(Icons.search),
                     labelText:attendanceUiText('Tìm sinh viên','Find student'),border:const OutlineInputBorder())),
                 const SizedBox(height:10),
