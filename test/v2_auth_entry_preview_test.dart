@@ -1,9 +1,7 @@
 import 'dart:io';
 import 'dart:typed_data';
-import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
@@ -29,14 +27,20 @@ void main(){
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     final output=Directory('build/v2-entry-previews')..createSync(recursive:true);
-    final fontLoader=FontLoader('ReviewSans');
-    for(final style in ['Regular','Bold']){
-      final match=Process.runSync('fc-match',['-f','%{file}','sans-serif:style=$style']);
-      final font=File((match.stdout as String).trim());
-      if(match.exitCode!=0||!font.existsSync())throw StateError('CI review font was not found.');
-      fontLoader.addFont(Future.value(ByteData.sublistView(font.readAsBytesSync())));
-    }
-    await tester.runAsync(fontLoader.load);
+    // Construct and resolve all font futures in the same real-async zone.
+    // A future created in the widget test's fake clock can otherwise block
+    // FontLoader.load indefinitely inside runAsync.
+    await tester.runAsync(() async {
+      final fontLoader=FontLoader('ReviewSans');
+      for(final style in ['Regular','Bold']){
+        final match=Process.runSync('fc-match',['-f','%{file}','sans-serif:style=$style']);
+        final font=File((match.stdout as String).trim());
+        if(match.exitCode!=0||!font.existsSync())throw StateError('CI review font was not found.');
+        fontLoader.addFont(Future.value(ByteData.sublistView(font.readAsBytesSync())));
+      }
+      await fontLoader.load();
+    });
+    expect(tester.takeException(),isNull);
     final boundaryKey=GlobalKey();
     Widget app(Widget child)=>GetMaterialApp(
       locale:const Locale('vi','VN'),translations:AppTranslations(),
@@ -48,15 +52,10 @@ void main(){
     Future<void> capture(String name)async{
       await tester.pumpAndSettle();
       expect(tester.takeException(),isNull);
-      final boundary=boundaryKey.currentContext!.findRenderObject()! as RenderRepaintBoundary;
-      await tester.runAsync(()async{
-        final image=await boundary.toImage(pixelRatio:2);
-        try{
-          final bytes=await image.toByteData(format:ui.ImageByteFormat.png);
-          if(bytes==null)throw StateError('Preview rendering failed.');
-          File('${output.path}/$name.png').writeAsBytesSync(bytes.buffer.asUint8List());
-        }finally{image.dispose();}
-      });
+      // Use Flutter's golden renderer in update mode: these are review images
+      // of actual widgets, not a claim of pixel equality with the web design.
+      await expectLater(find.byKey(boundaryKey),
+        matchesGoldenFile('../build/v2-entry-previews/$name.png'));
       expect(File('${output.path}/$name.png').lengthSync(),greaterThan(1000));
     }
 
