@@ -3,11 +3,14 @@
 Status: code and synthetic CI only until the operator provisions a dedicated
 project, explicitly authorizes billing/deployment, and runs the cloud smoke.
 Never use the production project, real student/staff data or school passwords.
+The existing dummy-data project `qr-attendly-695d7` is permanently reserved for staging, never production. It may retain old dummy records during the transition: the staging rules close access to ordinary accounts, but platform admin can still see the legacy dummy records until they are reviewed and removed manually. No automatic deletion.
 
 ## 1. Console (operator, no production changes)
 
 * Create an empty Firebase project `qr-attendly-stg-<4-14 lower-case letters or digits>`.
   `qr-attendly-stg-k46qa` is a suggested ID only, not a provisioned project.
+  Alternatively reuse the explicitly reserved dummy project `qr-attendly-695d7`.
+  Verify no legacy deployments or scheduled jobs are active before deploying new rules. Back up old demo data before eventual cleanup.
 * Enable Email/Password sign-in, not Google/Phone/OIDC. Create a default
   Firestore database in production/restricted mode and choose its location
   deliberately; the API uses asia-southeast1. Do not provision real push,
@@ -34,7 +37,7 @@ owner approval. The prepare command itself is offline and does not write cloud.
 cd "$HOME\Qr-Attendly-QA"
 git switch dev
 git pull --ff-only
-$stage = "qr-attendly-stg-k46qa"
+$stage = "qr-attendly-695d7"
 npm --prefix functions ci
 $backend = (node tools/staging.cjs backend-prepare --project $stage --confirm-project $stage).Trim()
 $backend
@@ -65,7 +68,8 @@ It has 36 invited accounts, including an outsider to test denials, and a
 22-week timetable patterned for 4 groups. Initial semester bounds are
 24/08/2026–20/01/2027; later fresh seeds shift the artificial term to be live.
 A separate tiny synthetic school has a QR test lesson live at seed time.
-No private K46 bundle is accepted. All accounts use distinct random passwords;
+The default seed does not accept private K46 input directly. See the separate
+K46 migration below. All accounts use distinct random passwords;
 only verified invited accounts with the staging claim can access APIs/rules.
 All accounts remain disabled until bounded Firestore write batches finish.
 If any batch fails, stop, review the staging project's partial data, and
@@ -86,7 +90,55 @@ node functions/scripts/seed-staging.cjs --project $stage --confirm-project $stag
 
 The password list is private at `build/<actual-id>-test-accounts.json`.
 It is ignored by Git. Do not send its contents to chat or commit it.
-Seed fails on any nonempty Auth or Firestore project and never resets data.
+Default seed fails on any nonempty Auth or Firestore project and never resets data.
+For the specifically reserved legacy project use the K46 migration command below
+instead of the default fixture command.
+
+### K46 migration (only for the existing dummy project)
+
+The original private bundle remains local. Convert it offline with this command
+from the checkout; it keeps exact dates, subjects, lesson length, groups A–F and
+conflict status, while replacing all personal names, IDs, contacts, passwords,
+section identifiers and room numbers. All school accounts are fictional aliases.
+One extra outsider account is included for permission checks. The school name in
+the app is explicitly marked Demo, not an official university integration.
+
+```powershell
+$original = "D:\Users\duchi\Downloads\demo-k46.realistic-jan20.private.json"
+$safe = "$HOME\Downloads\k46-staging-schedule.json"
+node functions/scripts/prepare-staging-k46.cjs $original $safe
+node functions/scripts/seed-staging.cjs --plan --bundle-file $safe
+```
+
+The prepare script refuses to overwrite the output. If the ready-made anonymized
+file was supplied separately, use it directly with the offline plan. Expected
+counts for the January 20 K46 dataset: 36 accounts (35 roles and one outsider),
+2,062 operational lessons plus 58 quarantined conflicts, 7,277 documents.
+Only the anonymized file is accepted for the cloud seed. Check counts first.
+
+After the exact project is on Blaze, with Email/Password enabled, the new
+closed backend deployed, smoke successful, and ADC configured as above:
+
+```powershell
+node functions/scripts/seed-staging.cjs --project $stage --confirm-project $stage --execute yes --reuse-legacy yes --bundle-file $safe
+```
+
+The seed checks all incoming document paths and old Auth accounts, rejects
+collisions and existing staging claims, creates only new documents and never
+deletes anything. Reads and writes count against quota; the current input requires
+about 7,277 document existence checks and 7,277 new document writes, plus metadata.
+Old accounts/data remain until the operator explicitly reviews cleanup after QA.
+The credential file lists fictional login emails and distinct randomly generated
+passwords. Use the D-group alias `k46-student-d-001@example.test`, the E- and
+F-group aliases, representative, platform admin, and required lecturer aliases.
+No real student codes or matching passwords are accepted. No real email or
+phone recovery is configured for these synthetic accounts.
+
+The schedule is a fixed K46 semester; no fabricated live lesson is added.
+Test attendance while a scheduled class is active, or create a permitted makeup
+lesson for testing. The 58 conflicting sessions appear read-only and cannot open
+QR. If the seed fails partway, stop and review the disabled accounts and existing
+documents; never retry blindly or delete the entire project.
 
 ## 4. Build a real staging APK through GitHub (avoids local Gradle/RAM)
 

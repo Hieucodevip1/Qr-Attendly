@@ -44,7 +44,7 @@ function sessionDto(id, data) {
     ...(typeof data.makeupLessonId==='string'?{makeupLessonId:data.makeupLessonId}:{})};
 }
 
-function createFirestoreRepository(db, now = () => new Date(), lookupNames=async()=>new Map(), {local=false,profileDemo=local,profileDefer=false,authDirectory,documentId}={}) {
+function createFirestoreRepository(db, now = () => new Date(), lookupNames=async()=>new Map(), {local=false,profileDemo=local,reviewDemo=profileDemo,reviewStage=false,profileDefer=false,authDirectory,documentId}={}) {
   const schoolRef = id => scopeRef(db,id);
   const userRef = uid => db.collection('users').doc(uid);
   const memberRef = (uid,schoolId,role) => userRef(uid).collection('memberships').doc(role+'__'+schoolId);
@@ -68,7 +68,7 @@ function createFirestoreRepository(db, now = () => new Date(), lookupNames=async
     claimSchoolApi:(uid,email)=>claimMemberships(db,uid,email,now),
     claimSchoolProvider:(identity,id)=>claimSchoolProvider(db,identity,id,now),
     smartTimetable:createSmartTimetableRepository(db,now),
-    teachingSchedule:createTeachingScheduleRepository(db,now,sessionDto,{reviewDemo:profileDemo}),
+    teachingSchedule:createTeachingScheduleRepository(db,now,sessionDto,{reviewDemo,reviewStage}),
     notifications:createNotificationRepository(db,now,{local}),
     pushDevice:createPushDeviceRepository(db,now),
     attendance:createAttendanceRepository(db,now),
@@ -294,7 +294,7 @@ function createFirestoreRepository(db, now = () => new Date(), lookupNames=async
         // no read-write transaction locks for a timetable display.
         },{readOnly:true});
       }
-      const held=await loadHeldWeek(db,uid,schoolId,role,from,to,{enabled:profileDemo&&config.data().mode==='demo'});
+      const held=await loadHeldWeek(db,uid,schoolId,role,from,to,{enabled:reviewDemo&&config.data().mode==='demo',staging:reviewStage});
       const reviewItems=held.rows.flatMap(row=>{
         const item=sessionDto(row.id,row.data);
         return item?[{...item,status:'pending_review',reason:'TIMETABLE_CONFLICT'}]:[];

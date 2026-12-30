@@ -6,7 +6,7 @@ const {productionOrigins} = require('../functions/src/production-config.cjs');
 function backendIssues(env, config, exists) {
   const errors = [];
   const project = env.QR_PRODUCTION_PROJECT_ID || '';
-  if (!/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(project) ||
+  if (project === 'qr-attendly-695d7' || !/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(project) ||
       project.split('-').some(part => ['demo','test','dev','stg','staging'].includes(part))) {
     errors.push('Set a dedicated production project ID.');
   }

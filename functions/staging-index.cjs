@@ -22,7 +22,7 @@ function initialize() {
       for (const user of result.users) if (user.displayName) names.set(user.uid, user.displayName);
     }
     return names;
-  }, {local: false, profileDemo: false, documentId: FieldPath.documentId(), authDirectory: {
+  }, {local: false, profileDemo: false, reviewDemo: true, reviewStage: true, documentId: FieldPath.documentId(), authDirectory: {
     getUser: uid => directory.getUser(uid),
     listUsers: (size, cursor) => directory.listUsers(size, cursor),
     updatePassword: (uid, password) => directory.updateUser(uid, {password}),
@@ -30,7 +30,7 @@ function initialize() {
 }
 
 exports.qrStageApi = onRequest({
-  region, cors: hostingOrigins(id), maxInstances: 2, timeoutSeconds: 30, memory: '256MiB',
+  region, cors: hostingOrigins(id), minInstances: 0, maxInstances: 2, timeoutSeconds: 30, memory: '256MiB',
 }, createStagingHandler({
   id, initialize,
   verifyToken: token => directory.verifyIdToken(token, true),

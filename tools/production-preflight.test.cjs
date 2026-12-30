@@ -8,6 +8,7 @@ const env={QR_PRODUCTION_PROJECT_ID:'qr-prod-fixture01',
   QR_API_BASE_URL:'https://asia-southeast1-qr-prod-fixture01.cloudfunctions.net/qrApi'};
 test('only strict isolated backend configuration accepted',()=>{
   assert.deepEqual(backendIssues(env,config,()=>true),[]);
+  assert.ok(backendIssues({QR_PRODUCTION_PROJECT_ID:'qr-attendly-695d7',QR_API_BASE_URL:'https://asia-southeast1-qr-attendly-695d7.cloudfunctions.net/qrApi'},config,()=>true).length);
   assert.ok(backendIssues({},config,()=>true).length);
   assert.ok(backendIssues({...env,FIRESTORE_EMULATOR_HOST:'localhost:8188'},config,()=>true).length);
   assert.ok(backendIssues({...env,QR_ACADEMIC_RISK_ENABLED:'1'},config,()=>true).length);
