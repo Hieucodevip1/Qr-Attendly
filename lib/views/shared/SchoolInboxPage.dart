@@ -246,7 +246,8 @@ class _SchoolInboxPageState extends State<SchoolInboxPage> with WidgetsBindingOb
     if(!markOnly){
       Widget? page;
       if(item.type=='attendance_open'&&item.scanAvailable(DateTime.now())){
-        page=AttendanceStudentPage(uid:widget.uid,schoolId:widget.schoolId,lessonId:item.lessonId,lessonTitle:item.lessonTitle);
+        page=AttendanceStudentPage(uid:widget.uid,schoolId:widget.schoolId,lessonId:item.lessonId,lessonTitle:item.lessonTitle,lessonContext:
+          [item.lessonSectionCode,item.lessonRoom,widget.schoolName].where((value)=>value.isNotEmpty).join(' · '));
       }else if(item.type.startsWith('leave_')){
         page=LeaveLessonPage(uid:widget.uid,schoolId:widget.schoolId,role:widget.role,
           lessonId:item.lessonId,lessonTitle:item.lessonTitle);
@@ -259,7 +260,8 @@ class _SchoolInboxPageState extends State<SchoolInboxPage> with WidgetsBindingOb
       }else if(item.type=='academic_risk'){
         page=AttendanceAnalyticsPage(uid:widget.uid,schoolId:widget.schoolId,role:widget.role,schoolName:widget.schoolName);
       }else if(item.type=='lesson_reminder'){
-        page=AttendanceLecturerPage(uid:widget.uid,schoolId:widget.schoolId,lessonId:item.lessonId,lessonTitle:item.lessonTitle);
+        page=AttendanceLecturerPage(uid:widget.uid,schoolId:widget.schoolId,lessonId:item.lessonId,lessonTitle:item.lessonTitle,
+          lessonContext:[item.lessonSectionCode,item.lessonRoom,widget.schoolName].where((value)=>value.isNotEmpty).join(' · '));
       }
       // A notification is never a QR credential; the scan/server still verify the session.
       if(page!=null){

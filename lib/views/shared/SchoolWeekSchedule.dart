@@ -24,6 +24,12 @@ int academicWeekOffsetForDay(DateTime monday,DateTime selected,int currentOffset
   return currentOffset+(day.difference(base).inDays/7).floor();
 }
 
+String _attendanceLessonContext(ApiScheduleSession session,DateTime start,DateTime end,String schoolName){
+  final date=DateFormat('dd/MM HH:mm'),sameDay=start.year==end.year&&start.month==end.month&&start.day==end.day;
+  final time='${date.format(start)} – ${sameDay?DateFormat('HH:mm').format(end):date.format(end)}';
+  return [session.sectionCode,session.room,time,schoolName].where((value)=>value.isNotEmpty).join(' · ');
+}
+
 enum TimetableView { day, week, month }
 
 typedef HomeScheduleHeaderBuilder = Widget Function(ApiScheduleSession? next,
@@ -110,7 +116,8 @@ class _SchoolWeekScheduleState extends State<SchoolWeekSchedule> {
   Future<void> _openAttendance(ApiScheduleSession row) async {
     await Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) =>
       AttendanceLecturerPage(uid: widget.accountUid, schoolId: widget.schedule.schoolId,
-        lessonId: row.id, lessonTitle: row.title)));
+        lessonId: row.id, lessonTitle: row.title,lessonContext:_attendanceLessonContext(row,
+          _schoolTime(row.startAt,_zone()),_schoolTime(row.endAt,_zone()),widget.schoolName))));
     if (mounted) widget.onRefresh();
   }
 
@@ -580,7 +587,8 @@ class _SchoolSessionDetailState extends State<SchoolSessionDetail> {
     if (_loading) return;
     await Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) =>
       AttendanceLecturerPage(uid: widget.accountUid, schoolId: widget.schoolId,
-        lessonId: _session.id, lessonTitle: _session.title)));
+        lessonId: _session.id, lessonTitle: _session.title,lessonContext:_attendanceLessonContext(
+          _session,widget.start,widget.end,widget.schoolName))));
     if (!mounted) return;
     // Re-read authoritative status after an open/close so the header label
     // doesn't continue showing the old QR state.
@@ -659,7 +667,8 @@ class _SchoolSessionDetailState extends State<SchoolSessionDetail> {
 
   Future<void> _openStudentScan()async{
     await Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>AttendanceStudentPage(
-      uid:widget.accountUid,schoolId:widget.schoolId,lessonId:_session.id,lessonTitle:_session.title)));
+      uid:widget.accountUid,schoolId:widget.schoolId,lessonId:_session.id,lessonTitle:_session.title,lessonContext:_attendanceLessonContext(
+        _session,widget.start,widget.end,widget.schoolName))));
     if(mounted)await _refreshStudent();
   }
 

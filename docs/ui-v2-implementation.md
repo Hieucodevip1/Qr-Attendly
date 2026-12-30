@@ -19,9 +19,16 @@ Approved prototype (do not overwrite):
 - Management workspaces share the metrics and profile/security components; remaining live and audit detail is a separate phase.
 - No changes to authentication rules, private demo data, backend routes or production Firebase.
 
+## Phase 3: QR attendance and lesson roster
+- Lecturer: authorized lesson context, session configuration, prominent dynamic QR with server-derived MM:SS countdown and automatic rotation, manual refresh of the current code, close session and roster access. Expired codes are hidden, not redrawn from cached or fabricated tokens.
+- The checked-in count is present + late for the whole lesson, not a per-round count. Fetch the existing authorized roster once per active round and explicitly refresh counts on request or on return from the roster. Display update time, unavailable as “—”, and discard counts on scope or session change. QR status polling remains unchanged and does not fetch the roster on each rotation.
+- Student: responsive dark camera frame, separate location-permission status (not GPS verification), progress/error states and confirmed receipt from the server. Native camera/location refusal, lifecycle cancellation, duplicate submission, lesson and account checks remain unchanged. Demo paste and synthetic position remain restricted to local emulator builds.
+- Roster: four real metrics, status filters, search, lazy list rendering; manual corrections and audit trail retain the existing permission and revision checks.
+- No API contract, production Firebase or private demo data changes.
+
 ## Remaining V2 fidelity work
 - School representative and system administrator: detailed dashboards (live attendance monitoring, scope-aware metrics, audit views) and pixel-level refinements. Current sections route to existing authorized pages.
-- Student/lecturer: QR session and scan flow visual refinements, additional class workflow details, cross-school class directory (the current version is scoped to the selected school), and pixel-level refinements against the prototype.
+- Student/lecturer: additional class workflow details, cross-school class directory (the current version is scoped to the selected school), and pixel-level refinements against the prototype. QR camera/expiry and physical-device legibility still require actual-device acceptance.
 - Prototype-only features (personal QR, timer, random grouping, device/security settings) must be implemented and authorized separately before showing real actions. No fake metrics or mock actions in the app.
 - Validate both themes, Vietnamese/English, small Android screens, Windows layout, and all roles with the existing private K46 emulator fixture. Use only synthetic material for CI. Do not publish private demo data.
 

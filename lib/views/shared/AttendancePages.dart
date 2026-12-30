@@ -2,11 +2,10 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
-import 'package:intl/intl.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
-import 'package:qr_flutter/qr_flutter.dart';
 import 'package:qr_attendly/config/rest_api.dart';
 import 'package:qr_attendly/models/AttendanceSession.dart';
+import 'package:qr_attendly/models/AttendanceRecord.dart';
 import 'package:qr_attendly/services/AttendanceContext.dart';
 import 'package:qr_attendly/services/AttendanceScanPermissions.dart';
 import 'package:qr_attendly/views/shared/AttendanceCameraPreview.dart';
@@ -14,6 +13,9 @@ import 'package:qr_attendly/services/QrApiClient.dart';
 import 'package:qr_attendly/views/shared/AuthShell.dart';
 import 'package:qr_attendly/views/shared/CameraPermissionFeedback.dart';
 import 'package:qr_attendly/views/shared/AttendanceRecordsPage.dart';
+import 'package:qr_attendly/views/shared/AttendanceV2Components.dart';
+import 'package:qr_attendly/views/shared/WorkspaceComponents.dart';
+import 'package:qr_attendly/services/WorkspaceRefresh.dart';
 
 Widget _panel(AuthPalette p, Widget child) => Container(
   padding:const EdgeInsets.all(17),
@@ -32,8 +34,9 @@ Widget _page(BuildContext context,String title,List<Widget> children,{Future<voi
 
 class AttendanceLecturerPage extends StatefulWidget {
   final String uid,schoolId,lessonId,lessonTitle;
+  final String lessonContext;
   const AttendanceLecturerPage({super.key,required this.uid,required this.schoolId,
-    required this.lessonId,required this.lessonTitle});
+    required this.lessonId,required this.lessonTitle,this.lessonContext=''});
   @override
   State<AttendanceLecturerPage> createState()=>_AttendanceLecturerPageState();
 }
@@ -41,6 +44,9 @@ class AttendanceLecturerPage extends StatefulWidget {
 class _AttendanceLecturerPageState extends State<AttendanceLecturerPage> with WidgetsBindingObserver {
   QrApiClient? client;
   AttendanceRound? round;
+  AttendanceLessonSnapshot? snapshot;
+  String? _snapshotSession;
+  bool snapshotLoading=false,snapshotFailed=false;
   Timer? timer;
   final clock=Stopwatch();
   final reason=TextEditingController();
@@ -92,9 +98,12 @@ class _AttendanceLecturerPageState extends State<AttendanceLecturerPage> with Wi
     setState(()=>polling=true);
     try {
       final result=await call('status',{});
-      if(mounted)setState((){round=result; message=null;error=false;});
+      if(mounted){
+        setState((){_applyRound(result);message=null;error=false;});
+        unawaited(_loadSnapshot());
+      }
     } catch(e) {
-      if(mounted)setState((){round=null;message=attendanceError(e);error=true;});
+      if(mounted)setState((){_applyRound(null);message=attendanceError(e);error=true;});
     } finally {
       if(mounted)setState(()=>polling=false);
     }
@@ -112,9 +121,11 @@ class _AttendanceLecturerPageState extends State<AttendanceLecturerPage> with Wi
       if(!mounted)return;
       final result=await call('open',{'radius':radius,'durationMinutes':duration,
         'lateAfterMinutes':lateAfter,if(reason.text.trim().isNotEmpty)'reason':reason.text.trim(),...location});
-      if(mounted)setState(()=>round=result);
+      if(mounted){setState(()=>_applyRound(result));unawaited(_loadSnapshot());}
     } catch(e) {
-      if(mounted)setState((){message=attendanceError(e);error=true;});
+      if(mounted)setState((){if(workspaceAccessDenied(e)||e is QrApiException&&
+        const {'LESSON_CANCELLED','SESSION_CHANGED','SESSION_CLOSED'}.contains(e.code))_applyRound(null);
+        message=attendanceError(e);error=true;});
     } finally {
       if(mounted)setState(()=>working=false);
     }
@@ -126,12 +137,55 @@ class _AttendanceLecturerPageState extends State<AttendanceLecturerPage> with Wi
     setState((){working=true;message=null;error=false;});
     try {
       final result=await call('close',{'sessionId':id});
-      if(mounted)setState(()=>round=result);
+      if(mounted)setState(()=>_applyRound(result));
     } catch(e){
-      if(mounted)setState((){message=attendanceError(e);error=true;});
+      if(mounted)setState((){if(workspaceAccessDenied(e)||e is QrApiException&&
+        const {'LESSON_CANCELLED','SESSION_CHANGED','SESSION_CLOSED'}.contains(e.code))_applyRound(null);
+        message=attendanceError(e);error=true;});
     } finally {
       if(mounted)setState(()=>working=false);
     }
+  }
+
+  void _applyRound(AttendanceRound? result){
+    if(result==null||!result.active||result.sessionId!=round?.sessionId){
+      snapshot=null;_snapshotSession=null;snapshotFailed=false;
+    }
+    round=result;
+  }
+
+  Future<void> _loadSnapshot({bool force=false})async{
+    final id=round?.sessionId;
+    if(!mounted||!active||id==null||!_foreground||ModalRoute.of(context)?.isCurrent!=true||
+        snapshotLoading||(!force&&_snapshotSession==id))return;
+    setState((){snapshotLoading=true;snapshotFailed=false;_snapshotSession=id;});
+    try{
+      requireAttendanceAccount(widget.uid);
+      client??=attendanceClient(widget.uid);
+      final raw=await client!.attendance(schoolId:widget.schoolId,action:'records-lesson',data:{'lessonId':widget.lessonId});
+      requireAttendanceAccount(widget.uid);
+      final roster=AttendanceRoster.fromJson(raw,schoolId:widget.schoolId,lessonId:widget.lessonId);
+      if(mounted&&round?.sessionId==id&&active)setState(()=>
+        snapshot=AttendanceLessonSnapshot.fromRoster(roster,receivedAt:DateTime.now()));
+    }catch(e){
+      if(mounted&&round?.sessionId==id)setState((){
+        // Never keep a previously loaded count following an access failure.
+        snapshot=null;snapshotFailed=true;
+        if(workspaceAccessDenied(e)){_applyRound(null);message=attendanceError(e);error=true;}
+      });
+    }finally{if(mounted)setState(()=>snapshotLoading=false);}
+  }
+
+  Future<void> _refreshPage()async{
+    await refresh();
+    if(mounted)await _loadSnapshot(force:true);
+  }
+
+  Future<void> _openRoster()async{
+    await Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>
+      AttendanceLessonRecordsPage(uid:widget.uid,schoolId:widget.schoolId,lessonId:widget.lessonId,
+        lessonTitle:widget.lessonTitle)));
+    if(mounted)await _refreshPage();
   }
 
   @override
@@ -144,6 +198,11 @@ class _AttendanceLecturerPageState extends State<AttendanceLecturerPage> with Wi
   @override
   void dispose(){WidgetsBinding.instance.removeObserver(this);timer?.cancel();client?.close();clock.stop();reason.dispose();super.dispose();}
 
+  Widget _settingLabel(AuthPalette p,IconData icon,String title,String value)=>Row(children:[
+    Icon(icon,color:p.accent,size:20),const SizedBox(width:10),
+    Expanded(child:Text(title,style:TextStyle(color:p.ink,fontWeight:FontWeight.w600))),
+    Text(value,style:TextStyle(color:p.accent,fontWeight:FontWeight.w800)),
+  ]);
   @override
   Widget build(BuildContext context){
     final p=AuthPalette.of(context);
@@ -151,78 +210,84 @@ class _AttendanceLecturerPageState extends State<AttendanceLecturerPage> with Wi
     final token=round?.qr;
     final qrRemaining=remaining(round?.qrExpiresAt);
     return _page(context,'attLecturerTitle'.tr,[
-      Text(widget.lessonTitle,style:TextStyle(color:p.ink,fontSize:23,fontWeight:FontWeight.w800)),
-      const SizedBox(height:8),
-      Text('attLecturerIntro'.tr,style:TextStyle(color:p.muted)),
-      const SizedBox(height:15),
-      if(active) _panel(p,Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-        Row(children:[
-          Icon(Icons.circle,color:Colors.green,size:12),const SizedBox(width:7),
-          Expanded(child:Text((round?.kind=='supplemental'?'attSupplementalState':'attOpenState').tr,style:TextStyle(color:p.ink,fontWeight:FontWeight.w800))),
-          Text('${remaining(round?.expiresAt)} s',style:TextStyle(color:p.accent,fontWeight:FontWeight.w800)),
-        ]),
-        const SizedBox(height:14),
-        if(token!=null&&qrRemaining>0)
-          Center(child:Container(padding:const EdgeInsets.all(10),decoration:BoxDecoration(
-            color:Colors.white,borderRadius:BorderRadius.circular(12)),
-            child:QrImageView(data:token,version:QrVersions.auto,size:220,backgroundColor:Colors.white)))
-        else const Center(child:Padding(padding:EdgeInsets.all(35),child:CircularProgressIndicator())),
+      if(active)...[
+        Center(child:AttendanceStatusPill(
+          label:(round?.kind=='supplemental'?'attSupplementalState':'attOpenState').tr,
+          tone:WorkspaceTone.green,icon:Icons.check_circle_outline)),
+        const SizedBox(height:9),
+        Text(widget.lessonTitle,textAlign:TextAlign.center,
+          style:TextStyle(color:p.ink,fontSize:23,fontWeight:FontWeight.w800)),
+        const SizedBox(height:7),
+        if(widget.lessonContext.isNotEmpty)Text(widget.lessonContext,textAlign:TextAlign.center,style:TextStyle(color:p.muted,fontSize:13))
+        else Text('attLecturerIntro'.tr,textAlign:TextAlign.center,style:TextStyle(color:p.muted,fontSize:12)),
+        const SizedBox(height:15),
+        _panel(p,Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+          AttendanceDynamicQrCard(token:token,remainingSeconds:remaining(round?.expiresAt),
+            qrSeconds:qrRemaining,onRefresh:busy?null:refresh),
+          Text('${'attRadius'.tr}: ${round?.radius} m',textAlign:TextAlign.center,style:TextStyle(color:p.muted)),
+          if(RestApiConfig.localDemo&&token!=null&&qrRemaining>0)
+            OutlinedButton.icon(onPressed:() async{
+              await Clipboard.setData(ClipboardData(text:token));
+              if(mounted)setState((){message='attCopied'.tr;error=false;});
+            },icon:const Icon(Icons.copy),label:Text('attCopyDemoQr'.tr)),
+        ])),
         const SizedBox(height:12),
-        Text('${'attQrRefresh'.tr}: $qrRemaining s',textAlign:TextAlign.center,
-          style:TextStyle(color:p.muted,fontWeight:FontWeight.w600)),
+        AttendanceSnapshotCard(snapshot:snapshot,loading:snapshotLoading,failed:snapshotFailed,
+          onRefresh:snapshotLoading||busy?null:()=>_loadSnapshot(force:true)),
         const SizedBox(height:8),
-        LinearProgressIndicator(value:(qrRemaining/20).clamp(0.0,1.0).toDouble()),
-        const SizedBox(height:12),
-        Text('${'attRadius'.tr}: ${round?.radius} m',style:TextStyle(color:p.muted)),
-        if(RestApiConfig.localDemo&&token!=null&&qrRemaining>0)
-          OutlinedButton.icon(onPressed:() async{
-            await Clipboard.setData(ClipboardData(text:token));
-            if(mounted)setState((){message='attCopied'.tr;error=false;});
-          },icon:const Icon(Icons.copy),label:Text('attCopyDemoQr'.tr)),
-        FilledButton(onPressed:busy?null:close,
+        OutlinedButton.icon(key:const Key('v2-open-roster'),onPressed:busy?null:_openRoster,
+          icon:const Icon(Icons.fact_check_outlined),label:Text('recRoster'.tr)),
+        const SizedBox(height:8),
+        FilledButton.icon(key:const Key('v2-close-attendance'),onPressed:busy?null:close,
           style:FilledButton.styleFrom(backgroundColor:Colors.red.shade700,foregroundColor:Colors.white),
-          child:Text('attClose'.tr)),
-      ])) else _panel(p,Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-        Text((phase==AttendancePhase.early?'attTooEarly':phase==AttendancePhase.ended?'attEnded':
-          phase==AttendancePhase.supplemental?'attOpenSupplemental':
-          round?.sessionId==null?'attReady':'attClosedState').tr,
-          style:TextStyle(color:p.ink,fontWeight:FontWeight.w800,fontSize:18)),
-        const SizedBox(height:10),
-        if(phase==AttendancePhase.supplemental) ...[
-          Text('attExtensionHint'.tr,style:TextStyle(color:p.muted)),
-          const SizedBox(height:8),
-          TextField(controller:reason,enabled:!busy,maxLength:200,maxLines:1,
-            decoration:InputDecoration(labelText:'attExtensionReason'.tr,border:const OutlineInputBorder())),
-          const SizedBox(height:8),
-        ],
-        Text('${'attRadius'.tr}: $radius m',style:TextStyle(color:p.ink,fontWeight:FontWeight.w600)),
-        Slider(value:radius.toDouble(),min:20,max:150,divisions:26,label:'$radius m',
-          onChanged:busy?null:(v)=>setState(()=>radius=v.round())),
-        Text('${'attDuration'.tr}: $duration min',style:TextStyle(color:p.ink,fontWeight:FontWeight.w600)),
-        Slider(value:duration.toDouble(),min:1,max:10,divisions:9,
-          onChanged:busy?null:(v)=>setState((){duration=v.round();if(lateAfter>duration)lateAfter=duration;})),
-        Text('${'attLateAfter'.tr}: $lateAfter min',style:TextStyle(color:p.ink,fontWeight:FontWeight.w600)),
-        Slider(value:lateAfter.toDouble(),min:0,max:duration.toDouble(),divisions:duration,
-          onChanged:busy?null:(v)=>setState(()=>lateAfter=v.round())),
-        if(RestApiConfig.localDemo) CheckboxListTile(contentPadding:EdgeInsets.zero,value:demo,
-          onChanged:busy?null:(v)=>setState(()=>demo=v??false),title:Text('attDemoPosition'.tr)),
-        Text('attLocationConsent'.tr,style:TextStyle(color:p.muted,fontSize:12)),
+          icon:const Icon(Icons.stop_circle_outlined),label:Text('attClose'.tr)),
+      ]else...[
+        WorkspaceScopeHeader(icon:Icons.qr_code_2,title:widget.lessonTitle,scope:widget.lessonContext.isNotEmpty?widget.lessonContext:'attLecturerIntro'.tr),
+        if(widget.lessonContext.isNotEmpty)Padding(padding:const EdgeInsets.only(top:8),child:Text('attLecturerIntro'.tr,style:TextStyle(color:p.muted,fontSize:12))),
+        const SizedBox(height:14),
+        _panel(p,Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+          AttendanceStatusPill(
+            label:phase==null?(busy?attendanceUiText('Đang kiểm tra phiên','Checking session'):
+              attendanceUiText('Chưa xác định trạng thái phiên','Session status unavailable')):
+              (phase==AttendancePhase.early?'attTooEarly':phase==AttendancePhase.ended?'attEnded':
+                phase==AttendancePhase.supplemental?'attOpenSupplemental':
+                round?.sessionId==null?'attReady':'attClosedState').tr,
+            icon:canOpen?Icons.schedule:Icons.info_outline,
+            tone:canOpen?WorkspaceTone.blue:WorkspaceTone.neutral),
+          const SizedBox(height:16),
+          if(phase==AttendancePhase.supplemental) ...[
+            Text('attExtensionHint'.tr,style:TextStyle(color:p.muted)),
+            const SizedBox(height:8),
+            TextField(controller:reason,enabled:!busy,maxLength:200,maxLines:1,
+              decoration:InputDecoration(labelText:'attExtensionReason'.tr,border:const OutlineInputBorder())),
+            const SizedBox(height:8),
+          ],
+          _settingLabel(p,Icons.location_on_outlined,'attRadius'.tr,'$radius m'),
+          Slider(value:radius.toDouble(),min:20,max:150,divisions:26,label:'$radius m',
+            onChanged:busy?null:(v)=>setState(()=>radius=v.round())),
+          _settingLabel(p,Icons.timer_outlined,'attDuration'.tr,'$duration min'),
+          Slider(value:duration.toDouble(),min:1,max:10,divisions:9,label:'$duration min',
+            onChanged:busy?null:(v)=>setState((){duration=v.round();if(lateAfter>duration)lateAfter=duration;})),
+          _settingLabel(p,Icons.schedule,'attLateAfter'.tr,'$lateAfter min'),
+          Slider(value:lateAfter.toDouble(),min:0,max:duration.toDouble(),divisions:duration,label:'$lateAfter min',
+            onChanged:busy?null:(v)=>setState(()=>lateAfter=v.round())),
+          if(RestApiConfig.localDemo) CheckboxListTile(contentPadding:EdgeInsets.zero,value:demo,
+            onChanged:busy?null:(v)=>setState(()=>demo=v??false),title:Text('attDemoPosition'.tr)),
+          Text('attLocationConsent'.tr,style:TextStyle(color:p.muted,fontSize:12)),
+          const SizedBox(height:12),
+          FilledButton.icon(key:const Key('v2-open-attendance'),onPressed:busy||!canOpen?null:open,
+            icon:const Icon(Icons.qr_code),label:Text((phase==AttendancePhase.supplemental?'attOpenSupplemental':'attOpen').tr)),
+        ])),
         const SizedBox(height:12),
-        FilledButton.icon(onPressed:busy||!canOpen?null:open,
-          style:FilledButton.styleFrom(backgroundColor:p.button,foregroundColor:Colors.white),
-          icon:const Icon(Icons.qr_code),label:Text((phase==AttendancePhase.supplemental?'attOpenSupplemental':'attOpen').tr)),
-      ])),
+        OutlinedButton.icon(key:const Key('v2-open-roster'),onPressed:busy?null:_openRoster,
+          icon:const Icon(Icons.fact_check_outlined),label:Text('recRoster'.tr)),
+      ],
       if(working)const Padding(padding:EdgeInsets.symmetric(vertical:12),child:LinearProgressIndicator()),
       if(message!=null) Padding(padding:const EdgeInsets.symmetric(vertical:12),
         child:Text(message!,style:TextStyle(color:error?Colors.red:p.accent))),
-      OutlinedButton.icon(onPressed:busy?null:()=>Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>
-        AttendanceLessonRecordsPage(uid:widget.uid,schoolId:widget.schoolId,lessonId:widget.lessonId,
-          lessonTitle:widget.lessonTitle))),
-        style:OutlinedButton.styleFrom(backgroundColor:p.panel,foregroundColor:p.accent,
-          side:BorderSide(color:p.muted)),
-        icon:const Icon(Icons.fact_check_outlined),label:Text('recRoster'.tr)),
-      if(error||MediaQuery.sizeOf(context).width>=700)TextButton.icon(onPressed:busy?null:refresh,icon:const Icon(Icons.refresh),label:Text('workspaceRefresh'.tr)),
-    ],onRefresh:refresh);
+      if(error||MediaQuery.sizeOf(context).width>=700)TextButton.icon(onPressed:busy?null:_refreshPage,
+        icon:const Icon(Icons.refresh),label:Text('workspaceRefresh'.tr)),
+    ],onRefresh:_refreshPage);
   }
 }
 
@@ -233,11 +298,12 @@ typedef AttendanceSubmit=Future<AttendanceCheckIn> Function(String code,bool dem
 class AttendanceStudentPage extends StatefulWidget {
   final String uid,schoolId;
   final String? lessonId,lessonTitle;
+  final String lessonContext;
   final AttendanceScanPermissions permissions;
   final AttendancePreviewBuilder? previewBuilder;
   final AttendanceSubmit? submitForTest;
   const AttendanceStudentPage({super.key,required this.uid,required this.schoolId,
-    this.lessonId,this.lessonTitle,this.permissions=const AttendanceScanPermissions(),
+    this.lessonId,this.lessonTitle,this.lessonContext='',this.permissions=const AttendanceScanPermissions(),
     this.previewBuilder,this.submitForTest});
   @override State<AttendanceStudentPage> createState()=>_AttendanceStudentPageState();
 }
@@ -370,50 +436,73 @@ class _AttendanceStudentPageState extends State<AttendanceStudentPage> with Widg
     final p=AuthPalette.of(context),receipt=result;
     final showCamera=scanning&&ModalRoute.of(context)?.isCurrent==true;
     return _page(context,'attStudentTitle'.tr,[
-      if(widget.lessonTitle!=null)Text(widget.lessonTitle!,style:TextStyle(color:p.ink,fontSize:21,fontWeight:FontWeight.w800)),
-      const SizedBox(height:10),
-      if(receipt==null)_panel(p,Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-        Text('attStudentIntro'.tr,style:TextStyle(color:p.ink,fontWeight:FontWeight.w600)),
-        const SizedBox(height:10),Text('attScanPermissionHint'.tr,style:TextStyle(color:p.muted,fontSize:12)),
-        if(RestApiConfig.localDemo)CheckboxListTile(contentPadding:EdgeInsets.zero,value:demo,
-          onChanged:busy||_preparing?null:(v)=>setState(()=>demo=v??false),title:Text('attDemoPosition'.tr)),
-        const SizedBox(height:12),
+      if(receipt==null)...[
+        if(widget.lessonTitle!=null)WorkspaceScopeHeader(icon:Icons.menu_book_outlined,
+          title:widget.lessonTitle!,scope:widget.lessonContext.isNotEmpty?widget.lessonContext:'attStudentTitle'.tr)
+        else Text(attendanceUiText('Điểm danh bằng QR','QR attendance'),
+          style:TextStyle(color:p.ink,fontSize:23,fontWeight:FontWeight.w800)),
+        const SizedBox(height:8),
+        Text('attStudentIntro'.tr,style:TextStyle(color:p.muted)),
+        const SizedBox(height:14),
         if(showCamera)...[
-          ClipRRect(borderRadius:BorderRadius.circular(14),child:SizedBox(height:320,
-            child:Stack(fit:StackFit.expand,children:[
-              (widget.previewBuilder??(onCode,onError,onReady)=>AttendanceCameraPreview(
-                onCode:onCode,onError:onError,onReady:onReady))(
-                  (value)=>unawaited(submit(value)),_cameraError,()=>unawaited(_cameraReady())),
-              if(!_ready)const ColoredBox(color:Colors.black,child:Center(child:CircularProgressIndicator())),
-              if(_ready)IgnorePointer(child:Center(child:Container(width:200,height:200,
-                decoration:BoxDecoration(border:Border.all(color:Colors.white,width:2),
-                  borderRadius:BorderRadius.circular(18))))),
-            ]))),
+          AttendanceScanFrame(ready:_ready,preview:
+            (widget.previewBuilder??(onCode,onError,onReady)=>AttendanceCameraPreview(
+              onCode:onCode,onError:onError,onReady:onReady))(
+                (value)=>unawaited(submit(value)),_cameraError,()=>unawaited(_cameraReady()))),
+          const SizedBox(height:8),
           Text((_ready?'attScanHint':'attScanPreparing').tr,textAlign:TextAlign.center,style:TextStyle(color:p.muted)),
-          OutlinedButton(onPressed:_cancel,child:Text('cancel'.tr)),
-        ]else if(!_desktopTest&&!busy&&!_preparing&&!_cameraFailed)
+        ]else if(busy||_preparing)...[
+          _panel(p,Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+            const LinearProgressIndicator(),
+            const SizedBox(height:14),
+            Text(busy?attendanceUiText('Đang xác minh điểm danh…','Verifying attendance…'):'attScanPreparing'.tr,
+              textAlign:TextAlign.center,style:TextStyle(color:p.ink,fontWeight:FontWeight.w700)),
+          ])),
+        ]else if(!_desktopTest&&!_cameraFailed)...[
+          _panel(p,Column(children:[
+            Icon(Icons.qr_code_scanner_rounded,color:p.accent,size:48),
+            const SizedBox(height:8),
+            Text('attScanHint'.tr,textAlign:TextAlign.center,style:TextStyle(color:p.muted)),
+          ])),
+          const SizedBox(height:12),
           FilledButton.icon(onPressed:startCamera,icon:const Icon(Icons.qr_code_scanner),label:Text('attStartCamera'.tr)),
-        if(_desktopTest)...[
-          Text('attDesktopDemoOnly'.tr),
-          TextField(controller:pasted,enabled:!busy,decoration:InputDecoration(labelText:'attPasteDemoQr'.tr)),
-          OutlinedButton(onPressed:busy?null:()=>submit(pasted.text.trim(),pastedDemo:true),child:Text('attSubmitDemoQr'.tr)),
         ],
-      ])),
-      if(busy||_preparing)const Padding(padding:EdgeInsets.symmetric(vertical:16),child:LinearProgressIndicator()),
-      if(message!=null)Padding(padding:const EdgeInsets.only(top:12),child:Text(message!,style:TextStyle(color:Theme.of(context).colorScheme.error))),
-      if(receipt!=null)_panel(p,Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-        Icon(receipt.status=='late'?Icons.schedule:Icons.check_circle,color:receipt.status=='late'?Colors.orange:Colors.green,size:52),
-        const SizedBox(height:10),
-        Text((receipt.kind=='supplemental'?'attSupplementalReceipt':receipt.status=='late'?'attLate':'attPresent').tr,
-          textAlign:TextAlign.center,style:TextStyle(color:p.ink,fontWeight:FontWeight.w800,fontSize:23)),
-        const SizedBox(height:8),Text(receipt.lessonTitle,textAlign:TextAlign.center,style:TextStyle(color:p.ink)),
-        Text(DateFormat('dd/MM/yyyy HH:mm:ss').format(receipt.recordedAt.toLocal()),textAlign:TextAlign.center),
-        if(receipt.kind=='supplemental')Text('attSupplementalReceiptHint'.tr,textAlign:TextAlign.center),
-        if(receipt.alreadyRecorded)Text('attAlreadyRecorded'.tr,textAlign:TextAlign.center),
-        FilledButton(onPressed:()=>Navigator.maybePop(context),child:Text('attDone'.tr)),
-        if(_desktopTest)TextButton(onPressed:()=>setState(()=>result=null),child:Text('attScanAgain'.tr))
-        else TextButton(onPressed:startCamera,child:Text('attScanAgain'.tr)),
-      ])),
+        if(message!=null)Padding(padding:const EdgeInsets.only(top:12),child:AuthInlineFeedback(message:message!)),
+        const SizedBox(height:14),
+        _panel(p,Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+          Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
+            Icon(Icons.location_on_outlined,color:p.accent,size:25),const SizedBox(width:10),
+            Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+              Text(attendanceUiText('Vị trí điểm danh','Attendance location'),
+                style:TextStyle(color:p.ink,fontWeight:FontWeight.w700)),
+              const SizedBox(height:4),
+              Text('attScanPermissionHint'.tr,style:TextStyle(color:p.muted,fontSize:12)),
+            ])),
+          ]),
+          const SizedBox(height:9),
+          AttendanceStatusPill(
+            key:const Key('v2-location-status'),
+            label:demo?attendanceUiText('Tọa độ mô phỏng — chỉ demo','Synthetic coordinates — demo only'):
+              showCamera&&_ready?attendanceUiText('Đã cấp quyền · Chưa xác minh vị trí','Permission granted · Location not verified'):
+              attendanceUiText('Vị trí sẽ được kiểm tra khi gửi','Location checked on submission'),
+            tone:demo?WorkspaceTone.amber:showCamera&&_ready?WorkspaceTone.green:WorkspaceTone.neutral,
+            icon:demo?Icons.science_outlined:Icons.location_on_outlined),
+          if(RestApiConfig.localDemo)CheckboxListTile(contentPadding:EdgeInsets.zero,value:demo,
+            onChanged:busy||_preparing?null:(v)=>setState(()=>demo=v??false),title:Text('attDemoPosition'.tr)),
+        ])),
+        if(_desktopTest)...[
+          const SizedBox(height:12),
+          _panel(p,Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+            Text('attDesktopDemoOnly'.tr,style:TextStyle(color:p.muted)),
+            const SizedBox(height:8),
+            TextField(controller:pasted,enabled:!busy,decoration:InputDecoration(labelText:'attPasteDemoQr'.tr)),
+            OutlinedButton(onPressed:busy?null:()=>submit(pasted.text.trim(),pastedDemo:true),child:Text('attSubmitDemoQr'.tr)),
+          ])),
+        ],
+        if(showCamera||_preparing)Padding(padding:const EdgeInsets.only(top:12),
+          child:OutlinedButton(onPressed:_cancel,child:Text('cancel'.tr))),
+      ]else AttendanceReceiptCard(receipt:receipt,onDone:()=>Navigator.maybePop(context),
+        onAgain:_desktopTest?()=>setState(()=>result=null):startCamera),
     ]);
   }
 }
