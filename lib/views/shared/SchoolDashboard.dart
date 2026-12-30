@@ -66,6 +66,7 @@ class SchoolDashboard extends StatefulWidget {
 
 class _SchoolDashboardState extends State<SchoolDashboard> with WidgetsBindingObserver {
   int _selected = 0;
+  bool _weekHistory=false,_todayLessons=false;
   bool _qiriEnabled=QiriPreferences.enabled();
   late AcademicConversation _conversation=AcademicConversation(widget.accountUid,widget.membership.schoolId,widget.membership.role);
   final _refresh=WorkspaceRefresh();
@@ -117,7 +118,7 @@ class _SchoolDashboardState extends State<SchoolDashboard> with WidgetsBindingOb
        oldWidget.membership.role!=widget.membership.role){
       _conversation.clear();
       _conversation=AcademicConversation(widget.accountUid,widget.membership.schoolId,widget.membership.role);
-      _inbox=null;
+      _inbox=null;_weekHistory=false;_todayLessons=false;
     }
   }
   @override
@@ -222,8 +223,28 @@ class _SchoolDashboardState extends State<SchoolDashboard> with WidgetsBindingOb
       return;
     }
     await Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>SchoolInboxPage(
-      uid:widget.accountUid,schoolId:widget.membership.schoolId,role:widget.membership.role,schoolName:widget.schoolName)));
+      uid:widget.accountUid,schoolId:widget.membership.schoolId,role:widget.membership.role,schoolName:widget.schoolName,view:InboxView.inbox)));
     if(mounted)await _refreshInbox();
+  }
+
+  Future<void> _openNotificationSettings()async{
+    if(!_hasInbox)return;
+    await Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>SchoolInboxPage(
+      uid:widget.accountUid,schoolId:widget.membership.schoolId,role:widget.membership.role,
+      schoolName:widget.schoolName,view:InboxView.settings)));
+    if(mounted)await _refreshInbox();
+  }
+  void _openProfile(UserProfileMode mode)=>Navigator.of(context).push<void>(MaterialPageRoute(
+    builder:(_)=>UserProfilePage(uid:widget.accountUid,mode:mode)));
+  Widget _reportTabs({required bool classes}){
+    final alternate=classes?_todayLessons:_weekHistory;
+    void select(bool value)=>setState((){if(classes){_todayLessons=value;}else{_weekHistory=value;}});
+    return Padding(padding:const EdgeInsets.only(bottom:12),child:Wrap(spacing:8,runSpacing:8,children:[
+      ChoiceChip(label:Text(profileText('Học kỳ','Semester')),selected:!alternate,onSelected:(_)=>select(false)),
+      if(!classes||!_archived)ChoiceChip(
+        label:Text(classes?profileText('Buổi hôm nay','Today’s lessons'):profileText('Theo tuần','Weekly history')),
+        selected:alternate,onSelected:(_)=>select(true)),
+    ]));
   }
 
   SchoolNotification? get _activeScan{
@@ -270,7 +291,22 @@ class _SchoolDashboardState extends State<SchoolDashboard> with WidgetsBindingOb
     const keys = ['home', 'schedule', 'qr', 'attendance', 'account'];
 
     final wide=WorkspaceLayout.wideNavigation(MediaQuery.sizeOf(context).width,MediaQuery.textScalerOf(context).scale(1));
-    Widget content=Center(child:ConstrainedBox(
+    final showReport=_hasInbox&&((_selected==3&&!_weekHistory)||(_selected==2&&_lecturer&&!_todayLessons));
+    Widget content=showReport?KeyedSubtree(key:ValueKey('dashboard-page-${keys[_selected]}'),
+      child:AttendanceAnalyticsPage(
+        key:ValueKey('report:${widget.accountUid}:${widget.membership.schoolId}:${widget.membership.role}:$_selected'),
+        embedded:true,classDirectory:_selected==2,uid:widget.accountUid,schoolId:widget.membership.schoolId,
+        role:widget.membership.role,schoolName:widget.schoolName,refresh:_refresh,
+        onOpenSchedule:_selected==2&&!_archived?()=>setState(()=>_selected=1):null,
+        header:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+          ..._heading(p,_selected==2?profileText('Lớp học','Classes'):profileText('Thống kê chuyên cần','Attendance statistics')),
+          _reportTabs(classes:_selected==2),
+          if(_selected==2&&!_archived)TextButton.icon(
+            key:const Key('classes-all-schools-schedule'),icon:const Icon(Icons.calendar_month_outlined),
+            label:Text('teachingScheduleTitle'.tr),
+            onPressed:()=>Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>TeachingSchedulePage(uid:widget.accountUid)))),
+        ]),
+      )):Center(child:ConstrainedBox(
       constraints:const BoxConstraints(maxWidth:1000),
       child:RefreshIndicator(onRefresh:_refresh.run,child:ListView(key:ValueKey('dashboard-page-${keys[_selected]}'),
         physics:const AlwaysScrollableScrollPhysics(),
@@ -394,6 +430,7 @@ class _SchoolDashboardState extends State<SchoolDashboard> with WidgetsBindingOb
       case 2:
         return [
           ..._heading(p, _lecturer ? profileText('Lớp học','Classes') : _qrTitle),
+          if(_hasInbox&&_lecturer)_reportTabs(classes:true),
           if(_archived)Text('independentArchived'.tr)
           else if (RestApiConfig.configured && widget.accountUid.isNotEmpty) ...[
             if (_lecturer) ...[
@@ -421,10 +458,7 @@ class _SchoolDashboardState extends State<SchoolDashboard> with WidgetsBindingOb
         return [
           ..._heading(p, profileText('Thống kê chuyên cần','Attendance statistics')),
           if (RestApiConfig.configured && widget.accountUid.isNotEmpty) ...[
-            _actionTile(p,Icons.bar_chart_rounded,'analyticsTitle'.tr,()=>Navigator.of(context).push<void>(
-              MaterialPageRoute(builder:(_)=>AttendanceAnalyticsPage(uid:widget.accountUid,
-                schoolId:widget.membership.schoolId,role:widget.membership.role,schoolName:widget.schoolName)))),
-            const SizedBox(height:12),
+            _reportTabs(classes:false),
             AttendanceRecordsPanel(refresh:_refresh,uid:widget.accountUid,schoolId:widget.membership.schoolId,role:widget.membership.role,independentTerm:widget.membership.academicTerm),
           ] else ...[
             _summaryCard(p),
@@ -734,52 +768,41 @@ class _SchoolDashboardState extends State<SchoolDashboard> with WidgetsBindingOb
         style: TextStyle(color: p.muted)),
     ])),
     const SizedBox(height: 16),
-    Text(profileText('Tài khoản','Account'), style: _sectionTitle(p)),
-    const SizedBox(height: 10),
-    if(RestApiConfig.configured)...[
-      WorkspaceActionGrid(children:[
-        _actionTile(p,Icons.person_outline,profileText('Thông tin cá nhân','Personal profile'),()=>Navigator.of(context).push<void>(
-          MaterialPageRoute(builder:(_)=>UserProfilePage(uid:widget.accountUid)))),
-        _actionTile(p,Icons.warning_amber,profileText('Lịch cần kiểm tra','Schedule review'),()=>Navigator.of(context).push<void>(
-          MaterialPageRoute(builder:(_)=>TimetableReviewPage(uid:widget.accountUid,schoolId:widget.membership.schoolId,role:widget.membership.role)))),
-      ]),
-      const SizedBox(height: 12),
-    ],
-    Text(profileText('Cài đặt','Settings'), style: _sectionTitle(p)),
-    const SizedBox(height: 8),
-    if (Get.isRegistered<ThemeController>() || Get.isRegistered<LocaleController>())
-      _panel(p, child: Column(children: [
-        if (Get.isRegistered<ThemeController>())
-          Obx(() => SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            secondary: const Icon(Icons.dark_mode_outlined),
-            title: Text(profileText('Giao diện tối','Dark mode')),
-            value: Get.find<ThemeController>().isDarkMode.value,
-            onChanged: (_) => Get.find<ThemeController>().toggleTheme())),
-        if (Get.isRegistered<LocaleController>())
-          Obx(() => ListTile(contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.language_rounded),
-            title: Text('language'.tr),
-            trailing: Text(Get.find<LocaleController>().currentLanguageName),
-            onTap: Get.find<LocaleController>().toggleLocale)),
-      ])),
-    if(_qiriAvailable)ExpansionTile(
-      key:const Key('qiri-settings'),leading:const Icon(Icons.settings_outlined),
-      title:Text('settings'.tr),children:[
-        SwitchListTile(key:const Key('qiri-enabled'),title:Text(profileText('Nút nổi QIRI','QIRI floating shortcut')),
-          value:_qiriEnabled,onChanged:_setQiri),
-        ListTile(leading:const Icon(Icons.help_outline),title:Text('onboardingTitle'.tr),
-          onTap:()=>Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>const OnboardingHelpPage()))),
-      ]),
-    _actionTile(p, Icons.swap_horiz_rounded, 'dashboardSwitchSchool'.tr, widget.onSwitchSchool,
-      key: const Key('account-switch-school')),
-    const SizedBox(height: 12),
-    _actionTile(p, Icons.event_busy_outlined, (_lecturer ? 'attLeaveRequests' : 'dashboardLeave').tr, _openLeave),
-    if(_hasInbox)...[
-      const SizedBox(height:12),
-      _actionTile(p, Icons.notifications_outlined, 'dashboardNotifications'.tr, _openInbox),
-    ],
-    const SizedBox(height: 12),
+    WorkspaceMenuGroup(title:profileText('Tài khoản','Account'),children:[
+      if(_hasInbox)WorkspaceMenuRow(icon:Icons.person_outline,title:profileText('Thông tin cá nhân','Personal profile'),
+        onTap:()=>_openProfile(UserProfileMode.profile)),
+      WorkspaceMenuRow(key:const Key('account-switch-school'),icon:Icons.swap_horiz_rounded,
+        title:'dashboardSwitchSchool'.tr,onTap:widget.onSwitchSchool),
+      if(_hasInbox)WorkspaceMenuRow(icon:Icons.shield_outlined,title:profileText('Bảo mật và khôi phục','Security and recovery'),
+        onTap:()=>_openProfile(UserProfileMode.security)),
+    ]),
+    const SizedBox(height:20),
+    WorkspaceMenuGroup(title:profileText('Cài đặt','Settings'),children:[
+      if(_hasInbox)WorkspaceMenuRow(icon:Icons.notifications_outlined,title:profileText('Thông báo và âm thanh','Notifications and sound'),
+        onTap:_openNotificationSettings),
+      if(Get.isRegistered<ThemeController>())Obx(()=>SwitchListTile(
+        secondary:const Icon(Icons.dark_mode_outlined),title:Text(profileText('Giao diện tối','Dark mode')),
+        value:Get.find<ThemeController>().isDarkMode.value,onChanged:(_)=>Get.find<ThemeController>().toggleTheme())),
+      if(Get.isRegistered<LocaleController>())Obx(()=>WorkspaceMenuRow(icon:Icons.language_rounded,
+        title:'language'.tr,subtitle:Get.find<LocaleController>().currentLanguageName,
+        onTap:Get.find<LocaleController>().toggleLocale)),
+      if(_qiriAvailable)ExpansionTile(key:const Key('qiri-settings'),leading:const Icon(Icons.settings_outlined),
+        title:Text('settings'.tr),children:[
+          SwitchListTile(key:const Key('qiri-enabled'),title:Text(profileText('Nút nổi QIRI','QIRI floating shortcut')),
+            value:_qiriEnabled,onChanged:_setQiri),
+        ]),
+    ]),
+    const SizedBox(height:20),
+    WorkspaceMenuGroup(title:profileText('Hỗ trợ','Support'),children:[
+      if(_hasInbox)WorkspaceMenuRow(icon:Icons.warning_amber,title:profileText('Lịch cần kiểm tra','Schedule review'),
+        onTap:()=>Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>TimetableReviewPage(
+          uid:widget.accountUid,schoolId:widget.membership.schoolId,role:widget.membership.role)))),
+      WorkspaceMenuRow(icon:Icons.event_busy_outlined,title:(_lecturer?'attLeaveRequests':'dashboardLeave').tr,onTap:_openLeave),
+      WorkspaceMenuRow(icon:Icons.help_outline,title:'onboardingTitle'.tr,
+        onTap:()=>Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>const OnboardingHelpPage()))),
+      if(_hasInbox)WorkspaceMenuRow(icon:Icons.notifications_none,title:'dashboardNotifications'.tr,onTap:_openInbox),
+    ]),
+    const SizedBox(height:12),
     _panel(p, child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
       _tileIcon(p, Icons.mail_outline_rounded),
       const SizedBox(width: 12),

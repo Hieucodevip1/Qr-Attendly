@@ -12,9 +12,16 @@ Approved prototype (do not overwrite):
 4. Separate five-destination management workspaces for server-verified platform administrators and school representatives, linked to the existing authorized tools.
 5. Packaged logo for Android, iOS, web and Windows; no Firebase changes.
 
+## Phase 2: detail screens
+- Student/lecturer statistics as an embedded semester report: four real attendance counters, state-aware progress, course search, warning filter, and separate weekly history.
+- Lecturer class directory uses the authorized current-school semester analytics groups. The report is bounded and paginated, and incomplete results are labeled; course sections are never combined across schools. Details show the authorized roster and a link to choose a real scheduled lesson for attendance (not a QR bypass).
+- Profile menus group account, security, preferences and support. Official profiles remain read-only. Notification inbox and settings are separate routes with the same scoped service. Existing combined routes still work.
+- Management workspaces share the metrics and profile/security components; remaining live and audit detail is a separate phase.
+- No changes to authentication rules, private demo data, backend routes or production Firebase.
+
 ## Remaining V2 fidelity work
 - School representative and system administrator: detailed dashboards (live attendance monitoring, scope-aware metrics, audit views) and pixel-level refinements. Current sections route to existing authorized pages.
-- Student/lecturer: full class directory, attendance analytics/detail, profile/account management, notification settings, and pixel-level refinements against the prototype.
+- Student/lecturer: QR session and scan flow visual refinements, additional class workflow details, cross-school class directory (the current version is scoped to the selected school), and pixel-level refinements against the prototype.
 - Prototype-only features (personal QR, timer, random grouping, device/security settings) must be implemented and authorized separately before showing real actions. No fake metrics or mock actions in the app.
 - Validate both themes, Vietnamese/English, small Android screens, Windows layout, and all roles with the existing private K46 emulator fixture. Use only synthetic material for CI. Do not publish private demo data.
 

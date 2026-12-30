@@ -77,6 +77,29 @@ class FakeInbox extends SchoolInboxService {
   }
 }
 void main(){
+  testWidgets('V2 inbox separates settings and refreshes preference after return',(tester)async{
+    final service=FakeInbox('student');
+    await tester.pumpWidget(GetMaterialApp(translations:AppTranslations(),locale:const Locale('en','US'),
+      home:SchoolInboxPage(uid:service.uid,schoolId:service.schoolId,role:service.role,
+        schoolName:'Demo school',service:service,view:InboxView.inbox)));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('inbox-filter-all')),findsOneWidget);
+    expect(find.byKey(const Key('inbox-reminders')),findsNothing);
+    await tester.tap(find.byKey(const Key('inbox-settings')));
+    await tester.pumpAndSettle();
+    final reminder=find.byKey(const Key('inbox-reminders'));
+    expect(reminder,findsOneWidget);
+    expect(find.byKey(const Key('inbox-filter-all')),findsNothing);
+    await tester.tap(reminder);
+    await tester.pumpAndSettle();
+    expect(service.master,isTrue);
+    await tester.tap(find.byKey(const Key('dashboard-detail-back')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('inbox-filter-all')),findsOneWidget);
+    expect(find.byKey(const Key('inbox-reminders')),findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('student master and lead settings, per-class setting survives master off', (tester)async{
     final service=FakeInbox('student');
     await tester.pumpWidget(GetMaterialApp(translations:AppTranslations(),locale:const Locale('en','US'),

@@ -9,6 +9,8 @@ import 'package:qr_attendly/services/AttendanceAnalyticsExport.dart';
 import 'package:qr_attendly/services/AttendanceContext.dart';
 import 'package:qr_attendly/services/QrApiClient.dart';
 import 'package:qr_attendly/views/shared/AuthShell.dart';
+import 'package:qr_attendly/views/shared/WorkspaceComponents.dart';
+import 'package:qr_attendly/services/WorkspaceRefresh.dart';
 
 String _error(Object e){
   if(e is QrApiException&&['ANALYTICS_CHANGED','ANALYTICS_LINK_INVALID','PLATFORM_ADMIN_REQUIRED',
@@ -19,6 +21,17 @@ String _error(Object e){
 String _termLabel(AnalyticsTerm t)=>'${t.semester} · ${t.academicYear.isEmpty?'${'analyticsLegacyYear'.tr} ${t.legacyYear}':t.academicYear}';
 String _groupLabel(AnalyticsGroup g)=>[g.courseCode,g.sectionCode].where((s)=>s.isNotEmpty).join(' · ');
 String _rate(int? n)=>n==null?'—':'$n%';
+String _localized(String vi,String en)=>Get.locale?.languageCode=='vi'?vi:en;
+
+List<WorkspaceMetric> attendanceMetrics(Map<String,int> counts,{required bool complete})=>[
+  for(final entry in const [
+    ('present',Icons.check_circle_outline,WorkspaceTone.green),
+    ('late',Icons.schedule_outlined,WorkspaceTone.amber),
+    ('absent',Icons.event_busy_outlined,WorkspaceTone.red),
+    ('excused',Icons.assignment_turned_in_outlined,WorkspaceTone.blue),
+  ]) WorkspaceMetric(label:('recStatus_${entry.$1}').tr,
+    value:complete?(counts[entry.$1]?.toString()??'—'):'—',icon:entry.$2,tone:entry.$3),
+];
 Widget _box(AuthPalette p,Widget child)=>Container(
   padding:const EdgeInsets.all(15),decoration:BoxDecoration(color:p.panel,
     border:Border.all(color:p.border),borderRadius:BorderRadius.circular(18)),child:child);
@@ -37,7 +50,13 @@ Widget _warning(AuthPalette p,String message)=>Container(
 
 class AttendanceAnalyticsPage extends StatefulWidget{
   final String uid,schoolId,role,schoolName;
-  const AttendanceAnalyticsPage({super.key,required this.uid,required this.schoolId,required this.role,this.schoolName=''});
+  final bool embedded, classDirectory;
+  final Widget? header;
+  final WorkspaceRefresh? refresh;
+  final VoidCallback? onOpenSchedule;
+  const AttendanceAnalyticsPage({super.key,required this.uid,required this.schoolId,
+    required this.role,this.schoolName='',this.embedded=false,this.classDirectory=false,
+    this.header,this.refresh,this.onOpenSchedule}) : assert(!classDirectory || role == 'lecturer');
   @override
   State<AttendanceAnalyticsPage> createState()=>_AttendanceAnalyticsPageState();
 }
@@ -53,13 +72,14 @@ class _AttendanceAnalyticsPageState extends State<AttendanceAnalyticsPage>{
   bool loadingTerms=false,loadingReport=false,exporting=false,savingPolicy=false,pauseRequested=false;
   final search=TextEditingController();
   String filter='';
+  bool onlyWarning=false;
   bool get staff=>widget.role!='student';
   bool get admin=>widget.role=='school_admin';
   bool get busy=>loadingTerms||loadingReport||exporting||savingPolicy;
   @override
-  void initState(){super.initState();_loadTerms();}
+  void initState(){super.initState();widget.refresh?.add(_loadTerms);_loadTerms();}
   @override
-  void dispose(){client?.close();search.dispose();super.dispose();}
+  void dispose(){widget.refresh?.remove(_loadTerms);client?.close();search.dispose();super.dispose();}
   Future<Map<String,dynamic>> _call(String action,Map<String,dynamic> data)async{
     requireAttendanceAccount(widget.uid);
     final api=client??=attendanceClient(widget.uid);
@@ -101,7 +121,7 @@ class _AttendanceAnalyticsPageState extends State<AttendanceAnalyticsPage>{
   Future<void> _startReport()async{
     final term=terms[selected];
     if(term==null||busy)return;
-    setState((){report=AnalyticsReport(term);error=null;notice=null;search.clear();filter='';});
+    setState((){report=AnalyticsReport(term);error=null;notice=null;search.clear();filter='';onlyWarning=false;});
     await _loadReport();
   }
   Future<void> _loadReport()async{
@@ -183,23 +203,48 @@ class _AttendanceAnalyticsPageState extends State<AttendanceAnalyticsPage>{
     final current=report;
     if(current==null||current.meta==null)return;
     Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>_AnalyticsClassPage(
-      group:group,meta:current.meta!,complete:current.complete,onExport:current.complete?()=>_export(groupId:group.groupId):null)));
+      group:group,meta:current.meta!,complete:current.complete,schoolName:widget.schoolName,
+      onExport:current.complete?()=>_export(groupId:group.groupId):null,
+      onOpenSchedule:widget.onOpenSchedule)));
   }
   Widget _summary(AuthPalette p,AnalyticsReport r){
     final t=r.totals,m=r.meta;
     final finalRate=r.complete?t.rate:null;
-    return _box(p,Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-      Text('analyticsTotal'.tr,style:TextStyle(color:p.ink,fontWeight:FontWeight.w800,fontSize:17)),
-      const SizedBox(height:8),
-      Text(_rate(finalRate),style:TextStyle(color:p.accent,fontSize:34,fontWeight:FontWeight.w800)),
-      if(finalRate!=null)LinearProgressIndicator(value:finalRate/100,color:p.accent,backgroundColor:p.accentSoft),
-      const SizedBox(height:8),
-      _countChips(p,t.counts),const SizedBox(height:8),
-      Text('${'analyticsLessons'.tr}: ${t.lessons} · ${'analyticsCancelled'.tr}: ${t.cancelled} · ${'analyticsMakeups'.tr}: ${t.makeups}',
-        style:TextStyle(color:p.muted,fontSize:12)),
-      if(m!=null)Text('analyticsRateHint'.tr,style:TextStyle(color:p.muted,fontSize:12)),
-      if(t.unavailable>0)...[const SizedBox(height:8),_warning(p,'analyticsUnavailableHint'.trArgs(['${t.unavailable}']))],
-    ]));
+    final complete=r.complete&&t.unavailable==0;
+    return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      WorkspaceMetricGrid(key:const Key('v2-analytics-metrics'),metrics:attendanceMetrics(t.counts,complete:complete)),
+      const SizedBox(height:12),
+      _box(p,Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        Text('analyticsTotal'.tr,style:TextStyle(color:p.ink,fontWeight:FontWeight.w800,fontSize:17)),
+        const SizedBox(height:8),
+        Row(crossAxisAlignment:CrossAxisAlignment.center,children:[
+          Text(_rate(finalRate),style:TextStyle(color:p.accent,fontSize:34,fontWeight:FontWeight.w800)),
+          const SizedBox(width:12),
+          if(finalRate!=null)Expanded(child:ClipRRect(borderRadius:BorderRadius.circular(6),
+            child:LinearProgressIndicator(minHeight:10,value:finalRate/100,color:p.accent,backgroundColor:p.accentSoft))),
+        ]),
+        const SizedBox(height:10),
+        Text('${'analyticsLessons'.tr}: ${t.lessons} · ${'analyticsCancelled'.tr}: ${t.cancelled} · ${'analyticsMakeups'.tr}: ${t.makeups}',
+          style:TextStyle(color:p.muted,fontSize:12)),
+        if(complete)Text('${'recStatus_pending'.tr}: ${t.counts['pending']} · ${'recStatus_unrecorded'.tr}: ${t.counts['unrecorded']}',
+          style:TextStyle(color:p.muted,fontSize:12)),
+        if(m!=null)Text('analyticsRateHint'.tr,style:TextStyle(color:p.muted,fontSize:12)),
+        if(t.unavailable>0)...[const SizedBox(height:8),_warning(p,'analyticsUnavailableHint'.trArgs(['${t.unavailable}']))],
+      ])),
+    ]);
+  }
+  Widget _directoryCard(AuthPalette p,AnalyticsReport report,AnalyticsGroup group){
+    final complete=report.complete&&group.totals.unavailable==0;
+    final title=group.title.isEmpty?group.courseCode:group.title;
+    return WorkspaceActionCard(
+      key:ValueKey('v2-class-${group.groupId}'),icon:Icons.school_outlined,title:title,
+      description:[
+        _groupLabel(group),
+        if(complete)'${group.students.length} ${_localized('sinh viên có dữ liệu','students with records')}',
+        if(complete)'${'analyticsLessons'.tr}: ${group.totals.lessons}',
+        if(!complete)'analyticsDetailIncomplete'.tr,
+      ].where((part)=>part.isNotEmpty).join(' · '),
+      onTap:busy||!report.complete||report.meta==null?null:()=>_openGroup(group));
   }
   Widget _group(AuthPalette p,AnalyticsReport r,AnalyticsGroup g){
     final t=g.totals,m=r.meta!;
@@ -234,14 +279,18 @@ class _AttendanceAnalyticsPageState extends State<AttendanceAnalyticsPage>{
     final groups=r?.groups.values.toList()??<AnalyticsGroup>[];
     groups.sort((a,b)=>a.courseCode.compareTo(b.courseCode)!=0?a.courseCode.compareTo(b.courseCode):a.sectionCode.compareTo(b.sectionCode));
     final warningCount=r?.complete==true&&meta!=null?groups.where((g)=>g.totals.warning(meta.warningPercent,meta.minCounted)).length:0;
-    final visibleGroups=filter.isEmpty?groups:groups.where((g)=>'${g.title} ${g.courseCode} ${g.sectionCode} ${g.occurrenceId}'
-      .toLowerCase().contains(filter)).toList(growable:false);
-    return Scaffold(backgroundColor:p.background,appBar:AppBar(title:Text('analyticsTitle'.tr),
-      actions:[IconButton(tooltip:'workspaceRefresh'.tr,onPressed:busy?null:()=>_loadTerms(),icon:const Icon(Icons.refresh))]),
-      body:SafeArea(child:Center(child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:840),
-        child:CustomScrollView(slivers:[
+    final visibleGroups=groups.where((g)=>(filter.isEmpty||
+      '${g.title} ${g.courseCode} ${g.sectionCode} ${g.occurrenceId}'.toLowerCase().contains(filter))&&
+      (!onlyWarning||r?.complete==true&&meta!=null&&g.totals.warning(meta.warningPercent,meta.minCounted))).toList(growable:false);
+    final title=widget.classDirectory?_localized('Lớp giảng dạy','Teaching classes'):'analyticsTitle'.tr;
+    final content=SafeArea(child:Center(child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:840),
+        child:RefreshIndicator(onRefresh:()=>widget.refresh?.run()??_loadTerms(),
+          child:CustomScrollView(key:const Key('v2-analytics-scroll'),physics:const AlwaysScrollableScrollPhysics(),slivers:[
           SliverPadding(padding:const EdgeInsets.fromLTRB(20,16,20,6),sliver:SliverList(delegate:SliverChildListDelegate([
-            if(widget.schoolName.isNotEmpty)Text(widget.schoolName,style:TextStyle(color:p.accent,fontWeight:FontWeight.w700)),
+            if(widget.header!=null)widget.header!,
+            if(widget.schoolName.isNotEmpty&&widget.header==null)Text(widget.schoolName,style:TextStyle(color:p.accent,fontWeight:FontWeight.w700)),
+            if(widget.embedded)Align(alignment:Alignment.centerRight,child:TextButton.icon(
+              onPressed:busy?null:()=>_loadTerms(),icon:const Icon(Icons.refresh),label:Text('workspaceRefresh'.tr))),
             if(meta?.source=='demo')Text('apiScheduleDemo'.tr,style:TextStyle(color:p.accent,fontSize:12)),
             if(meta?.source=='unconfigured')Text('dashboardRecordsUnavailable'.tr),
             if(terms.isNotEmpty)...[
@@ -267,23 +316,40 @@ class _AttendanceAnalyticsPageState extends State<AttendanceAnalyticsPage>{
             if(r!=null&&r.started)...[
               const SizedBox(height:12),
               if(!r.complete)_warning(p,'analyticsPartial'.trArgs(['${r.scanned}'])),
-              if(r.complete&&warningCount>0&&!staff)...[
+              if(!widget.classDirectory&&r.complete&&warningCount>0&&!staff)...[
                 _warning(p,'analyticsWarningSummary'.trArgs(['$warningCount','${meta!.warningPercent}'])),
                 const SizedBox(height:8),
               ],
-              if(r.complete||r.started)_summary(p,r),
-              if(staff&&r.complete&&groups.isNotEmpty)
+              if(!widget.classDirectory)_summary(p,r),
+              if(!widget.classDirectory&&staff&&r.complete&&groups.isNotEmpty)
                 OutlinedButton.icon(onPressed:busy?null:()=>_export(),icon:const Icon(Icons.download_outlined),label:Text('analyticsExport'.tr)),
               if(r.complete&&groups.isEmpty)Text('analyticsEmpty'.tr),
               if(groups.isNotEmpty)...[
                 const SizedBox(height:10),TextField(controller:search,decoration:InputDecoration(
                   prefixIcon:const Icon(Icons.search),labelText:'analyticsSearch'.tr,border:const OutlineInputBorder()),
                   onChanged:(v)=>setState(()=>filter=v.trim().toLowerCase())),
+                if(!widget.classDirectory&&r.complete&&meta!=null)...[
+                  const SizedBox(height:8),
+                  Wrap(spacing:8,runSpacing:6,children:[
+                    ChoiceChip(key:const Key('v2-analytics-all'),
+                      label:Text(_localized('Tất cả','All')),selected:!onlyWarning,
+                      onSelected:(_)=>setState(()=>onlyWarning=false)),
+                    ChoiceChip(key:const Key('v2-analytics-warning'),
+                      label:Text(_localized('Cần chú ý','Needs attention')),selected:onlyWarning,
+                      onSelected:(_)=>setState(()=>onlyWarning=true)),
+                  ]),
+                ],
+                const SizedBox(height:12),
+                Text(widget.classDirectory?_localized('Danh sách lớp học','Class directory'):
+                  _localized('Theo học phần','By course'),
+                  style:TextStyle(color:p.ink,fontSize:17,fontWeight:FontWeight.w800)),
+                if(visibleGroups.isEmpty)Text(_localized('Không có học phần phù hợp','No matching courses'),
+                  style:TextStyle(color:p.muted)),
               ],
             ],
           ]))),
           SliverPadding(padding:const EdgeInsets.symmetric(horizontal:20),sliver:SliverList(delegate:SliverChildBuilderDelegate(
-            (context,index)=>Padding(padding:const EdgeInsets.only(bottom:10),child:_group(p,r!,visibleGroups[index])),childCount:visibleGroups.length))),
+            (context,index)=>Padding(padding:const EdgeInsets.only(bottom:10),child:widget.classDirectory?_directoryCard(p,r!,visibleGroups[index]):_group(p,r!,visibleGroups[index])),childCount:visibleGroups.length))),
           SliverPadding(padding:const EdgeInsets.fromLTRB(20,0,20,24),sliver:SliverList(delegate:SliverChildListDelegate([
             if(r!=null&&!r.complete&&!r.invalidated&&!loadingReport)
               FilledButton(onPressed:busy?null:_loadReport,child:Text('analyticsContinue'.tr)),
@@ -291,6 +357,10 @@ class _AttendanceAnalyticsPageState extends State<AttendanceAnalyticsPage>{
               style:TextStyle(color:p.muted,fontSize:12)),
           ]))),
         ])))));
+    if(widget.embedded)return content;
+    return Scaffold(backgroundColor:p.background,appBar:AppBar(title:Text(title),
+      actions:[IconButton(tooltip:'workspaceRefresh'.tr,onPressed:busy?null:()=>_loadTerms(),icon:const Icon(Icons.refresh))]),
+      body:content);
   }
 }
 
@@ -298,8 +368,10 @@ class _AnalyticsClassPage extends StatelessWidget{
   final AnalyticsGroup group;
   final AnalyticsMeta meta;
   final bool complete;
+  final String schoolName;
   final Future<void> Function()? onExport;
-  const _AnalyticsClassPage({required this.group,required this.meta,required this.complete,this.onExport});
+  final VoidCallback? onOpenSchedule;
+  const _AnalyticsClassPage({required this.group,required this.meta,required this.complete,required this.schoolName,this.onExport,this.onOpenSchedule});
   @override
   Widget build(BuildContext context){
     final p=AuthPalette.of(context);
@@ -313,9 +385,20 @@ class _AnalyticsClassPage extends StatelessWidget{
         child:ListView.builder(padding:const EdgeInsets.all(20),itemCount:students.length+1,itemBuilder:(context,index){
           if(index==0)return Padding(padding:const EdgeInsets.only(bottom:12),child:Column(
             crossAxisAlignment:CrossAxisAlignment.start,children:[
-              Text(group.title,style:TextStyle(color:p.ink,fontSize:22,fontWeight:FontWeight.w800)),
-              Text(_groupLabel(group),style:TextStyle(color:p.muted)),
-              Text('${students.length} ${'recStudents'.tr}',style:TextStyle(color:p.muted)),
+              WorkspaceScopeHeader(icon:Icons.school_outlined,
+                title:group.title.isEmpty?group.courseCode:group.title,
+                scope:[schoolName,_groupLabel(group)].where((s)=>s.isNotEmpty).join(' · ')),
+              const SizedBox(height:12),
+              WorkspaceMetricGrid(metrics:attendanceMetrics(group.totals.counts,
+                complete:complete&&group.totals.unavailable==0)),
+              if(onOpenSchedule!=null)Padding(padding:const EdgeInsets.only(top:12),child:FilledButton.icon(
+                onPressed:(){Navigator.of(context).pop();onOpenSchedule!();},
+                icon:const Icon(Icons.calendar_month_outlined),
+                label:Text(_localized('Chọn buổi dạy để điểm danh','Choose a lesson for attendance')))),
+              const SizedBox(height:16),
+              Text(complete&&group.totals.unavailable==0?
+                '${students.length} ${_localized('sinh viên có dữ liệu','students with records')}':_localized('Danh sách đã tải','Loaded roster'),
+                style:TextStyle(color:p.ink,fontSize:17,fontWeight:FontWeight.w800)),
               if(!complete||group.totals.unavailable>0)Text('analyticsDetailIncomplete'.tr),
             ]));
           final row=students[index-1],rate=complete&&group.totals.unavailable==0?row.rate:null;
@@ -363,16 +446,21 @@ class _PlatformAnalyticsPageState extends State<PlatformAnalyticsPage>{
           return ListView(padding:const EdgeInsets.all(20),children:[
             Text('analyticsPlatformPrivacy'.tr,style:TextStyle(color:p.muted)),
             const SizedBox(height:12),
-            for(final key in ['registeredSchools','activeSchools'])Padding(padding:const EdgeInsets.only(bottom:10),
-              child:_box(p,Row(children:[Expanded(child:Text(('analyticsMetric_'+key).tr)),
-                Text('${result.counts[key]}',style:TextStyle(color:p.accent,fontSize:27,fontWeight:FontWeight.w800))]))),
+            WorkspaceMetricGrid(metrics:[
+              for(final entry in const [('registeredSchools',Icons.account_balance_outlined),
+                ('activeSchools',Icons.verified_outlined)])
+                WorkspaceMetric(label:('analyticsMetric_${entry.$1}').tr,value:'${result.counts[entry.$1]}',icon:entry.$2),
+            ]),
+            const SizedBox(height:20),
             Text('analyticsLast30Days'.tr,style:TextStyle(color:p.ink,fontWeight:FontWeight.w800)),
             Text('${DateFormat('dd/MM/yyyy').format(result.from.toLocal())} – ${DateFormat('dd/MM/yyyy').format(result.to.toLocal())}',
               style:TextStyle(color:p.muted,fontSize:12)),
             const SizedBox(height:10),
-            for(final key in ['scheduledOccurrences','qrRounds','lessonChanges'])Padding(padding:const EdgeInsets.only(bottom:10),
-              child:_box(p,Row(children:[Expanded(child:Text(('analyticsMetric_'+key).tr)),
-                Text('${result.counts[key]}',style:TextStyle(color:p.accent,fontSize:27,fontWeight:FontWeight.w800))]))),
+            WorkspaceMetricGrid(metrics:[
+              for(final entry in const [('scheduledOccurrences',Icons.calendar_month_outlined),
+                ('qrRounds',Icons.qr_code_scanner_rounded),('lessonChanges',Icons.edit_calendar_outlined)])
+                WorkspaceMetric(label:('analyticsMetric_${entry.$1}').tr,value:'${result.counts[entry.$1]}',icon:entry.$2),
+            ]),
           ]);
         })))));
   }

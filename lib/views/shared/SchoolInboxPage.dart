@@ -17,10 +17,13 @@ import 'package:qr_attendly/views/shared/AttendanceAnalyticsPage.dart';
 import 'package:qr_attendly/views/shared/LeaveRequestsPage.dart';
 import 'package:qr_attendly/views/shared/SchoolSchedulePanel.dart';
 
+enum InboxView { combined, inbox, settings }
+
 class SchoolInboxPage extends StatefulWidget {
   final String uid,schoolId,role,schoolName;
   final SchoolInboxService? service;
-  const SchoolInboxPage({super.key,required this.uid,required this.schoolId,required this.role,required this.schoolName,this.service});
+  final InboxView view;
+  const SchoolInboxPage({super.key,required this.uid,required this.schoolId,required this.role,required this.schoolName,this.service,this.view=InboxView.combined});
   @override
   State<SchoolInboxPage> createState()=>_SchoolInboxPageState();
 }
@@ -281,13 +284,23 @@ class _SchoolInboxPageState extends State<SchoolInboxPage> with WidgetsBindingOb
   Widget build(BuildContext context){
     final p=AuthPalette.of(context),data=_inbox;
     final disabled=_busy||_loading;
+    final showSettings=widget.view!=InboxView.inbox,showInbox=widget.view!=InboxView.settings;
+    final settingsTitle=Get.locale?.languageCode=='vi'?'Thông báo và âm thanh':'Notifications and sound';
     final rows=data?.items.where((item)=>!_unreadOnly||!item.read).toList()??<SchoolNotification>[];
     return Theme(data:notificationSwitchTheme(context),child:Scaffold(backgroundColor:p.background,
       appBar:AppBar(backgroundColor:p.background,foregroundColor:p.ink,
-        leading:const BackButton(key:Key('dashboard-detail-back')),title:Text('dashboardNotifications'.tr),
+        leading:const BackButton(key:Key('dashboard-detail-back')),title:Text(showInbox?'dashboardNotifications'.tr:settingsTitle),
         actions:[
           IconButton(onPressed:disabled?null:_load,tooltip:'workspaceRefresh'.tr,icon:Icon(Icons.refresh,color:p.ink)),
-          PopupMenuButton<String>(key:const Key('inbox-actions'),enabled:!disabled&&data!=null&&data.items.isNotEmpty,
+          if(widget.view==InboxView.inbox)IconButton(key:const Key('inbox-settings'),
+            tooltip:settingsTitle,icon:const Icon(Icons.settings_outlined),
+            onPressed:()async{
+              await Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>SchoolInboxPage(
+                uid:widget.uid,schoolId:widget.schoolId,role:widget.role,schoolName:widget.schoolName,
+                service:widget.service,view:InboxView.settings)));
+              if(mounted)await _load();
+            }),
+          if(showInbox)PopupMenuButton<String>(key:const Key('inbox-actions'),enabled:!disabled&&data!=null&&data.items.isNotEmpty,
             color:p.panel,tooltip:'inboxActions'.tr,icon:Icon(Icons.more_vert,color:p.ink),
             onSelected:(action){if(action=='read')_readAll();else if(action=='hide')_hideRead();},
             itemBuilder:(_)=>[
@@ -314,6 +327,7 @@ class _SchoolInboxPageState extends State<SchoolInboxPage> with WidgetsBindingOb
           if(_loading||_busy)const Padding(padding:EdgeInsets.symmetric(vertical:8),child:LinearProgressIndicator()),
           if(_error!=null)Padding(padding:const EdgeInsets.symmetric(vertical:8),child:AuthInlineFeedback(message:_error!)),
           if(_notice!=null)Padding(padding:const EdgeInsets.only(top:8),child:AuthInlineFeedback(message:_notice!,success:true)),
+          if(showSettings)...[
           if(data!=null)...[
             const SizedBox(height:10),
             _panel(p,Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
@@ -351,8 +365,9 @@ class _SchoolInboxPageState extends State<SchoolInboxPage> with WidgetsBindingOb
           if(WorkspacePush.soundSettingsAvailable)...[
             const SizedBox(height:10),_soundPanel(p,disabled),
           ],
+          ],
           const SizedBox(height:18),
-          if(data!=null)...[
+          if(showInbox&&data!=null)...[
             Wrap(spacing:8,runSpacing:8,children:[
               _filter(p,'inboxAll'.tr,!_unreadOnly,()=>setState(()=>_unreadOnly=false),const Key('inbox-filter-all')),
               _filter(p,'inboxUnread'.trArgs([data.unread.toString()]),_unreadOnly,

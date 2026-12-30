@@ -194,3 +194,110 @@ class WorkspaceShortcut extends StatelessWidget {
           ]))));
   }
 }
+
+/// V2 metric tiles take values from the caller's authorized data source.
+/// Missing/partial values are represented explicitly instead of invented zeros.
+enum WorkspaceTone { blue, green, amber, red, neutral }
+
+Color workspaceToneColor(BuildContext context, WorkspaceTone tone) {
+  final p = AuthPalette.of(context);
+  final dark = Theme.of(context).brightness == Brightness.dark;
+  return switch (tone) {
+    WorkspaceTone.blue => p.accent,
+    WorkspaceTone.green => dark ? const Color(0xFF75E4B5) : const Color(0xFF087B53),
+    WorkspaceTone.amber => dark ? const Color(0xFFFFD285) : const Color(0xFF925C09),
+    WorkspaceTone.red => dark ? const Color(0xFFFDA4AF) : const Color(0xFFB42318),
+    WorkspaceTone.neutral => p.muted,
+  };
+}
+
+class WorkspaceMetric {
+  final String label, value;
+  final IconData icon;
+  final WorkspaceTone tone;
+  const WorkspaceMetric({required this.label, required this.value,
+    required this.icon, this.tone = WorkspaceTone.blue});
+}
+
+class WorkspaceMetricGrid extends StatelessWidget {
+  final List<WorkspaceMetric> metrics;
+  const WorkspaceMetricGrid({super.key, required this.metrics});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = AuthPalette.of(context);
+    return LayoutBuilder(builder: (context, bounds) {
+      final scale = MediaQuery.textScalerOf(context).scale(1);
+      final columns = bounds.maxWidth >= 650 && scale <= 1.3 ? 4 :
+        bounds.maxWidth >= 260 && scale <= 1.6 ? 2 : 1;
+      const gap = 10.0;
+      final width = (bounds.maxWidth - gap * (columns - 1)) / columns;
+      return Wrap(spacing: gap, runSpacing: gap, children: [
+        for (final metric in metrics)
+          SizedBox(width: width, child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+            decoration: BoxDecoration(color: p.panel,
+              border: Border.all(color: p.border), borderRadius: BorderRadius.circular(16)),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Icon(metric.icon, size: 18, color: workspaceToneColor(context, metric.tone)),
+                const SizedBox(width: 6),
+                Expanded(child: Text(metric.label, style: TextStyle(color: p.muted,
+                  fontSize: 12, fontWeight: FontWeight.w600))),
+              ]),
+              const SizedBox(height: 8),
+              Text(metric.value, style: TextStyle(color: workspaceToneColor(context, metric.tone),
+                fontSize: 25, fontWeight: FontWeight.w800, height: 1.12)),
+            ]),
+          )),
+      ]);
+    });
+  }
+}
+
+/// Grouped, tappable settings rows match the V2 profile and preferences pages.
+class WorkspaceMenuGroup extends StatelessWidget {
+  final String title;
+  final List<Widget> children;
+  const WorkspaceMenuGroup({super.key, required this.title, required this.children});
+  @override
+  Widget build(BuildContext context) {
+    if (children.isEmpty) return const SizedBox.shrink();
+    final p = AuthPalette.of(context);
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Text(title, style: TextStyle(color: p.muted, fontSize: 15, fontWeight: FontWeight.w700)),
+      const SizedBox(height: 9),
+      Material(color: p.panel, shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(17), side: BorderSide(color: p.border)),
+        clipBehavior: Clip.antiAlias, child: Column(children: [
+          for (var i = 0; i < children.length; i++) ...[
+            if (i > 0) Divider(height: 1, thickness: 1, color: p.border, indent: 15, endIndent: 15),
+            children[i],
+          ],
+        ])),
+    ]);
+  }
+}
+
+class WorkspaceMenuRow extends StatelessWidget {
+  final IconData icon;
+  final String title;
+  final String? subtitle;
+  final VoidCallback? onTap;
+  final bool destructive;
+  const WorkspaceMenuRow({super.key, required this.icon, required this.title,
+    this.subtitle, this.onTap, this.destructive = false});
+  @override
+  Widget build(BuildContext context) {
+    final p = AuthPalette.of(context);
+    final color = destructive ? workspaceToneColor(context, WorkspaceTone.red) : p.ink;
+    return ListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 15, vertical: 3),
+      leading: Icon(icon, color: destructive ? color : p.accent),
+      title: Text(title, style: TextStyle(color: color, fontWeight: FontWeight.w600)),
+      subtitle: subtitle == null ? null : Text(subtitle!, style: TextStyle(color: p.muted, fontSize: 12)),
+      trailing: onTap == null ? null : Icon(Icons.chevron_right_rounded, color: p.muted),
+      onTap: onTap,
+    );
+  }
+}
