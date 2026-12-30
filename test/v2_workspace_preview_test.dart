@@ -101,6 +101,7 @@ void main() {
     final boundary = GlobalKey();
     double scale = 1;
     bool dark = false;
+    bool phoneInsets = false;
     Future<void> mount(Widget screen) async {
       await tester.pumpWidget(const SizedBox.shrink());
       Get.reset();
@@ -112,10 +113,19 @@ void main() {
         supportedLocales: const [Locale('vi', 'VN'), Locale('en', 'US')],
         localizationsDelegates: GlobalMaterialLocalizations.delegates,
         theme: base.copyWith(textTheme: base.textTheme.apply(fontFamily: 'ReviewSans'),
-          primaryTextTheme: base.primaryTextTheme.apply(fontFamily: 'ReviewSans')),
-        builder: (context, child) => MediaQuery(
-          data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(scale)),
-          child: RepaintBoundary(key: boundary, child: child!)),
+          primaryTextTheme: base.primaryTextTheme.apply(fontFamily: 'ReviewSans'),
+          // Explicit AppBar styles do not inherit the test theme's font family.
+          // Apply the same loaded font without changing the production theme.
+          appBarTheme:base.appBarTheme.copyWith(
+            titleTextStyle:base.appBarTheme.titleTextStyle?.copyWith(fontFamily:'ReviewSans'),
+            toolbarTextStyle:base.appBarTheme.toolbarTextStyle?.copyWith(fontFamily:'ReviewSans'))),
+        builder: (context, child) {
+          final insets=phoneInsets?const EdgeInsets.only(top:24,bottom:24):EdgeInsets.zero;
+          return MediaQuery(
+            data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(scale),
+              padding:insets,viewPadding:insets),
+            child: RepaintBoundary(key: boundary, child: child!));
+        },
         home: screen,
       ));
       await tester.runAsync(() async {
@@ -189,6 +199,13 @@ void main() {
 
     tester.view.physicalSize = const Size(390, 844);
     scale = 1;
+    await mount(component('Buổi học tiếp theo', [
+      WorkspaceNextLessonCard(heading:'Buổi học tiếp theo',title:'Lập trình Game',
+        time:'14:00 – 15:40',room:'A7.309',attendanceLabel:'Quét QR',
+        scheduleLabel:'Xem lịch',attendanceIcon:Icons.qr_code_scanner_rounded,
+        onAttendance:noop,onSchedule:noop),
+    ]));
+    await snap('student-next-lesson-fixture');
     await mount(component('QR điểm danh · Minh họa', [
       AttendanceDynamicQrCard(token: 'qra1.${List.filled(32, 'a').join()}.123.${List.filled(64, 'b').join()}',
         remainingSeconds: 272, qrSeconds: 13, onRefresh: noop),
@@ -235,6 +252,22 @@ void main() {
     dark = true;
     await mount(dashboard('student'));
     await snap('student-home-dark');
+
+    // Test a normal Android-sized viewport with system safe insets, and
+    // a Windows-sized logical viewport with the real desktop navigation.
+    dark=false;
+    phoneInsets=true;
+    tester.view.physicalSize=const Size(360,800);
+    await mount(dashboard('student'));
+    await snap('student-home-safe-area');
+    await tap(const Key('nav-account'));
+    await snap('student-account-safe-area');
+    phoneInsets=false;
+    tester.view.physicalSize=const Size(1280,800);
+    await mount(dashboard('student'));
+    await snap('student-home-desktop');
+    await tap(const Key('nav-account'));
+    await snap('student-account-desktop');
     await tester.pumpWidget(const SizedBox.shrink());
     Get.reset();
   }, skip: !capturePreviews, timeout: const Timeout(Duration(minutes: 4)));

@@ -7,6 +7,7 @@ import 'package:timezone/data/latest.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
 import 'package:qr_attendly/models/ApiSchedule.dart';
 import 'package:qr_attendly/views/shared/AuthShell.dart';
+import 'package:qr_attendly/views/shared/WorkspaceLayout.dart';
 import 'package:qr_attendly/config/rest_api.dart';
 import 'package:qr_attendly/views/shared/AttendancePages.dart';
 import 'package:qr_attendly/views/shared/AttendanceRecordsPage.dart';
@@ -165,8 +166,8 @@ class _SchoolWeekScheduleState extends State<SchoolWeekSchedule> {
             style:Theme.of(ctx).textTheme.titleLarge),
           const SizedBox(height:12),
           Flexible(child:SingleChildScrollView(child:Wrap(spacing:8,runSpacing:8,children:[
-            for(var week=0;week<weeks;week++)ChoiceChip(
-              label:Text('${week+1}'),selected:week==widget.weekOffset,
+            for(var week=0;week<weeks;week++)_calendarChip(AuthPalette.of(ctx),
+              label:'${week+1}',selected:week==widget.weekOffset,
               onSelected:(_)=>Navigator.pop(ctx,week)),
           ]))),
         ],
@@ -265,14 +266,14 @@ class _SchoolWeekScheduleState extends State<SchoolWeekSchedule> {
           _banner(p,'ttManual'.tr),
         if (!widget.todayOnly) _panel(p, Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Wrap(spacing: 5, runSpacing: 4, children: [
-            ChoiceChip(key: const Key('tt-view-day'),
-              label: Text(_localized('Ngày','Day')), selected: _view == TimetableView.day,
+            _calendarChip(p,key: const Key('tt-view-day'),
+              label: _localized('Ngày','Day'), selected: _view == TimetableView.day,
               onSelected: (_) => _switchView(TimetableView.day)),
-            ChoiceChip(key: const Key('tt-toggle-grid'),
-              label: Text(_localized('Tuần','Week')), selected: showWeek,
+            _calendarChip(p,key: const Key('tt-toggle-grid'),
+              label: _localized('Tuần','Week'), selected: showWeek,
               onSelected: (_) => _switchView(showWeek ? TimetableView.day : TimetableView.week)),
-            ChoiceChip(key: const Key('tt-view-month'),
-              label: Text(_localized('Tháng','Month')), selected: showMonth,
+            _calendarChip(p,key: const Key('tt-view-month'),
+              label: _localized('Tháng','Month'), selected: showMonth,
               onSelected: (_) => _switchView(TimetableView.month)),
           ]),
           const SizedBox(height: 8),
@@ -313,9 +314,11 @@ class _SchoolWeekScheduleState extends State<SchoolWeekSchedule> {
               onDateChanged: (date) => _selectCalendarDay(date, monday),
             )
           else if (!showWeek) LayoutBuilder(builder: (context, bounds) {
-            final largeText = MediaQuery.textScalerOf(context).scale(1) > 1.3;
-            final columns = bounds.maxWidth >= 350 && !largeText ? 7 : 4;
-            const gap = 4.0;
+            // Seven 44px targets with 3px gaps fit the V2 phone layout.
+            // At higher text scales or very narrow widths use two safe rows.
+            final columns = WorkspaceLayout.weekDayColumns(
+              bounds.maxWidth, MediaQuery.textScalerOf(context).scale(1));
+            const gap = 3.0;
             final width = (bounds.maxWidth - gap * (columns - 1)) / columns;
             return Wrap(spacing: gap, runSpacing: gap, children: [
               for (var i=0; i<days.length; i++) SizedBox(width: width,
@@ -364,6 +367,16 @@ class _SchoolWeekScheduleState extends State<SchoolWeekSchedule> {
     });
   }
 
+  ChoiceChip _calendarChip(AuthPalette p,{Key? key,required String label,
+      required bool selected,required ValueChanged<bool> onSelected})=>ChoiceChip(
+    key:key,label:Text(label),selected:selected,onSelected:onSelected,
+    selectedColor:p.button,backgroundColor:p.field,
+    labelStyle:TextStyle(color:selected?Colors.white:p.ink,fontWeight:FontWeight.w600),
+    checkmarkColor:Colors.white,showCheckmark:false,
+    side:BorderSide(color:selected?p.button:p.border),
+    shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(12)),
+  );
+
   Widget _dayTile(AuthPalette p, DateTime day, String label, int count, bool selected, bool today) {
     final color = selected ? Colors.white : p.ink;
     return Semantics(button: true, selected: selected,
@@ -372,7 +385,7 @@ class _SchoolWeekScheduleState extends State<SchoolWeekSchedule> {
         borderRadius: BorderRadius.circular(12), clipBehavior: Clip.antiAlias,
         child: InkWell(key: ValueKey('tt-day-${day.weekday}'),
           onTap: () => setState(() => selectedDay = day),
-          child: Padding(padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 1),
+          child: Padding(padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 1),
             child: Column(mainAxisSize: MainAxisSize.min, children: [
               Text(label, maxLines: 1, overflow: TextOverflow.ellipsis,
                 style: TextStyle(color: selected ? Colors.white : p.muted, fontSize: 10)),

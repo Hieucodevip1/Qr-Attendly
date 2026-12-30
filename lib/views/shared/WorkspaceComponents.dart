@@ -34,7 +34,7 @@ class WorkspaceActionCard extends StatelessWidget {
         child: InkWell(
           onTap: onTap,
           child: Padding(
-            padding: const EdgeInsets.all(14),
+            padding: EdgeInsets.all(WorkspaceLayout.compactOf(context)?11:14),
             child: Row(children: [
               Container(
                 width: 44, height: 44,
@@ -59,6 +59,78 @@ class WorkspaceActionCard extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Next lesson card uses actual schedule fields. Attendance and timetable
+/// actions are supplied by the workspace, with no synthetic countdown or
+/// additional permission grant. The two actions match the approved V2 layout.
+class WorkspaceNextLessonCard extends StatelessWidget {
+  final String heading, title, attendanceLabel, scheduleLabel;
+  final String? time, room;
+  final IconData attendanceIcon;
+  final VoidCallback? onAttendance;
+  final VoidCallback onSchedule;
+  const WorkspaceNextLessonCard({super.key, required this.heading,
+    required this.title, this.time, this.room, required this.attendanceLabel,
+    required this.scheduleLabel, required this.attendanceIcon,
+    required this.onAttendance, required this.onSchedule});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = AuthPalette.of(context);
+    final compact = WorkspaceLayout.compactOf(context);
+    final attendance = FilledButton.icon(
+      key: const Key('home-primary-attendance'),
+      onPressed: onAttendance,
+      style: FilledButton.styleFrom(backgroundColor: p.button, foregroundColor: Colors.white,
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10)),
+      icon: Icon(attendanceIcon, size: 19),
+      label: Text(attendanceLabel, textAlign: TextAlign.center));
+    final schedule = OutlinedButton.icon(
+      key: const Key('home-view-schedule'),
+      onPressed: onSchedule,
+      style: OutlinedButton.styleFrom(foregroundColor: p.accent,
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10)),
+      icon: const Icon(Icons.calendar_month_outlined, size: 19),
+      label: Text(scheduleLabel, textAlign: TextAlign.center));
+    Widget detail(IconData icon, String value) => Padding(
+      padding: const EdgeInsets.only(top: 5),
+      child: Row(children: [
+        Icon(icon, size: 15, color: p.muted), const SizedBox(width: 6),
+        Expanded(child: Text(value, style: TextStyle(color: p.muted, fontSize: 13))),
+      ]));
+    return Container(
+      padding: EdgeInsets.all(compact ? 12 : 15),
+      decoration: BoxDecoration(color: p.panel, border: Border.all(color: p.border),
+        borderRadius: BorderRadius.circular(18)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          Icon(Icons.schedule_rounded, color: p.accent, size: 17),
+          const SizedBox(width: 6),
+          Expanded(child: Text(heading, style: TextStyle(color: p.accent,
+            fontSize: 13, fontWeight: FontWeight.w700))),
+        ]),
+        const SizedBox(height: 8),
+        Text(title, key: const Key('home-next-lesson'),
+          style: TextStyle(color: p.ink, fontSize: 18, fontWeight: FontWeight.w800)),
+        if (time != null && time!.isNotEmpty) detail(Icons.calendar_today_outlined, time!),
+        if (room != null && room!.isNotEmpty) detail(Icons.location_on_outlined, room!),
+        const SizedBox(height: 11),
+        LayoutBuilder(builder: (context, bounds) {
+          if (onAttendance == null) return schedule;
+          if (bounds.maxWidth < 260 || MediaQuery.textScalerOf(context).scale(1) > 1.3) {
+            return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              attendance, const SizedBox(height: 6), schedule,
+            ]);
+          }
+          return Row(children: [
+            Expanded(child: attendance), const SizedBox(width: 8),
+            Expanded(child: schedule),
+          ]);
+        }),
+      ]),
     );
   }
 }
@@ -136,8 +208,9 @@ class WorkspaceShortcutGroup extends StatelessWidget {
   final String title;
   final List<WorkspaceShortcut> shortcuts;
   final Widget? trailing;
+  final bool quickAccess;
   const WorkspaceShortcutGroup({super.key, required this.title,
-    required this.shortcuts, this.trailing});
+    required this.shortcuts, this.trailing, this.quickAccess=false});
 
   @override
   Widget build(BuildContext context) {
@@ -149,20 +222,36 @@ class WorkspaceShortcutGroup extends StatelessWidget {
           color: p.ink, fontSize: 17, fontWeight: FontWeight.w800))),
         if (trailing != null) trailing!,
       ]),
-      const SizedBox(height: 10),
+      const SizedBox(height: 6),
       Container(
-        padding: const EdgeInsets.all(8),
-        decoration: BoxDecoration(color: p.panel,
+        padding: EdgeInsets.all(quickAccess?0:8),
+        decoration: quickAccess?null:BoxDecoration(color: p.panel,
           border: Border.all(color: p.border),
           borderRadius: BorderRadius.circular(18)),
         child: LayoutBuilder(builder: (context, constraints) {
           final scale = MediaQuery.textScalerOf(context).scale(1);
-          final columns = scale > 1.4 ? 2 : constraints.maxWidth >= 480 ? 4 : 3;
+          final fourColumns = constraints.maxWidth>=480 ||
+            (quickAccess&&shortcuts.length>=4&&constraints.maxWidth>=340&&scale<=1.2);
+          final columns = scale > 1.4 ? 2 : fourColumns ? 4 : 3;
           const gap = 6.0;
           final width = (constraints.maxWidth - (columns - 1) * gap) / columns;
-          return Wrap(spacing: gap, runSpacing: gap, children: [
-            for (final shortcut in shortcuts)
-              SizedBox(width: width, child: shortcut),
+          if (!quickAccess) return Wrap(spacing: gap, runSpacing: gap, children: [
+            for (final shortcut in shortcuts) SizedBox(width:width,child:shortcut),
+          ]);
+          // Equal-height tiles per row without a fixed height that could
+          // cut off longer localized labels at accessibility text sizes.
+          return Column(children: [
+            for (var row=0;row<shortcuts.length;row+=columns) ...[
+              if (row>0) const SizedBox(height:gap),
+              IntrinsicHeight(child:Row(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+                for(var column=0;column<columns;column++) ...[
+                  if(column>0)const SizedBox(width:gap),
+                  SizedBox(width:width,child:row+column>=shortcuts.length?null:
+                    Container(decoration:BoxDecoration(color:p.panel,border:Border.all(color:p.border),
+                      borderRadius:BorderRadius.circular(14)),child:shortcuts[row+column])),
+                ],
+              ])),
+            ],
           ]);
         }),
       ),
@@ -179,17 +268,18 @@ class WorkspaceShortcut extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = AuthPalette.of(context);
+    final compact=WorkspaceLayout.compactOf(context);
     return Material(color: Colors.transparent,
       child: InkWell(onTap: onTap, borderRadius: BorderRadius.circular(13),
-        child: Padding(padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 10),
+        child: Padding(padding: EdgeInsets.symmetric(horizontal: 3, vertical: compact?6:8),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Container(width: 44, height: 44,
+            Container(width: compact?36:40, height: compact?36:40,
               decoration: BoxDecoration(color: p.accentSoft,
                 borderRadius: BorderRadius.circular(15)),
               child: Icon(icon, color: p.accent, size: 23)),
-            const SizedBox(height: 8),
+            const SizedBox(height: 5),
             Text(title, textAlign: TextAlign.center,
-              style: TextStyle(color: p.ink, fontSize: 12.5,
+              style: TextStyle(color: p.ink, fontSize: 12,
                 fontWeight: FontWeight.w600, height: 1.35)),
           ]))));
   }
@@ -292,7 +382,8 @@ class WorkspaceMenuRow extends StatelessWidget {
     final p = AuthPalette.of(context);
     final color = destructive ? workspaceToneColor(context, WorkspaceTone.red) : p.ink;
     return ListTile(
-      contentPadding: const EdgeInsets.symmetric(horizontal: 15, vertical: 3),
+      contentPadding: EdgeInsets.symmetric(horizontal: 14, vertical: WorkspaceLayout.compactOf(context)?0:2),
+      minTileHeight: 48,
       leading: Icon(icon, color: destructive ? color : p.accent),
       title: Text(title, style: TextStyle(color: color, fontWeight: FontWeight.w600)),
       subtitle: subtitle == null ? null : Text(subtitle!, style: TextStyle(color: p.muted, fontSize: 12)),

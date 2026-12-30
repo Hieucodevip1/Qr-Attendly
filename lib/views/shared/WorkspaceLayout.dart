@@ -2,6 +2,16 @@ import 'package:flutter/material.dart';
 
 /// One breakpoint policy shared by account, school and management workspaces.
 class WorkspaceLayout {
+  // Logical pixels, never the physical screenshot density or a forced text scale.
+  // Short screens use less whitespace without shrinking system accessibility text.
+  static bool compact(double width,double height)=>width<360||height<720;
+  static bool compactOf(BuildContext context){
+    final size=MediaQuery.sizeOf(context);
+    return compact(size.width,size.height);
+  }
+  static double pageInset(double width)=>width<360?12:16;
+  static int weekDayColumns(double width,double textScale)=>
+    width>=326&&textScale<=1.3?7:4;
   static bool wideNavigation(double width,double textScale)=>width>=960&&textScale<=1.6;
   static int columns(double width,double textScale)=>width>=640&&textScale<=1.5?2:1;
   static double columnWidth(double width,int columns,{double gap=12})=>(width-gap*(columns-1))/columns;
@@ -30,11 +40,11 @@ class WorkspaceDetailList extends StatelessWidget {
   @override
   Widget build(BuildContext context) => SafeArea(
         child: LayoutBuilder(builder: (context, constraints) {
-          final padding = constraints.maxWidth < 380 ? 12.0 : 20.0;
+          final padding = WorkspaceLayout.pageInset(constraints.maxWidth);
           final side = ((constraints.maxWidth - 1000) / 2)
               .clamp(padding, double.infinity).toDouble();
           return ListView(
-            padding: EdgeInsets.fromLTRB(side, 16, side, 28),
+            padding: EdgeInsets.fromLTRB(side, WorkspaceLayout.compactOf(context)?10:14, side, 24),
             children: children,
           );
         }),

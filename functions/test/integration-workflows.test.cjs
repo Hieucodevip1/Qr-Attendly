@@ -7,8 +7,9 @@ const {createFirestoreRepository}=require('../src/firestore-repository.cjs');
 const {createMemoryFirestore}=require('./helpers/memory-firestore.cjs');
 const {runFourRoleWorkflow}=require('./helpers/four-role-workflow.cjs');
 
-test('four-role integration over loopback HTTP with production API and repository (in-memory data adapter)',async t=>{
-  const stamp=new Date('2027-01-05T01:00:00Z'),now=()=>stamp;
+for (const stampISO of ['2027-01-05T01:00:00Z', '2026-12-30T17:25:00Z']) {
+test('four-role integration over loopback HTTP with production API and repository (in-memory data adapter) · '+stampISO,async t=>{
+  const stamp=new Date(stampISO),now=()=>stamp;
   const plan=buildSyntheticDemo(now());
   const {docs,db}=createMemoryFirestore(new Map(plan.documents.map(r=>[r.path,r.data])));
   const identities=new Map(plan.users.map(u=>[u.uid,{uid:u.uid,email:u.email,email_verified:true,auth_time:Math.floor(+stamp/1000),displayName:u.name}]));
@@ -39,6 +40,7 @@ test('four-role integration over loopback HTTP with production API and repositor
   const result=await runFourRoleWorkflow({request,now,check:label=>t.diagnostic(label)});
   assert.ok(docs.has('schools/demo-api-school/attendance_rounds/'+result.roundId+'/records/demo-api-student'));
 });
+}
 
 const lesson=(overrides={})=>({title:'Synthetic test course',courseCode:'SYN101',sectionCode:'SYN-1',classCode:'DEMO-GROUP',
   lecturerNumber:1,credits:3,room:'TEST-A',startAt:'2027-01-04T07:00:00+07:00',endAt:'2027-01-04T08:40:00+07:00',periodStart:1,periodEnd:2,...overrides});

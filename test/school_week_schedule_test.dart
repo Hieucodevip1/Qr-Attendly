@@ -35,6 +35,35 @@ Widget screen(String role,{required ValueChanged<int> change, Locale locale=cons
 
 void main(){
   for(final role in ['student','lecturer']){
+    testWidgets('V2 calendar day modes have contrasting labels and seven targets on 390dp: $role',(tester)async{
+      tester.view.physicalSize=const Size(390,844);
+      tester.view.devicePixelRatio=1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(screen(role,change:(_){}));
+      await tester.pumpAndSettle();
+      for(final key in ['tt-view-day','tt-toggle-grid','tt-view-month']){
+        final chip=tester.widget<ChoiceChip>(find.byKey(Key(key)));
+        final bg=(chip.selected?chip.selectedColor:chip.backgroundColor)!.computeLuminance();
+        final fg=chip.labelStyle!.color!.computeLuminance();
+        final ratio=bg>fg?(bg+.05)/(fg+.05):(fg+.05)/(bg+.05);
+        expect(ratio,greaterThanOrEqualTo(4.5));
+      }
+      final monday=tester.getRect(find.byKey(const Key('tt-day-1')));
+      final sunday=tester.getRect(find.byKey(const Key('tt-day-7')));
+      expect(monday.top,sunday.top);
+      expect(monday.width,greaterThanOrEqualTo(44));
+      expect(monday.height,greaterThanOrEqualTo(48));
+      expect(sunday.right,lessThanOrEqualTo(390));
+      await tester.tap(find.byKey(const Key('tt-toggle-grid')));
+      await tester.pumpAndSettle();
+      final week=tester.widget<ChoiceChip>(find.byKey(const Key('tt-toggle-grid')));
+      expect(week.selected,isTrue);
+      expect(week.labelStyle?.color,Colors.white);
+      expect(tester.takeException(),isNull);
+    });
+  }
+  for(final role in ['student','lecturer']){
     testWidgets('week agenda and session details fit a narrow phone: $role',(tester) async {
       tester.view.physicalSize=const Size(320,720);
       tester.view.devicePixelRatio=1;

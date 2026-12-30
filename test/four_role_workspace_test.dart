@@ -50,6 +50,40 @@ void main() {
       });
     }
   }
+  for(final role in ['student','lecturer']){
+    testWidgets('$role compact home respects safe insets and retains navigation at 115% text',(tester)async{
+      tester.view.physicalSize=const Size(320,700);
+      tester.view.devicePixelRatio=1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final member=SchoolMembership.tryFromMap(
+        SchoolMembershipRequest.requestId('ui-fixture',role),
+        {'schoolId':'ui-fixture','role':role,'status':'active'})!;
+      await tester.pumpWidget(GetMaterialApp(
+        translations:AppTranslations(),locale:const Locale('vi','VN'),theme:lightmode,
+        builder:(context,child)=>MediaQuery(data:MediaQuery.of(context).copyWith(
+          textScaler:const TextScaler.linear(1.15),
+          padding:const EdgeInsets.only(top:24,bottom:24),
+          viewPadding:const EdgeInsets.only(top:24,bottom:24)),child:child!),
+        home:SchoolDashboard(membership:member,schoolName:'Trường đại học kiểm thử (Demo)',
+          displayName:role=='student'?'Sinh viên Demo':'Giảng viên Demo',onSwitchSchool:(){}),
+      ));
+      await tester.pumpAndSettle();
+      final primary=find.byKey(const Key('home-primary-attendance'));
+      final nav=find.byKey(const ValueKey('nav-home'));
+      expect(primary.hitTestable(),findsOneWidget);
+      expect(tester.getSize(nav).height,lessThanOrEqualTo(85));
+      expect(tester.getRect(primary).bottom,lessThan(tester.getRect(nav).top));
+      for(final page in ['schedule','qr','attendance','account','home']){
+        final target=find.byKey(ValueKey('nav-$page'));
+        expect(target.hitTestable(),findsOneWidget);
+        await tester.tap(target);
+        await tester.pumpAndSettle();
+        expect(find.byKey(ValueKey('dashboard-page-$page')),findsOneWidget);
+        expect(tester.takeException(),isNull);
+      }
+    });
+  }
   for (final isPlatform in [false, true]) {
     for (final theme in [lightmode, darkmode]) {
       testWidgets('${isPlatform ? 'platform' : 'school'} management cards wrap with large text ${theme.brightness}', (tester) async {

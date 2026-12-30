@@ -317,7 +317,11 @@ function createFirestoreRepository(db, now = () => new Date(), lookupNames=async
         ...(held.truncated?{reviewTruncated:true}:{}),
         ...(held.unavailable?{reviewUnavailable:true}:{}),
         serverNow:new Date(serverInstant).toISOString(),
-        ...(window?{timeZone,weekStart:window.weekStart,weekEnd:window.weekEnd}:{}),
+        // A configured timetable has a school time zone even for the
+        // rolling (non-week) query. Never let clients infer the school day
+        // from the machine/device time zone near midnight.
+        timeZone,
+        ...(window?{weekStart:window.weekStart,weekEnd:window.weekEnd}:{}),
         ...(scope?{termWeeks:window.termWeeks,termWeek:window.termWeek,currentTermWeek:window.currentTermWeek,archived:window.archived}:{}),
         ...(result.docs.length>50?{truncated:true}:{})};
     },
