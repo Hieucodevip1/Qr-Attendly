@@ -34,8 +34,16 @@ Approved prototype (do not overwrite):
 - New backend actions: analytics/school-day, analytics/school-day-detail, analytics/school-classes. They require the existing school-admin authorization plus repository grant recheck. No writes, permission relaxation, production Firebase deployment or private K46 seed changes.
 - Remaining design differences: whole-school timetable is paginated by selected day rather than a full weekly grid; faculty filter and distinct enrollment count need an authoritative faculty/course roster source. No invented data.
 
+## Phase 5: platform administrator
+- V2 overview, school directory, accounts and operations are embedded in the management navigation; quick links to school requests, membership requests, audit, analytics and the portal assistant are retained.
+- Overview shows real registered-school counts, user profile documents (not an Auth-user total), current REST round-trip time, bounded deletion queue and 30-day aggregate activity. Missing telemetry is shown as unavailable. No illustrative uptime, p95, success-rate or historical trend numbers ship.
+- Directory reads 25 schools per request with existing integration telemetry, not connector credentials. Unknown sync state is not treated as configured. Filters apply to loaded pages. Account listing can request bounded verified role enrichment (20 Auth accounts, at most eight grants per collection displayed); exact UID lookup is separate from local search.
+- Audit reads 25 recorded account actions or reviewed school-registration decisions per page. It does not claim to be a complete immutable log of all system activity. Integration status is the latest observed snapshot, not historical audit.
+- New GET routes under /v1/admin/directory are read-only and recheck the platform-admin grant and account status. School admins and ordinary users cannot access them. A collection-group single-field index on reviewedAt is required for production audit queries; no deployment or real-data seed performed.
+- CI validates synthetic data only. Android/Windows visual acceptance remains separate.
+
 ## Remaining V2 fidelity work
-- System administrator: detailed dashboard, scope-aware metrics, system controls and audit views. School representative: weekly grid, authoritative faculty mapping and visual device QA.
+- System administrator: authoritative historical telemetry, additional audited operational controls and physical-device visual QA. School representative: weekly grid, authoritative faculty mapping and visual device QA.
 - Student/lecturer: additional class workflow details, cross-school class directory (the current version is scoped to the selected school), and pixel-level refinements against the prototype. QR camera/expiry and physical-device legibility still require actual-device acceptance.
 - Prototype-only features (personal QR, timer, random grouping, device/security settings) must be implemented and authorized separately before showing real actions. No fake metrics or mock actions in the app.
 - Validate both themes, Vietnamese/English, small Android screens, Windows layout, and all roles with the existing private K46 emulator fixture. Use only synthetic material for CI. Do not publish private demo data.

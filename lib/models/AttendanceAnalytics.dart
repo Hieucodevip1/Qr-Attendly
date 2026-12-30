@@ -326,6 +326,7 @@ class PlatformAnalytics{
     final from=recordDate(data['from']),to=recordDate(data['to']);
     if(!to.isAfter(from))throw const FormatException('Invalid analytics time interval.');
     return PlatformAnalytics(from:from,to:to,counts:{
-      for(final key in ['registeredSchools','activeSchools','scheduledOccurrences','qrRounds','lessonChanges'])key:_integer(data[key])});
+      for(final key in ['registeredSchools','activeSchools','scheduledOccurrences','qrRounds','lessonChanges'])key:_integer(data[key]),
+      if(data['profileAccounts']!=null)'profileAccounts':_integer(data['profileAccounts'])});
   }
 }

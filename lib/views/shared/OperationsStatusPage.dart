@@ -1,20 +1,70 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
+import 'package:qr_attendly/models/PlatformOperations.dart';
 import 'package:qr_attendly/services/AttendanceContext.dart';
 import 'package:qr_attendly/services/QrApiClient.dart';
+import 'package:qr_attendly/views/shared/AuthShell.dart';
+import 'package:qr_attendly/views/shared/WorkspaceComponents.dart';
+import 'package:qr_attendly/views/shared/WorkspaceLayout.dart';
+
+String operationsText(String vi,String en)=>Get.locale?.languageCode=='vi'?vi:en;
+String _date(DateTime? value)=>value==null?'—':DateFormat('dd/MM/yyyy HH:mm').format(value.toLocal());
+
+WorkspaceTone operationTone(String status)=>switch(status){
+  'healthy'=>WorkspaceTone.green,'error'||'stale'=>WorkspaceTone.red,'degraded'=>WorkspaceTone.amber,
+  'running'=>WorkspaceTone.blue,_=>WorkspaceTone.neutral,
+};
+List<WorkspaceMetric> operationMetrics(PlatformOperations? data)=>[
+  WorkspaceMetric(label:operationsText('Phản hồi lần kiểm tra','Latest response'),
+    value:data?.responseMs==null?'—':'${data!.responseMs} ms',icon:Icons.speed_rounded),
+  WorkspaceMetric(label:operationsText('Dịch vụ cần chú ý','Workers needing attention'),
+    value:data==null?'—':'${data.attention}',icon:Icons.warning_amber_rounded,tone:WorkspaceTone.amber),
+  WorkspaceMetric(label:'operationsQueue'.tr,value:data?.deletionQueue?.label??'—',
+    icon:Icons.pending_actions_outlined,tone:WorkspaceTone.blue),
+  WorkspaceMetric(label:'operationsConnectorErrors'.tr,value:data?.connectorErrors?.label??'—',
+    icon:Icons.cloud_off_outlined,tone:WorkspaceTone.red),
+];
+
+class OperationsWorkerCard extends StatelessWidget{
+  final PlatformWorker worker;
+  const OperationsWorkerCard({super.key,required this.worker});
+  @override Widget build(BuildContext context){
+    final p=AuthPalette.of(context),color=workspaceToneColor(context,operationTone(worker.status));
+    return Container(padding:const EdgeInsets.all(14),decoration:BoxDecoration(
+      color:p.panel,borderRadius:BorderRadius.circular(18),border:Border.all(color:p.border)),
+      child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
+          Container(width:40,height:40,decoration:BoxDecoration(color:color.withValues(alpha:.12),borderRadius:BorderRadius.circular(12)),
+            child:Icon(worker.status=='healthy'?Icons.check_circle_outline:Icons.monitor_heart_outlined,color:color)),
+          const SizedBox(width:10),
+          Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+            Text('operations_${worker.id}'.tr,style:TextStyle(color:p.ink,fontSize:15,fontWeight:FontWeight.w800)),
+            Text('operations_${worker.status}'.tr,style:TextStyle(color:color,fontWeight:FontWeight.w700,fontSize:12)),
+          ])),
+        ]),
+        const Divider(height:24),
+        Text('${'operationsLastAttempt'.tr}: ${_date(worker.lastAttempt)}',style:TextStyle(color:p.muted)),
+        Text('${'operationsLastSuccess'.tr}: ${_date(worker.lastSuccess)}',style:TextStyle(color:p.muted)),
+        if(worker.failed>0)Text('${'operationsFailed'.tr}: ${worker.failed}',style:TextStyle(color:color)),
+        if(worker.truncated)Text('operationsTruncated'.tr,style:TextStyle(color:p.muted)),
+        if(worker.configured!=null)Text('${'operationsConfigs'.tr}: ${worker.configured}',style:TextStyle(color:p.muted)),
+        if(!worker.scheduled)Text('operationsEventHint'.tr,style:TextStyle(color:p.muted,fontSize:12)),
+      ]));
+  }
+}
 
 class OperationsStatusPage extends StatefulWidget {
   final String uid;
-  const OperationsStatusPage({super.key, required this.uid});
-  @override
-  State<OperationsStatusPage> createState()=>_OperationsStatusPageState();
+  final bool embedded;
+  final List<Widget> actions;
+  const OperationsStatusPage({super.key,required this.uid,this.embedded=false,this.actions=const []});
+  @override State<OperationsStatusPage> createState()=>_OperationsStatusPageState();
 }
 class _OperationsStatusPageState extends State<OperationsStatusPage>{
-  Map<String,dynamic>? _data;
+  PlatformOperations? _data;
   bool _busy=false,_error=false;
-  @override
-  void initState(){super.initState();_load();}
+  @override void initState(){super.initState();_load();}
   Future<void> _load()async{
     if(_busy)return;
     setState((){_busy=true;_error=false;_data=null;});
@@ -22,55 +72,50 @@ class _OperationsStatusPageState extends State<OperationsStatusPage>{
     try{
       requireAttendanceAccount(widget.uid);
       client=attendanceClient(widget.uid);
+      final timer=Stopwatch()..start();
       final data=await client.operationsStatus();
+      timer.stop();
       requireAttendanceAccount(widget.uid);
-      if(data['items'] is! List)throw const FormatException('Invalid operations status');
-      if(mounted)setState(()=>_data=data);
+      final snapshot=PlatformOperations.fromJson(data,responseMs:timer.elapsedMilliseconds);
+      if(mounted)setState(()=>_data=snapshot);
     }catch(_){if(mounted)setState(()=>_error=true);}
     finally{client?.close();if(mounted)setState(()=>_busy=false);}
   }
-  String _date(Object? value){
-    final date=value is String?DateTime.tryParse(value):null;
-    return date==null?'—':DateFormat('dd/MM/yyyy HH:mm').format(date.toLocal());
-  }
-  Widget _worker(Map<dynamic,dynamic> item){
-    final state=item['status'],id=item['id'];
-    final colors=Theme.of(context).colorScheme;
-    final color=state=='healthy'?Colors.green:state=='error'||state=='stale'?colors.error:
-      state=='degraded'?Colors.orange.shade800:colors.onSurfaceVariant;
-    return Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(
-      crossAxisAlignment:CrossAxisAlignment.start,children:[
-        Row(children:[Icon(state=='healthy'?Icons.check_circle_outline:Icons.info_outline,color:color),
-          const SizedBox(width:8),Expanded(child:Text('operations_$id'.tr,style:Theme.of(context).textTheme.titleMedium))]),
+  @override Widget build(BuildContext context){
+    final p=AuthPalette.of(context),data=_data;
+    final body=WorkspaceDetailList(children:[
+      Row(children:[
+        Expanded(child:Text('operationsTitle'.tr,style:TextStyle(color:p.ink,fontSize:23,fontWeight:FontWeight.w800))),
+        IconButton(onPressed:_busy?null:_load,icon:const Icon(Icons.refresh),tooltip:'workspaceRefresh'.tr),
+      ]),
+      Text('operationsIntro'.tr,style:TextStyle(color:p.muted)),
+      const SizedBox(height:16),
+      WorkspaceMetricGrid(metrics:operationMetrics(data)),
+      const SizedBox(height:6),
+      Text(operationsText('Độ trễ chỉ là lần gọi hiện tại. p95, tỷ lệ thành công và uptime chưa có telemetry.',
+        'Latency is for this request only. p95, success rate and uptime have no telemetry.'),style:TextStyle(color:p.muted,fontSize:12)),
+      const SizedBox(height:12),
+      if(_busy)const LinearProgressIndicator(),
+      if(_error)Text('operationsLoadError'.tr,style:TextStyle(color:Theme.of(context).colorScheme.error)),
+      if(data!=null)...[
+        WorkspaceScopeHeader(icon:Icons.cloud_done_outlined,title:'operationsReachable'.tr,
+          scope:'${'operationsChecked'.tr}: ${_date(data.checkedAt)}'),
+        const SizedBox(height:16),
+        Text(operationsText('Trạng thái tiến trình nền','Background worker status'),
+          style:TextStyle(color:p.ink,fontSize:17,fontWeight:FontWeight.w800)),
+        const SizedBox(height:6),
+        Text(operationsText('Không phải kiểm tra riêng từng endpoint xác thực, QR hoặc lịch học.',
+          'Not a separate health probe of authentication, QR or timetable endpoints.'),style:TextStyle(color:p.muted,fontSize:12)),
+        const SizedBox(height:10),
+        for(final worker in data.workers)Padding(padding:const EdgeInsets.only(bottom:10),child:OperationsWorkerCard(worker:worker)),
+      ],
+      if(widget.actions.isNotEmpty)...[
         const SizedBox(height:8),
-        Text('operations_${state??'unknown'}'.tr,style:TextStyle(color:color,fontWeight:FontWeight.w600)),
-        Text('${'operationsLastAttempt'.tr}: ${_date(item['lastAttemptAt'])}'),
-        Text('${'operationsLastSuccess'.tr}: ${_date(item['lastSuccessAt'])}'),
-        if(item['failed'] is int && (item['failed'] as int)>0)Text('${'operationsFailed'.tr}: ${item['failed']}'),
-        if(item['truncated']==true)Text('operationsTruncated'.tr),
-        if(item['configured'] is int)Text('${'operationsConfigs'.tr}: ${item['configured']}'),
-        if(item['scheduled']==false)Text('operationsEventHint'.tr,style:Theme.of(context).textTheme.bodySmall),
-      ])));
-  }
-  @override
-  Widget build(BuildContext context){
-    final data=_data,items=data?['items'],queue=data?['deletionQueue'],connectorErrors=data?['connectorErrors'];
-    return Scaffold(appBar:AppBar(title:Text('operationsTitle'.tr),actions:[
-      IconButton(onPressed:_busy?null:_load,icon:const Icon(Icons.refresh),tooltip:'workspaceRefresh'.tr),
-    ]),body:SafeArea(child:Center(child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:650),
-      child:ListView(padding:const EdgeInsets.all(16),children:[
-        Text('operationsIntro'.tr),
-        if(_busy)const LinearProgressIndicator(),
-        if(_error)Text('operationsLoadError'.tr,style:TextStyle(color:Theme.of(context).colorScheme.error)),
-        if(data!=null)...[
-          const SizedBox(height:12),
-          Text('operationsReachable'.tr),
-          Text('${'operationsChecked'.tr}: ${_date(data['checkedAt'])}'),
-          if(queue is Map)Text('${'operationsQueue'.tr}: ${queue['count']}${queue['truncated']==true?'+':''}'),
-          if(connectorErrors is Map)Text('${'operationsConnectorErrors'.tr}: ${connectorErrors['count']}${connectorErrors['truncated']==true?'+':''}'),
-          if(items is List)for(final item in items)if(item is Map)_worker(item),
-        ],
-        const SizedBox(height:12),Text('operationsBackup'.tr),
-      ])))));
+        WorkspaceActionSection(title:operationsText('Vận hành','Operations'),children:widget.actions),
+      ],
+      const SizedBox(height:12),
+      Text('operationsBackup'.tr,style:TextStyle(color:p.muted,fontSize:12)),
+    ]);
+    return widget.embedded?body:Scaffold(backgroundColor:p.background,appBar:AppBar(title:Text('operationsTitle'.tr)),body:body);
   }
 }

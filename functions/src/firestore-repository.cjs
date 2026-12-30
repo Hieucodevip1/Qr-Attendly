@@ -10,6 +10,7 @@ const {createPersonalExamRepository}=require('./personal-exams.cjs');
 const {createExamRepository}=require('./exam-calendar.cjs');
 const {createAnnouncementRepository}=require('./school-announcements.cjs');
 const {createAttendanceAnalyticsRepository,createPlatformAnalyticsRepository}=require('./attendance-analytics.cjs');
+const {createPlatformAdminRepository}=require('./platform-admin.cjs');
 
 const {createNotificationRepository,createPushDeviceRepository}=require('./notifications.cjs');
 const {scopeRef,independentId,fixedTermId,scopeWeek,termArchived,assertTermWritable}=require('./class-scope.cjs');
@@ -63,6 +64,7 @@ function createFirestoreRepository(db, now = () => new Date(), lookupNames=async
     operationsStatus:createOperationsRepository(db,now),
     schoolMembers:createSchoolMembers(db,now,lookupNames,documentId),
     platformAccounts:createPlatformAccounts(db,now,authDirectory),
+    platformAdmin:createPlatformAdminRepository(db,now,documentId),
     independentClasses:createIndependentRepository(db,now),
     schoolApiAdmin:createSchoolApiAdmin(db,now),
     claimSchoolApi:(uid,email)=>claimMemberships(db,uid,email,now),

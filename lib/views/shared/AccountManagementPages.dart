@@ -164,15 +164,34 @@ class _SchoolMembersPageState extends State<SchoolMembersPage>{
 }
 class PlatformAccountsPage extends StatefulWidget{
   final String uid;
-  const PlatformAccountsPage({super.key,required this.uid});
+  final bool embedded;
+  const PlatformAccountsPage({super.key,required this.uid,this.embedded=false});
   @override
   State<PlatformAccountsPage> createState()=>_PlatformAccountsPageState();
 }
 class _PlatformAccountsPageState extends State<PlatformAccountsPage>{
   final _search=TextEditingController();
   List<Map<String,dynamic>> _rows=[];
-  String? _cursor,_errorText;
+  String? _cursor,_errorText,_lookupUid;
+  String _role='all';
   bool _busy=false,_deletions=false;
+  String _t(String vi,String en)=>profileText(vi,en);
+  String _roleName(String role)=>switch(role){
+    'student'=>_t('Sinh viên','Student'),
+    'lecturer'=>_t('Giảng viên','Lecturer'),
+    'school_admin'=>_t('Đại diện trường','School representative'),
+    'platform_admin'=>_t('Admin','Platform admin'),
+    _=>_t('Chưa xác minh','Unverified'),
+  };
+  List<String> _roles(Map<String,dynamic> r)=>(r['roles'] is List
+    ?(r['roles'] as List).whereType<String>().where((v)=>const ['student','lecturer','school_admin','platform_admin'].contains(v)).toList()
+    :<String>[]);
+  bool _denied(Object e)=>e is QrApiException&&(e.status==401||e.status==403||e.code=='ACCOUNT_CHANGED');
+  void _filterReset(){_lookupUid=null;_role='all';_search.clear();}
+  void _lookup(){
+    if(_busy||_search.text.trim().isEmpty)return;
+    setState(()=>_lookupUid=_search.text.trim());_load();
+  }
   @override
   void initState(){super.initState();_load();}
   @override
@@ -181,12 +200,11 @@ class _PlatformAccountsPageState extends State<PlatformAccountsPage>{
     if(_busy||more&&_cursor==null)return;
     setState((){_busy=true;_errorText=null;if(!more){_rows=[];_cursor=null;}});
     try{
-      final search=_search.text.trim();
       final r=await _call(widget.uid,(c)=>c.platformAccounts(action:_deletions?'deletion-list':'list',
-        cursor:more?_cursor:null,uid:!_deletions&&search.isNotEmpty?search:null));
+        cursor:more?_cursor:null,uid:_deletions?null:_lookupUid,roleDetails:!_deletions));
       final rows=(r['items'] as List).map((v)=>Map<String,dynamic>.from(v as Map)).toList();
       if(mounted)setState((){_rows.addAll(rows);_cursor=r['nextCursor'] as String?;});
-    }catch(e){if(mounted)setState(()=>_errorText=_error(e));}
+    }catch(e){if(mounted)setState((){_errorText=_error(e);if(_denied(e)){_rows=[];_cursor=null;}});}
     finally{if(mounted)setState(()=>_busy=false);}
   }
   Future<void> _change(Map<String,dynamic> row,String action)async{
@@ -197,36 +215,72 @@ class _PlatformAccountsPageState extends State<PlatformAccountsPage>{
     try{
       await _call(widget.uid,(c)=>c.platformAccounts(action:action,uid:row['uid'] as String,reason:reason));
       if(mounted){setState(()=>_busy=false);await _load();}
-    }catch(e){if(mounted)setState(()=>_errorText=_error(e));}
+    }catch(e){if(mounted)setState((){_errorText=_error(e);if(_denied(e)){_rows=[];_cursor=null;}});}
     finally{if(mounted&&_busy)setState(()=>_busy=false);}
   }
   @override
-  Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:Text('platformAccountsTitle'.tr),actions:[
-    IconButton(onPressed:_busy?null:()=>_load(),icon:const Icon(Icons.refresh))
-  ]),body:WorkspaceDetailList(children:[
-    WorkspaceScopeHeader(icon: Icons.admin_panel_settings_outlined, title: 'platformAccountsTitle'.tr,
-      scope: profileText('Quản lý tài khoản toàn hệ thống', 'Platform account management')),
-    const SizedBox(height: 14),
-    SegmentedButton<bool>(segments:[ButtonSegment(value:false,label:Text('accountDirectory'.tr)),ButtonSegment(value:true,label:Text('accountDeletionRequests'.tr))],
-      selected:{_deletions},onSelectionChanged:_busy?null:(v){setState(()=>_deletions=v.first);_load();}),
-    if(!_deletions)...[
-      const SizedBox(height:12),TextField(controller:_search,enabled:!_busy,onSubmitted:(_)=>_load(),
-        decoration:InputDecoration(labelText:'accountSearchUid'.tr,suffixIcon:IconButton(onPressed:_busy?null:()=>_load(),icon:const Icon(Icons.search)))),
-    ],
-    if(_busy)const LinearProgressIndicator(),
-    if(_errorText!=null)Text(_errorText!,style:TextStyle(color:Theme.of(context).colorScheme.error)),
-    for(final r in _rows)
-      Card(child:ListTile(title:Text((r['name'] as String? ?? '').isNotEmpty?r['name'] as String:'${r['uid']}'),
-        subtitle:Text('${r['uid']}\n${_state(r['status'])}${r['requestedAt']!=null?' · ${_date(r['requestedAt'])}':''}'),
-        trailing:r['uid']==widget.uid?null:PopupMenuButton<String>(enabled:!_busy,onSelected:(v)=>_change(r,v),itemBuilder:(_)=>[
-          if(r['status']=='active')PopupMenuItem(value:'suspend',child:Text('accountAction_suspend'.tr)),
-          if(r['status']=='suspended')PopupMenuItem(value:'restore',child:Text('accountAction_restore'.tr)),
-          if(r['status']=='deletion_pending')...[
-            PopupMenuItem(value:'approve-deletion',child:Text('accountAction_approve-deletion'.tr)),
-            PopupMenuItem(value:'reject-deletion',child:Text('accountAction_reject-deletion'.tr)),
-          ],
-        ]))),
-    if(_cursor!=null)OutlinedButton(onPressed:_busy?null:()=>_load(more:true),child:Text('accountLoadMore'.tr)),
-    if(!_busy&&_rows.isEmpty&&_errorText==null)Text('accountNoRows'.tr),
-  ]));
+  Widget build(BuildContext context){
+    final search=_search.text.trim().toLowerCase();
+    final rows=_rows.where((r)=>_deletions||
+      ((_lookupUid!=null||search.isEmpty||('${r['name']??''} ${r['uid']}').toLowerCase().contains(search))
+        &&(_role=='all'||_roles(r).contains(_role)))).toList();
+    final content=WorkspaceDetailList(children:[
+      Row(children:[
+        Expanded(child:Text('platformAccountsTitle'.tr,style:Theme.of(context).textTheme.headlineSmall)),
+        IconButton(onPressed:_busy?null:()=>_load(),icon:const Icon(Icons.refresh),tooltip:'workspaceRefresh'.tr),
+      ]),
+      WorkspaceScopeHeader(icon:Icons.admin_panel_settings_outlined,title:_t('Tài khoản toàn hệ thống','Platform accounts'),
+        scope:_t('Vai trò đã xác minh · Kiểm soát truy cập','Verified roles · Access control')),
+      const SizedBox(height:14),
+      SegmentedButton<bool>(segments:[ButtonSegment(value:false,label:Text('accountDirectory'.tr)),ButtonSegment(value:true,label:Text('accountDeletionRequests'.tr))],
+        selected:{_deletions},onSelectionChanged:_busy?null:(v){setState((){_deletions=v.first;_filterReset();});_load();}),
+      if(!_deletions)...[
+        const SizedBox(height:12),
+        TextField(controller:_search,enabled:!_busy,onChanged:(_)=>setState((){}),onSubmitted:(_)=>_lookup(),
+          decoration:InputDecoration(prefixIcon:const Icon(Icons.search),
+            labelText:_t('Tìm tên hoặc UID trong dữ liệu đã tải','Search loaded names or UIDs'))),
+        Wrap(spacing:8,runSpacing:8,children:[
+          OutlinedButton.icon(onPressed:_busy||search.isEmpty?null:_lookup,icon:const Icon(Icons.person_search_outlined),
+            label:Text(_t('Tra cứu UID toàn hệ thống','Look up exact UID'))),
+          if(_lookupUid!=null)TextButton(onPressed:_busy?null:(){setState(_filterReset);_load();},
+            child:Text(_t('Về danh sách','Back to directory'))),
+        ]),
+        Wrap(spacing:6,runSpacing:6,children:[
+          for(final role in ['all','student','lecturer','school_admin','platform_admin'])
+            FilterChip(label:Text(role=='all'?_t('Tất cả','All'):_roleName(role)),selected:_role==role,
+              onSelected:(_)=>setState(()=>_role=role)),
+        ]),
+        Text(_t('Bộ lọc áp dụng cho dữ liệu đã tải.','Filters apply to loaded accounts.'),
+          style:Theme.of(context).textTheme.bodySmall),
+      ],
+      if(_busy)const LinearProgressIndicator(),
+      if(_errorText!=null)Text(_errorText!,style:TextStyle(color:Theme.of(context).colorScheme.error)),
+      for(final r in rows)
+        Card(child:Padding(padding:const EdgeInsets.all(6),child:ListTile(
+          leading:const Icon(Icons.person_outline_rounded),
+          title:Text((r['name'] as String? ?? '').isNotEmpty?r['name'] as String:'${r['uid']}'),
+          subtitle:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+            SelectableText('${r['uid']}'),
+            Text('${_state(r['status'])}${r['requestedAt']!=null?' · ${_date(r['requestedAt'])}':''}'),
+            if(r['authDisabled']==true)Text(_t('Đăng nhập bị vô hiệu hóa','Sign-in disabled')),
+            if(!_deletions)Wrap(spacing:4,runSpacing:4,children:[
+              for(final role in _roles(r))Chip(visualDensity:VisualDensity.compact,label:Text(_roleName(role))),
+              if(_roles(r).isEmpty||r['rolesComplete']!=true)
+                Text(_t('Vai trò chưa xác minh đầy đủ','Roles not fully verified')),
+            ]),
+          ]),
+          trailing:r['uid']==widget.uid||_roles(r).contains('platform_admin')?null:PopupMenuButton<String>(
+            enabled:!_busy,onSelected:(v)=>_change(r,v),itemBuilder:(_)=>[
+              if(r['status']=='active')PopupMenuItem(value:'suspend',child:Text('accountAction_suspend'.tr)),
+              if(r['status']=='suspended')PopupMenuItem(value:'restore',child:Text('accountAction_restore'.tr)),
+              if(r['status']=='deletion_pending')...[
+                PopupMenuItem(value:'approve-deletion',child:Text('accountAction_approve-deletion'.tr)),
+                PopupMenuItem(value:'reject-deletion',child:Text('accountAction_reject-deletion'.tr)),
+              ],
+            ])))),
+      if(_cursor!=null)OutlinedButton(onPressed:_busy?null:()=>_load(more:true),child:Text('accountLoadMore'.tr)),
+      if(!_busy&&rows.isEmpty&&_errorText==null)Text('accountNoRows'.tr),
+    ]);
+    return widget.embedded?content:Scaffold(appBar:AppBar(title:Text('platformAccountsTitle'.tr)),body:content);
+  }
 }

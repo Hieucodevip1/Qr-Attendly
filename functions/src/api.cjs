@@ -15,6 +15,7 @@ const {parseIndependent}=require('./independent-classes.cjs');
 const {parseSmartImport}=require('./smart-timetable-import.cjs');
 const {parseTeachingWeek}=require('./teaching-schedule.cjs');
 const {parseAccountRequest}=require('./account-lifecycle.cjs');
+const {parsePlatformRead}=require('./platform-admin.cjs');
 const {accountOpen}=require('./account-state.cjs');
 const {independentId,validWeekOffset}=require('./class-scope.cjs');
 
@@ -137,6 +138,12 @@ function createApiHandler({verifyToken, repository, onError = () => {}, performa
         const uid=await authenticate(req);
         if(Object.keys(req.query||{}).length)throw new ApiError(400,'INVALID_REQUEST','Invalid query.');
         return res.status(200).json(await repository.operationsStatus(uid));
+      }
+      const platformRead=/^\/v1\/admin\/directory\/(schools|account-audit|school-audit)$/.exec(path);
+      if(platformRead){
+        if(req.method!=='GET'){res.set('Allow','GET');throw new ApiError(405,'METHOD_NOT_ALLOWED','Only GET is supported.');}
+        const uid=await authenticate(req),action=platformRead[1];
+        return res.status(200).json(await repository.platformAdmin(uid,action,parsePlatformRead(action,req.query||{})));
       }
       const platformAccounts=/^\/v1\/admin\/accounts\/(list|deletion-list|suspend|restore|approve-deletion|reject-deletion)$/.exec(path);
       if(platformAccounts){

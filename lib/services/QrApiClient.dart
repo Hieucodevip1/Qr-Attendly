@@ -146,6 +146,13 @@ class QrApiClient {
 
   Future<Map<String,dynamic>> operationsStatus()=>_lifecycleRequest('/v1/admin/operations/status');
 
+  Future<Map<String,dynamic>> platformDirectory({required String kind,String? cursor})async{
+    if(!['schools','account-audit','school-audit'].contains(kind))throw const QrApiException('INVALID_SCOPE');
+    final value=await _lifecycleRequest('/v1/admin/directory/$kind',query:{if(cursor!=null)'cursor':cursor});
+    if(value['scope']!='platform'||value['kind']!=kind)throw const FormatException('Invalid platform scope.');
+    return value;
+  }
+
   Future<Map<String,dynamic>> accountLifecycle(String action){
     if(!['status','request-deletion','cancel-deletion'].contains(action))throw const QrApiException('INVALID_SCOPE');
     return _lifecycleRequest('/v1/me/account/$action',body:action=='status'?null:{});
@@ -159,11 +166,11 @@ class QrApiClient {
       body:read?null:{'uid':uid,'role':role,'reason':reason});
   }
 
-  Future<Map<String,dynamic>> platformAccounts({required String action,String? cursor,String? uid,String? reason}){
+  Future<Map<String,dynamic>> platformAccounts({required String action,String? cursor,String? uid,String? reason,bool roleDetails=false}){
     if(!['list','deletion-list','suspend','restore','approve-deletion','reject-deletion'].contains(action))
       throw const QrApiException('INVALID_SCOPE');
     final read=['list','deletion-list'].contains(action);
-    return _lifecycleRequest('/v1/admin/accounts/$action',query:{if(read&&cursor!=null)'cursor':cursor,if(action=='list'&&uid!=null)'uid':uid},
+    return _lifecycleRequest('/v1/admin/accounts/$action',query:{if(read&&cursor!=null)'cursor':cursor,if(action=='list'&&uid!=null)'uid':uid,if(action=='list'&&roleDetails)'roleDetails':'1'},
       body:read?null:{'uid':uid,'reason':reason});
   }
 

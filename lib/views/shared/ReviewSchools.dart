@@ -16,6 +16,7 @@ import 'package:qr_attendly/views/shared/SchoolTimetableAdmin.dart';
 import 'package:qr_attendly/views/shared/SchoolApiSyncPage.dart';
 import 'package:qr_attendly/views/shared/AccountManagementPages.dart';
 import 'package:qr_attendly/views/shared/OperationsStatusPage.dart';
+import 'package:qr_attendly/views/shared/PlatformAdminPages.dart';
 import 'package:qr_attendly/views/shared/AttendanceAnalyticsPage.dart';
 import 'package:qr_attendly/views/shared/SchoolAttendanceMonitorPage.dart';
 import 'package:qr_attendly/views/shared/SchoolCourseDirectoryPage.dart';
@@ -344,7 +345,25 @@ class _ManagementWorkspaceState extends State<_ManagementWorkspace> {
     ];
     final wide = WorkspaceLayout.wideNavigation(MediaQuery.sizeOf(context).width,
       MediaQuery.textScalerOf(context).scale(1));
-    final Widget content = !_platform&&RestApiConfig.configured&&_selected==2
+    final Widget content = _platform&&RestApiConfig.configured&&_selected==0
+      ? PlatformOverviewPage(uid:widget.uid,
+          onSchools:()=>setState(()=>_selected=1),onAccounts:()=>setState(()=>_selected=2),
+          onSystem:()=>setState(()=>_selected=3),
+          onAudit:()=>_open(PlatformAuditPage(uid:widget.uid,
+            onOperations:()=>_open(OperationsStatusPage(uid:widget.uid)))))
+      : _platform&&RestApiConfig.configured&&_selected==1
+        ? PlatformSchoolDirectoryPage(uid:widget.uid,embedded:true,
+            onRegistration:()=>_open(SchoolRegistrationReview(reviewer:widget.uid)),
+            onMembershipReview:()=>_open(const _ReviewSchools()))
+      : _platform&&RestApiConfig.configured&&_selected==2
+        ? PlatformAccountsPage(uid:widget.uid,embedded:true)
+      : _platform&&RestApiConfig.configured&&_selected==3
+        ? OperationsStatusPage(uid:widget.uid,embedded:true,actions:[
+            _card(Icons.history_rounded,_t('Nhật ký quản trị','Administration audit'),PlatformAuditPage(uid:widget.uid)),
+            _card(Icons.bar_chart_rounded,'analyticsPlatform'.tr,PlatformAnalyticsPage(uid:widget.uid)),
+            _card(Icons.support_agent_rounded,portalAssistantTitle,PortalAssistantPage(uid:widget.uid,platform:true)),
+          ])
+      : !_platform&&RestApiConfig.configured&&_selected==2
       ? SchoolAttendanceMonitorPage(key:ValueKey('school-day-${widget.schoolId}'),
           uid:widget.uid,schoolId:widget.schoolId!,schoolName:_scope,embedded:true,
           onReports:()=>setState(()=>_selected=3))
