@@ -180,23 +180,20 @@ class _AccountSignInState extends State<AccountSignIn> {
     final p = AuthPalette.of(context);
     return PopScope(
       canPop: !_busy,
-      child: AuthShell(
+      child: AuthEntryShell(
+        backEnabled: !_busy,
+        title: AccountV2.enabled?profileText('Đăng nhập cá nhân','Personal sign-in'):'signIn'.tr,
+        subtitle:(AccountV2.enabled ? 'authV2SignInHint' : 'authEmailSignInHint').tr,
         child: Form(
           key: _form,
           child: AutofillGroup(child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text('signIn'.tr, style: TextStyle(
-                color: p.ink, fontSize: 29, fontWeight: FontWeight.w800,
-                letterSpacing: -.6)),
-              const SizedBox(height: 8),
-              Text((AccountV2.enabled ? 'authV2SignInHint' : 'authEmailSignInHint').tr, style: TextStyle(color: p.muted, height: 1.45)),
               if (StagingConfig.enabled)
                 Padding(padding: const EdgeInsets.only(top: 8),
                   child: Text('STAGING — synthetic test accounts only',
                     style: TextStyle(color: p.accent, fontWeight: FontWeight.bold))),
-              const SizedBox(height: 24),
               AuthTextField(controller: _email, enabled: !_busy, onChanged: (_) => _clearFeedback(), label: 'email'.tr,
                 icon: Icons.email_outlined,
                 keyboard: TextInputType.emailAddress,
@@ -227,7 +224,12 @@ class _AccountSignInState extends State<AccountSignIn> {
                         child: CircularProgressIndicator(strokeWidth: 2))
                     : Text('signIn'.tr, style: const TextStyle(fontWeight: FontWeight.w700))),
               if (!StagingConfig.enabled && !AndroidDeviceDemo.requested && AccountV2.enabled && GoogleAccountService.supported) ...[
-                const SizedBox(height: 12),
+                const SizedBox(height: 14),
+                Row(children:[Expanded(child:Divider(color:p.border)),Padding(
+                  padding:const EdgeInsets.symmetric(horizontal:10),
+                  child:Text(profileText('hoặc','or'),style:TextStyle(color:p.muted,fontSize:12))),
+                  Expanded(child:Divider(color:p.border))]),
+                const SizedBox(height: 10),
                 OutlinedButton.icon(
                   onPressed: _busy ? null : () => _authenticate(GoogleAccountService.signIn),
                   icon: const Icon(Icons.account_circle_outlined),
@@ -247,9 +249,7 @@ class _AccountSignInState extends State<AccountSignIn> {
                   if(recovered==true&&mounted)_feedback('authResetSuccess',success:true);
                 },child:Text(profileText('Khôi phục qua số điện thoại','Recover via phone'))),
               ],
-              const SizedBox(height: 18),
-              Divider(color: p.border),
-              const SizedBox(height: 8),
+              const SizedBox(height: 12),
               if (!AccountV2.strict) OutlinedButton.icon(
                 key: const Key('legacy-account-sign-in'),
                 onPressed: _busy ? null : () => Get.toNamed('/Role', arguments: {'mode': 'Sign In'}),
@@ -261,7 +261,9 @@ class _AccountSignInState extends State<AccountSignIn> {
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13))),
               ),
               const SizedBox(height: 8),
-              if (!StagingConfig.enabled) TextButton(
+              if (!StagingConfig.enabled) Wrap(alignment:WrapAlignment.center,crossAxisAlignment:WrapCrossAlignment.center,children:[
+                Text(profileText('Chưa có tài khoản?','New here?'),style:TextStyle(color:p.muted)),
+                TextButton(
                 onPressed: _busy ? null : () {
                   if (AccountV2.enabled) {
                     Get.toNamed('/AccountSignUp');
@@ -271,7 +273,7 @@ class _AccountSignInState extends State<AccountSignIn> {
                 },
                 style: TextButton.styleFrom(foregroundColor: p.accent),
                 child: Text('createAccount'.tr),
-              ),
+              )]),
             ],
           )),
         ),

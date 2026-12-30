@@ -7,7 +7,6 @@ import 'package:qr_attendly/config/staging.dart';
 import 'package:qr_attendly/views/shared/OnboardingGuide.dart';
 import 'package:qr_attendly/views/shared/SchoolAccountSignIn.dart';
 import 'package:qr_attendly/config/account_v2.dart';
-import 'package:qr_attendly/controllers/Shared/LocaleController.dart';
 import 'package:qr_attendly/controllers/Shared/WelcomeController.dart';
 import 'package:qr_attendly/views/shared/AuthShell.dart';
 
@@ -93,14 +92,17 @@ class _WelcomePageState extends State<WelcomePage> {
   @override
   Widget build(BuildContext context) {
     final p = AuthPalette.of(context);
-    return AuthShell(
+    return AuthEntryShell(
       showBack: false,
-      trailing: _languageMenu(context, p),
+      centerBrand: true,
       child: _showGuide ? (_intro?GestureDetector(behavior:HitTestBehavior.opaque,onTap:_revealGuide,child:Column(
         mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-          Icon(Icons.smart_toy_outlined,size:84,color:p.accent),
-          const SizedBox(height:16),
-          Text('QIRI',textAlign:TextAlign.center,style:TextStyle(fontSize:32,fontWeight:FontWeight.w800,color:p.ink)),
+          Center(child:Container(width:112,height:112,
+            decoration:BoxDecoration(color:p.accentSoft,borderRadius:BorderRadius.circular(34)),
+            child:Icon(Icons.smart_toy_rounded,size:76,color:p.accent))),
+          const SizedBox(height:20),
+          Text(profileText('Xin chào, tôi là QIRI!','Hi, I’m QIRI!'),textAlign:TextAlign.center,
+            style:TextStyle(fontSize:28,fontWeight:FontWeight.w800,color:p.ink)),
           const SizedBox(height:12),
           TweenAnimationBuilder<double>(tween:Tween(begin:0,end:1),
             duration:MediaQuery.of(context).disableAnimations?Duration.zero:const Duration(seconds:2),
@@ -114,7 +116,15 @@ class _WelcomePageState extends State<WelcomePage> {
         schoolSignInAvailable: _schoolAvailable,
         onChoice: _choose,
         busy: _busy,
-      )) : Column(
+      )) : AccountV2.enabled&&!StagingConfig.enabled ? Column(
+        crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+          OnboardingGuide(schoolSignInAvailable:_schoolAvailable,onChoice:_choose,busy:_busy,
+            compact:true),
+          TextButton.icon(key:const Key('onboarding-reopen'),
+            onPressed:()=>setState((){_showGuide=true;_intro=false;}),
+            icon:const Icon(Icons.help_outline_rounded),label:Text('onboardingTitle'.tr)),
+        ],
+      ) : Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -187,27 +197,4 @@ class _WelcomePageState extends State<WelcomePage> {
     Expanded(child: Text(label, style: TextStyle(color: p.ink, fontSize: 14))),
   ]);
 
-  Widget _languageMenu(BuildContext context, AuthPalette p) {
-    if (!Get.isRegistered<LocaleController>()) return const SizedBox.shrink();
-    final locale = Get.find<LocaleController>();
-    return Obx(() => PopupMenuButton<Locale>(
-      tooltip: 'selectLanguage'.tr,
-      initialValue: locale.currentLocale.value,
-      onSelected: locale.setLocale,
-      color: p.panel,
-      itemBuilder: (_) => const [
-        PopupMenuItem(value: LocaleController.vietnameseLocale, child: Text('Tiếng Việt')),
-        PopupMenuItem(value: LocaleController.englishLocale, child: Text('English')),
-      ],
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
-        child: Row(mainAxisSize: MainAxisSize.min, children: [
-          Icon(Icons.language_rounded, color: p.accent, size: 19),
-          const SizedBox(width: 4),
-          Text(locale.isVietnamese ? 'VI' : 'EN',
-            style: TextStyle(color: p.ink, fontWeight: FontWeight.w700)),
-        ]),
-      ),
-    ));
-  }
 }

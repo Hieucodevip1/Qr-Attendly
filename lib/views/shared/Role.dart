@@ -16,7 +16,7 @@ class Role extends StatelessWidget {
     final p = AuthPalette.of(context);
     return Obx(() {
       final signIn = controller.authAction.value == 'Sign In';
-      return AuthShell(
+      return AuthEntryShell(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,

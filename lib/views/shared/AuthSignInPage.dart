@@ -50,7 +50,7 @@ class AuthSignInPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = AuthPalette.of(context);
-    return PopScope(canPop: !busy, child: AuthShell(
+    return PopScope(canPop: !busy, child: AuthEntryShell(backEnabled:!busy,
       child: AutofillGroup(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,

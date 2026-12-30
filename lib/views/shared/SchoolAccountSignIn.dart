@@ -52,8 +52,14 @@ class _SchoolAccountSignInState extends State<SchoolAccountSignIn>{
     });
   }
 
-  Widget _catalogueFeedback(String message) => AuthFormBody(children: [
+  Widget _catalogueFeedback(String message) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+    Text('schoolLabel'.tr,style:TextStyle(color:AuthPalette.of(context).ink,fontWeight:FontWeight.w700)),
+    const SizedBox(height:8),
     AuthInlineFeedback(message: message),
+    if(RestApiConfig.localDemo)Padding(padding:const EdgeInsets.only(top:10),
+      child:Text(profileText('Bản thử nghiệm cần giữ kết nối với Firebase Emulator trên máy tính.',
+        'The test build needs a connection to Firebase Emulator on your computer.'),
+        style:TextStyle(color:AuthPalette.of(context).muted,fontSize:13))),
     const SizedBox(height: 12),
     OutlinedButton.icon(
       key: const ValueKey('refresh-school-catalogue'),
@@ -141,10 +147,17 @@ class _SchoolAccountSignInState extends State<SchoolAccountSignIn>{
     if (mounted && recovered == true) _feedback('authResetSuccess', success: true);
   }
 
-  @override Widget build(BuildContext context)=>PopScope(canPop:!_busy,child:Scaffold(
-    appBar:AppBar(title:Text(profileText('Đăng nhập tài khoản trường','School sign-in'))),
-    body:FutureBuilder<List<SchoolInfo>>(future:_schools,builder:(context,snapshot){
-      if(snapshot.connectionState!=ConnectionState.done)return const Center(child:CircularProgressIndicator());
+  @override Widget build(BuildContext context)=>PopScope(canPop:!_busy,child:AuthEntryShell(
+    backEnabled:!_busy,title:profileText('Đăng nhập tài khoản trường','School sign-in'),
+    subtitle:profileText('Đăng nhập bằng tài khoản do nhà trường cấp.','Sign in with the account provided by your school.'),
+    child:FutureBuilder<List<SchoolInfo>>(future:_schools,builder:(context,snapshot){
+      if(snapshot.connectionState!=ConnectionState.done)return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+        Text('schoolLabel'.tr),
+        const SizedBox(height:14),
+        const LinearProgressIndicator(),
+        const SizedBox(height:12),
+        Text(profileText('Đang tải danh sách trường…','Loading schools…')),
+      ]);
       if(snapshot.hasError||!snapshot.hasData)
         return _catalogueFeedback('authSchoolCatalogueUnavailable'.tr);
       final schools=snapshot.data!;
@@ -152,7 +165,7 @@ class _SchoolAccountSignInState extends State<SchoolAccountSignIn>{
       SchoolInfo? selected;for(final s in schools){if(s.id==_school)selected=s;}
       final demo=selected!=null&&demoSchoolSupported(selected);
       final supported=selected!=null&&(demo||(!RestApiConfig.localDemo&&schoolSsoSupported(selected)));
-      return AuthFormBody(children:[
+      return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
         Form(key:_form,child:AutofillGroup(child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
           AuthSchoolField(schools:schools,selectedId:_school,enabled:!_busy,onChanged:(id){
             if(!_busy)setState((){_school=id??'';_identifier.clear();_password.clear();_messageKey=null;});
@@ -180,10 +193,11 @@ class _SchoolAccountSignInState extends State<SchoolAccountSignIn>{
             const SizedBox(height:12),
             AuthInlineFeedback(message:_messageKey!.tr,success:_success,onDismiss:_clearFeedback),
           ],
+          if(selected!=null)Align(alignment:Alignment.centerRight,
+            child:TextButton(onPressed:_busy?null:_recover,child:Text('forgotPassword'.tr))),
           const SizedBox(height:16),
           FilledButton(onPressed:_busy||!supported?null:()=>_signIn(selected!),
             child:_busy?const SizedBox(width:20,height:20,child:CircularProgressIndicator(strokeWidth:2)):Text('signIn'.tr)),
-          if(selected!=null)TextButton(onPressed:_busy?null:_recover,child:Text('forgotPassword'.tr)),
         ]))),
       ]);
     })));

@@ -57,10 +57,11 @@ class AuthSchoolField extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = AuthPalette.of(context);
     final validId = schools.any((s) => s.id == selectedId) ? selectedId : null;
+    final entry=AuthEntryShell.active(context);
     OutlineInputBorder border(Color color) => OutlineInputBorder(
       borderRadius: BorderRadius.circular(13), borderSide: BorderSide(color: color),
     );
-    return FormField<String>(
+    final picker=FormField<String>(
       key: ValueKey('school:$validId'),
       initialValue: validId,
       validator: (id) => schools.any((s) => s.id == id)
@@ -84,12 +85,12 @@ class AuthSchoolField extends StatelessWidget {
           child: InputDecorator(
             isEmpty: selected == null,
             decoration: InputDecoration(
-              labelText: 'schoolLabel'.tr,
+              labelText: entry?null:'schoolLabel'.tr,
               floatingLabelBehavior: FloatingLabelBehavior.always,
               labelStyle: TextStyle(color: p.muted),
               prefixIcon: Icon(Icons.account_balance_outlined, color: p.muted),
               suffixIcon: Icon(Icons.search, color: p.accent),
-              filled: true, fillColor: p.field, border: border(p.border),
+              filled: true, fillColor: entry?p.panel:p.field, border: border(p.border),
               enabledBorder: border(p.border),
               enabled: enabled, errorText: field.errorText,
               contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
@@ -111,6 +112,12 @@ class AuthSchoolField extends StatelessWidget {
         );
       },
     );
+    if(!entry)return picker;
+    return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      Text('schoolLabel'.tr,style:TextStyle(color:p.ink,fontWeight:FontWeight.w700,fontSize:13)),
+      const SizedBox(height:7),
+      picker,
+    ]);
   }
 }
 

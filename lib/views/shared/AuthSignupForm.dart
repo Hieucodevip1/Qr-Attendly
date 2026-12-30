@@ -25,7 +25,7 @@ class AuthSignupForm extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = AuthPalette.of(context);
-    return AuthShell(
+    return AuthEntryShell(backEnabled:!busy,
       child: Form(
         key: formKey,
         child: AutofillGroup(
@@ -107,19 +107,19 @@ class AuthSignupForm extends StatelessWidget {
   ]);
 }
 
-InputDecoration authFieldDecoration(AuthPalette p, String label, IconData icon, {Widget? suffix, String? hint, String? helper}) {
+InputDecoration authFieldDecoration(AuthPalette p, String label, IconData icon, {Widget? suffix, String? hint, String? helper, bool entryStyle=false}) {
   OutlineInputBorder border(Color color, {double width = 1}) => OutlineInputBorder(
     borderRadius: BorderRadius.circular(13), borderSide: BorderSide(color: color, width: width),
   );
   return InputDecoration(
-    labelText: label, hintText: hint, helperText: helper,
+    labelText: entryStyle?null:label, hintText: hint, helperText: helper,
     helperMaxLines: 3, errorMaxLines: 3,
     labelStyle: TextStyle(color: p.muted),
     // The shared InputDecorationTheme provides focused/error floating labels.
     prefixIcon: Icon(icon, color: p.muted, size: 20), suffixIcon: suffix,
-    filled: true, fillColor: p.field,
-    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
-    border: border(p.muted), enabledBorder: border(p.muted), focusedBorder: border(p.accent, width: 2),
+    filled: true, fillColor: entryStyle?p.panel:p.field,
+    contentPadding: EdgeInsets.symmetric(horizontal: 14, vertical: entryStyle ? 14 : 16),
+    border: border(entryStyle?p.border:p.muted), enabledBorder: border(entryStyle?p.border:p.muted), focusedBorder: border(p.accent, width: 2),
     disabledBorder: border(p.border),
   );
 }
@@ -143,7 +143,8 @@ class AuthTextField extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = AuthPalette.of(context);
-    return TextFormField(
+    final entry=AuthEntryShell.active(context);
+    final field=TextFormField(
       controller: controller, enabled: enabled, onChanged: onChanged, style: TextStyle(color: enabled ? p.ink : p.muted),
       cursorColor: p.accent, keyboardType: keyboard,
       obscureText: obscure, autocorrect: toggle == null,
@@ -155,13 +156,19 @@ class AuthTextField extends StatelessWidget {
         if (value == null || value.trim().isEmpty) return 'required'.tr;
         return validate?.call(value);
       },
-      decoration: authFieldDecoration(p, label, icon, hint: hint, helper: helper,
+      decoration: authFieldDecoration(p, label, icon, hint: hint, helper: helper, entryStyle:entry,
         suffix: toggle == null ? null : IconButton(
           onPressed: enabled ? toggle : null, tooltip: (obscure ? 'authShowPassword' : 'authHidePassword').tr,
           icon: Icon(obscure ? Icons.visibility_outlined : Icons.visibility_off_outlined,
             color: p.muted, size: 20),
         )),
     );
+    if(!entry)return field;
+    return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      ExcludeSemantics(child:Text(label,style:TextStyle(color:p.ink,fontSize:13,fontWeight:FontWeight.w700))),
+      const SizedBox(height:7),
+      Semantics(label:label,child:field),
+    ]);
   }
 }
 

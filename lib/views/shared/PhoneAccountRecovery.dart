@@ -192,11 +192,12 @@ class _PhoneAccountRecoveryState extends State<PhoneAccountRecovery> {
     return key?.trArgs(['$ordinaryPasswordMinimum']);
   }
 
-  @override Widget build(BuildContext context)=>PopScope(canPop:false,child:Scaffold(
-    appBar:AppBar(leading:IconButton(onPressed:_busy?null:_cancel,icon:const Icon(Icons.arrow_back),
-      tooltip:MaterialLocalizations.of(context).backButtonTooltip),
-      title:Text(_link?profileText('Xác minh số điện thoại','Verify recovery phone'):profileText('Khôi phục bằng điện thoại','Recover by phone'))),
-    body:AuthFormBody(children:[
+  @override Widget build(BuildContext context)=>PopScope(canPop:false,child:AuthEntryShell(
+    backEnabled:!_busy,onBack:_cancel,
+    title:_link?profileText('Xác minh số điện thoại','Verify recovery phone'):profileText('Khôi phục mật khẩu','Recover password'),
+    subtitle:_link?profileText('Xác minh số điện thoại khôi phục của tài khoản.','Verify your account recovery phone.'):
+      profileText('Dùng số điện thoại đã xác minh để lấy lại tài khoản.','Use your verified phone number to recover your account.'),
+    child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       if(!PhoneAccountRecovery.supported)
         AuthInlineFeedback(message:'authPhoneUnsupported'.tr)
       else ...[

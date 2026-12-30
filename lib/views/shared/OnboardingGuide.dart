@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:qr_attendly/views/shared/AuthShell.dart';
 
 /// Only local presentation state. It cannot grant a role or a permission.
 const onboardingGuideKey = 'onboardingGuideVersion';
@@ -16,22 +17,32 @@ class OnboardingGuide extends StatelessWidget {
   final bool schoolSignInAvailable;
   final ValueChanged<OnboardingChoice>? onChoice;
   final bool busy;
+  final bool compact;
 
   const OnboardingGuide({
     super.key,
     required this.schoolSignInAvailable,
     this.onChoice,
     this.busy = false,
+    this.compact = false,
   });
 
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+    final p=AuthPalette.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Row(children: [
+        if(onChoice!=null)...[
+          Align(alignment:Alignment.centerLeft,child:Container(width:56,height:56,
+            decoration:BoxDecoration(color:p.accentSoft,borderRadius:BorderRadius.circular(17)),
+            child:Icon(Icons.smart_toy_rounded,color:p.accent,size:34))),
+          const SizedBox(height:14),
+          Text(Get.locale?.languageCode=='vi'?'Chọn loại tài khoản':'Choose your account type',
+            style:TextStyle(color:p.ink,fontSize:26,fontWeight:FontWeight.w800,letterSpacing:-.5)),
+        ]else Row(children: [
           Icon(Icons.smart_toy_outlined, color: colors.primary, size: 32),
           const SizedBox(width: 12),
           Expanded(child: Text('QIRI · ${'onboardingTitle'.tr}',
@@ -56,10 +67,12 @@ class OnboardingGuide extends StatelessWidget {
           _tip(context, Icons.person_outline, 'onboardingPersonal', 'onboardingPersonalHint'),
           _tip(context, Icons.person_add_alt_1_outlined, 'onboardingRegister', 'onboardingRegisterHint'),
         ],
-        const Divider(height: 28),
-        _tip(context, Icons.notifications_none, 'onboardingNotification', 'onboardingNotificationHint'),
-        _tip(context, Icons.qr_code_scanner, 'onboardingCamera', 'onboardingCameraHint'),
-        if (onChoice != null) TextButton(
+        if(!compact)...[
+          const Divider(height:28),
+          _tip(context, Icons.notifications_none, 'onboardingNotification', 'onboardingNotificationHint'),
+          _tip(context, Icons.qr_code_scanner, 'onboardingCamera', 'onboardingCameraHint'),
+        ],
+        if (onChoice != null&&!compact) TextButton(
           key: const Key('onboarding-skip'),
           onPressed: busy ? null : () => onChoice!(OnboardingChoice.skip),
           child: Text('onboardingSkip'.tr),
@@ -76,11 +89,15 @@ class OnboardingGuide extends StatelessWidget {
       onPressed: busy ? null : () => onChoice!(choice),
       style: OutlinedButton.styleFrom(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        backgroundColor:choice==OnboardingChoice.school?AuthPalette.of(context).accentSoft:AuthPalette.of(context).panel,
+        side:BorderSide(color:choice==OnboardingChoice.school?AuthPalette.of(context).accent:AuthPalette.of(context).border),
         alignment: Alignment.centerLeft,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
       ),
       child: Row(children: [
-        Icon(icon, size: 24),
+        Container(width:42,height:42,decoration:BoxDecoration(
+          color:AuthPalette.of(context).accentSoft,borderRadius:BorderRadius.circular(12)),
+          child:Icon(icon,size:24,color:AuthPalette.of(context).accent)),
         const SizedBox(width: 12),
         Expanded(child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,

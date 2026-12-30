@@ -42,6 +42,13 @@ Approved prototype (do not overwrite):
 - New GET routes under /v1/admin/directory are read-only and recheck the platform-admin grant and account status. School admins and ordinary users cannot access them. A collection-group single-field index on reviewedAt is required for production audit queries; no deployment or real-data seed performed.
 - CI validates synthetic data only. Android/Windows visual acceptance remains separate.
 
+## Phase 6 follow-up: entry screens (device feedback)
+- Separate flat V2 authentication surface, rather than the earlier rounded card shell: stacked approved logo, heading, language controls, labeled outlined fields and buttons. Common/legacy login and signup, welcome, school account login and phone recovery use this entry surface; signed-in management screens retain their own layouts.
+- Returning Account V2 users can choose school, personal or registration directly. No forced re-onboarding or automatic routing.
+- School catalogue loading, empty and network-error states retain the heading and retry action. Local demo failure includes the emulator connection hint. No fake schools, authentication bypass, changes to data or Firebase.
+- Preserve verified email/phone, school SSO, Google platform support, temporary demo restrictions and actual registration fields rather than implementing simulated prototype operations.
+- Added tests for flat rendering at narrow width in both themes and retry on a failed school catalogue. Physical comparison and APK acceptance still required.
+
 ## Remaining V2 fidelity work
 - System administrator: authoritative historical telemetry, additional audited operational controls and physical-device visual QA. School representative: weekly grid, authoritative faculty mapping and visual device QA.
 - Student/lecturer: additional class workflow details, cross-school class directory (the current version is scoped to the selected school), and pixel-level refinements against the prototype. QR camera/expiry and physical-device legibility still require actual-device acceptance.

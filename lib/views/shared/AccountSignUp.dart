@@ -70,14 +70,10 @@ class _AccountSignUpState extends State<AccountSignUp> {
   @override
   Widget build(BuildContext context) {
     final p = AuthPalette.of(context);
-    return PopScope(canPop: !_busy, child: AuthShell(
+    return PopScope(canPop: !_busy, child: AuthEntryShell(
+      backEnabled:!_busy,title:'createAccount'.tr,subtitle:'authV2SignUpHint'.tr,
       child: Form(key: _form, child: AutofillGroup(child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Text('createAccount'.tr, style: TextStyle(color: p.ink,
-            fontSize: 27, fontWeight: FontWeight.w800, letterSpacing: -.5)),
-          const SizedBox(height: 8),
-          Text('authV2SignUpHint'.tr, style: TextStyle(color: p.muted, height: 1.45)),
-          const SizedBox(height: 24),
           AuthTextField(controller: _email, enabled: !_busy, onChanged: (_) => _clearFeedback(), label: 'email'.tr,
             icon: Icons.email_outlined, keyboard: TextInputType.emailAddress,
             autofill: const [AutofillHints.email],
@@ -106,8 +102,11 @@ class _AccountSignUpState extends State<AccountSignUp> {
               child: CircularProgressIndicator(strokeWidth: 2)) : Text('createAccount'.tr),
           ),
           const SizedBox(height: 12),
-          TextButton(onPressed: _busy ? null : () => Get.offNamed('/AccountSignIn'),
-            style: TextButton.styleFrom(foregroundColor: p.accent), child: Text('signIn'.tr)),
+          Wrap(alignment:WrapAlignment.center,crossAxisAlignment:WrapCrossAlignment.center,children:[
+            Text('alreadyHaveAccount'.tr,style:TextStyle(color:p.muted)),
+            TextButton(onPressed: _busy ? null : () => Get.offNamed('/AccountSignIn'),
+              style: TextButton.styleFrom(foregroundColor: p.accent), child: Text('signIn'.tr)),
+          ]),
         ],
       ))),
     ));

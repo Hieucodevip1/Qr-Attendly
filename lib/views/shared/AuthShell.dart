@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:get/get.dart';
+import 'package:qr_attendly/controllers/Shared/LocaleController.dart';
 
 /// Local design system for authentication. It deliberately does not replace
 /// the global theme (older screens still depend on its color semantics).
@@ -108,6 +110,96 @@ class AuthShell extends StatelessWidget {
         }),
       ),
     );
+  }
+}
+
+/// The approved V2 entry layout is a flat surface, not the legacy card shell.
+/// Keep AuthShell for the signed-in/legacy workspace screens.
+class AuthEntryShell extends StatelessWidget {
+  final Widget child;
+  final String? title, subtitle;
+  final bool showBack, backEnabled, centerBrand;
+  final VoidCallback? onBack;
+  const AuthEntryShell({super.key, required this.child, this.title, this.subtitle,
+    this.showBack=true, this.backEnabled=true, this.centerBrand=false, this.onBack});
+
+  static bool active(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_AuthEntryScope>() != null;
+
+  @override
+  Widget build(BuildContext context) {
+    final p=AuthPalette.of(context);
+    final original=Theme.of(context);
+    final shape=RoundedRectangleBorder(borderRadius:BorderRadius.circular(13));
+    final theme=original.copyWith(
+      filledButtonTheme:FilledButtonThemeData(style:FilledButton.styleFrom(
+        backgroundColor:p.button,foregroundColor:Colors.white,minimumSize:const Size(0,52),shape:shape)),
+      outlinedButtonTheme:OutlinedButtonThemeData(style:OutlinedButton.styleFrom(
+        foregroundColor:p.accent,minimumSize:const Size(0,48),side:BorderSide(color:p.border),shape:shape)),
+      textButtonTheme:TextButtonThemeData(style:TextButton.styleFrom(foregroundColor:p.accent)),
+    );
+    return Scaffold(
+      key:const ValueKey('auth-entry-v2-surface'),
+      backgroundColor:p.panel,
+      body:SafeArea(child:Theme(data:theme,child:LayoutBuilder(builder:(context,limits){
+        final horizontal=limits.maxWidth<360?18.0:24.0;
+        return SingleChildScrollView(
+          keyboardDismissBehavior:ScrollViewKeyboardDismissBehavior.onDrag,
+          padding:EdgeInsets.fromLTRB(horizontal,12,horizontal,24),
+          child:Center(child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:470),
+            child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+              Row(children:[
+                if(showBack)IconButton(tooltip:MaterialLocalizations.of(context).backButtonTooltip,
+                  onPressed:backEnabled ? (onBack ?? () { Navigator.maybePop(context); }) : null,
+                  icon:Icon(Icons.arrow_back_rounded,color:p.ink)),
+                const Spacer(),
+                const _EntryLanguageSwitch(),
+              ]),
+              SizedBox(height:centerBrand?28:22),
+              Align(alignment:centerBrand?Alignment.center:Alignment.centerLeft,
+                child:const AuthBrandMark(size:56)),
+              const SizedBox(height:18),
+              if(title!=null)Text(title!,textAlign:centerBrand?TextAlign.center:TextAlign.start,
+                style:TextStyle(color:p.ink,fontSize:29,fontWeight:FontWeight.w800,letterSpacing:-.7,height:1.16)),
+              if(subtitle!=null)...[
+                const SizedBox(height:8),
+                Text(subtitle!,textAlign:centerBrand?TextAlign.center:TextAlign.start,
+                  style:TextStyle(color:p.muted,fontSize:14,height:1.5)),
+              ],
+              if(title!=null||subtitle!=null)const SizedBox(height:24),
+              _AuthEntryScope(child:child),
+            ]))),
+        );
+      }))),
+    );
+  }
+}
+
+class _AuthEntryScope extends InheritedWidget{
+  const _AuthEntryScope({required super.child});
+  @override bool updateShouldNotify(_AuthEntryScope oldWidget)=>false;
+}
+
+class _EntryLanguageSwitch extends StatelessWidget{
+  const _EntryLanguageSwitch();
+  @override Widget build(BuildContext context){
+    if(!Get.isRegistered<LocaleController>())return const SizedBox.shrink();
+    final controller=Get.find<LocaleController>(),p=AuthPalette.of(context);
+    return Obx(()=>Container(
+      padding:const EdgeInsets.all(3),decoration:BoxDecoration(
+        color:p.background,border:Border.all(color:p.border),borderRadius:BorderRadius.circular(10)),
+      child:Row(mainAxisSize:MainAxisSize.min,children:[
+        for(final locale in [LocaleController.vietnameseLocale,LocaleController.englishLocale])
+          Semantics(selected:controller.currentLocale.value==locale,button:true,
+            label:locale.languageCode=='vi'?'Tiếng Việt':'English',
+            child:InkWell(onTap:()=>controller.setLocale(locale),borderRadius:BorderRadius.circular(7),
+              child:Container(padding:const EdgeInsets.symmetric(horizontal:11,vertical:9),
+                decoration:BoxDecoration(color:controller.currentLocale.value==locale?p.panel:Colors.transparent,
+                  borderRadius:BorderRadius.circular(7)),
+                child:Text(locale.languageCode.toUpperCase(),style:TextStyle(fontWeight:FontWeight.w700,
+                  color:controller.currentLocale.value==locale?p.accent:p.muted,fontSize:12))))),
+      ]),
+    ));
   }
 }
 
