@@ -99,7 +99,9 @@ class AuthShell extends StatelessWidget {
       );
     }
     return Scaffold(
-      backgroundColor: p.background,
+      // Auth screens use the white/light surface background like the V2 design
+      // (AuthEntryShell uses p.panel too); tinted p.background stays for flatWorkspace.
+      backgroundColor: p.panel,
       body: SafeArea(
         child: LayoutBuilder(builder: (context, constraints) {
           final horizontal = constraints.maxWidth < 380 ? 18.0 : 24.0;
