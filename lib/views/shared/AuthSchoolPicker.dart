@@ -62,10 +62,12 @@ Future<String?> showSchoolPicker(
   return showModalBottomSheet<String>(
     context: context,
     isScrollControlled: true,
+    useSafeArea: true,
+    barrierColor: const Color(0x7C081224),
     backgroundColor: Colors.transparent,
-    constraints: const BoxConstraints(maxWidth: 520),
-    builder: (_) => Padding(
-      padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+    constraints: const BoxConstraints(maxWidth: 450),
+    builder: (sheetContext) => Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(sheetContext).bottom),
       child: _SchoolPickerSheet(
         schools: schools, selectedId: selectedId, loading: loading,
         errorKey: errorKey, onRefresh: onRefresh,
@@ -119,27 +121,27 @@ class AuthSchoolField extends StatelessWidget {
                   schools: schools, selectedId: field.value,
                   loading: loading, errorKey: errorKey, onRefresh: onRefresh,
                 );
-                if (id == null || !field.mounted) return;
-                field.didChange(id);
-                onChanged(id);
+                if (id == null) return;
+                if (field.mounted) field.didChange(id);
+                if (context.mounted) onChanged(id);
               },
               child: Container(
-                constraints: const BoxConstraints(minHeight: 48),
+                constraints: const BoxConstraints(minHeight: 46),
                 padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 12),
                 decoration: BoxDecoration(
-                  color: p.field,
+                  color: p.panel,
                   borderRadius: BorderRadius.circular(13),
                   border: Border.all(color: field.hasError ? p.danger : p.border),
                 ),
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Icon(Icons.account_balance_outlined, color: p.muted, size: 19),
+                    Icon(Icons.business_outlined, color: p.ink, size: 19),
                     const SizedBox(width: 8),
                     Flexible(
                       child: Text(
                         selected?.name ?? 'schoolSearchAction'.tr,
-                        maxLines: 1, overflow: TextOverflow.ellipsis,
+                        maxLines: 2, overflow: TextOverflow.ellipsis,
                         textAlign: TextAlign.center,
                         style: TextStyle(color: selected == null ? p.muted : p.ink,
                           fontSize: 14,
@@ -182,6 +184,7 @@ class _SchoolPickerSheetState extends State<_SchoolPickerSheet> {
   late List<SchoolInfo> _schools = widget.schools;
   late bool _loading = widget.loading;
   late String? _errorKey = widget.errorKey;
+  final _search = TextEditingController();
   String _query = '';
   String _country = allSchoolCountries;
   bool _refreshing = false;
@@ -194,15 +197,23 @@ class _SchoolPickerSheetState extends State<_SchoolPickerSheet> {
     }
   }
 
+  @override
+  void dispose() { _search.dispose(); super.dispose(); }
+
   Future<void> _reload() async {
     final refresh = widget.onRefresh;
-    if (refresh == null || _refreshing) return;
+    if (!mounted || refresh == null || _refreshing) return;
     setState(() { _refreshing = true; _errorKey = null; });
     try {
       final result = await refresh();
       if (!mounted) return;
       setState(() {
-        _schools = result.schools;
+        if (result.errorKey != 'authSchoolCatalogueUnavailable') {
+          _schools = result.schools;
+          _country = allSchoolCountries;
+          _query = '';
+          _search.clear();
+        }
         _errorKey = result.errorKey;
         _loading = false;
         _refreshing = false;
@@ -224,15 +235,16 @@ class _SchoolPickerSheetState extends State<_SchoolPickerSheet> {
   @override
   Widget build(BuildContext context) {
     final p = AuthPalette.of(context);
-    final maxHeight = MediaQuery.of(context).size.height * 0.88;
+    final maxHeight = MediaQuery.of(context).size.height * 0.90;
     final countries = _schools.map((s) => s.countryCode).toSet().toList()
       ..sort((a, b) => schoolCountryLabel(a).compareTo(schoolCountryLabel(b)));
     final matches = filterSchools(_schools, query: _query, country: _country);
     return Container(
+      key: const Key('v2-school-picker-sheet'),
       constraints: BoxConstraints(maxHeight: maxHeight),
       decoration: BoxDecoration(
         color: p.panel,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
       ),
       child: SafeArea(
         top: false,
@@ -242,7 +254,7 @@ class _SchoolPickerSheetState extends State<_SchoolPickerSheet> {
           children: [
             Center(
               child: Container(
-                width: 38, height: 4,
+                width: 34, height: 4,
                 margin: const EdgeInsets.only(top: 10, bottom: 4),
                 decoration: BoxDecoration(color: p.border,
                   borderRadius: BorderRadius.circular(2)),
@@ -251,7 +263,7 @@ class _SchoolPickerSheetState extends State<_SchoolPickerSheet> {
             Flexible(
               child: SingleChildScrollView(
                 keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-                padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+                padding: const EdgeInsets.fromLTRB(18, 8, 18, 20),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   mainAxisSize: MainAxisSize.min,
@@ -275,6 +287,7 @@ class _SchoolPickerSheetState extends State<_SchoolPickerSheet> {
                     _label(p, 'schoolNameFieldLabel'.tr),
                     TextField(
                       key: const Key('school-search-field'),
+                      controller: _search,
                       onChanged: (value) => setState(() => _query = value),
                       style: TextStyle(color: p.ink, fontSize: 14),
                       cursorColor: p.accent,
@@ -283,6 +296,7 @@ class _SchoolPickerSheetState extends State<_SchoolPickerSheet> {
                     const SizedBox(height: 14),
                     _label(p, 'schoolCountry'.tr),
                     DropdownButtonFormField<String>(
+                      key: ValueKey('school-country:$_country'),
                       initialValue: _country,
                       isExpanded: true,
                       dropdownColor: p.panel,
@@ -334,6 +348,10 @@ class _SchoolPickerSheetState extends State<_SchoolPickerSheet> {
                           ],
                         ]),
                       ),
+                    if (_errorKey != null && _schools.isNotEmpty) Padding(
+                      padding: const EdgeInsets.only(top: 10),
+                      child: AuthInlineFeedback(message: _errorKey!.tr),
+                    ),
                     if (widget.onRefresh != null) ...[
                       const SizedBox(height: 14),
                       OutlinedButton.icon(
@@ -376,7 +394,7 @@ class _SchoolPickerSheetState extends State<_SchoolPickerSheet> {
     return InputDecoration(
       hintText: hint,
       hintStyle: TextStyle(color: p.muted, fontSize: 14),
-      filled: true, fillColor: p.field,
+      filled: true, fillColor: p.panel,
       contentPadding: const EdgeInsets.symmetric(horizontal: 13, vertical: 13),
       border: border(p.border), enabledBorder: border(p.border),
       focusedBorder: border(p.accent, width: 1.6),
@@ -387,12 +405,12 @@ class _SchoolPickerSheetState extends State<_SchoolPickerSheet> {
     key: ValueKey('school-option-${school.id}'),
     onTap: () => Navigator.pop(context, school.id),
     child: Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+      padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 13),
       child: Row(children: [
         Container(
-          width: 40, height: 40,
+          width: 36, height: 36,
           decoration: BoxDecoration(color: p.accentSoft, borderRadius: BorderRadius.circular(12)),
-          child: Icon(Icons.account_balance_outlined, color: p.accent, size: 20),
+          child: Icon(Icons.business_outlined, color: p.accent, size: 20),
         ),
         const SizedBox(width: 12),
         Expanded(child: Column(

@@ -161,18 +161,19 @@ class _AccountSignInState extends State<AccountSignIn> {
   @override
   Widget build(BuildContext context) {
     final p = AuthPalette.of(context);
-    final showGoogle = !StagingConfig.enabled && !AndroidDeviceDemo.requested &&
-        GoogleAccountService.supported;
+    final showGoogle = !StagingConfig.enabled;
+    final googleEnabled = !AndroidDeviceDemo.requested && GoogleAccountService.supported;
     return PopScope(
       canPop: !_busy,
       child: AuthShell(
+        v2Entry: true,
         child: Form(
           key: _form,
           child: AutofillGroup(child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Align(alignment: Alignment.centerLeft, child: AuthBrandMark(size: 48)),
+              const Align(alignment: Alignment.centerLeft, child: AuthBrandMark(size: 37)),
               const SizedBox(height: 12),
               Text('personalLoginTitle'.tr, style: TextStyle(
                 color: p.ink, fontSize: 25, height: 1.2,
@@ -225,27 +226,32 @@ class _AccountSignInState extends State<AccountSignIn> {
                 onPressed: _busy ? null : _login,
                 style: FilledButton.styleFrom(
                   backgroundColor: p.button, foregroundColor: Colors.white,
-                  minimumSize: const Size.fromHeight(54),
+                  minimumSize: const Size.fromHeight(46),
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13))),
                 child: _busy
                     ? const SizedBox(height: 20, width: 20,
                         child: CircularProgressIndicator(strokeWidth: 2))
                     : Text('signIn'.tr, style: const TextStyle(
-                        fontWeight: FontWeight.w700, fontSize: 16))),
+                        fontWeight: FontWeight.w700, fontSize: 14))),
               if (showGoogle) ...[
                 AuthSeparator(text: 'personalLoginOr'.tr),
                 OutlinedButton.icon(
                   key: const Key('account-sign-in-google'),
-                  onPressed: _busy ? null : () => _authenticate(GoogleAccountService.signIn),
+                  onPressed: _busy || !googleEnabled ? null : () => _authenticate(GoogleAccountService.signIn),
                   icon: const Icon(Icons.public_rounded, size: 20),
                   label: Text('authContinueGoogle'.tr,
                     style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
                   style: OutlinedButton.styleFrom(
                     foregroundColor: p.ink,
                     backgroundColor: p.panel,
-                    minimumSize: const Size.fromHeight(52),
+                    minimumSize: const Size.fromHeight(46),
                     side: BorderSide(color: p.border),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13))),
+                ),
+                if (!googleEnabled) Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Text(Get.locale?.languageCode == 'vi' ? 'Google chưa khả dụng trong chế độ thử nghiệm này.' : 'Google sign-in is unavailable in this test configuration.',
+                    textAlign: TextAlign.center, style: TextStyle(color: p.muted, fontSize: 11)),
                 ),
               ],
               AuthFooterPrompt(

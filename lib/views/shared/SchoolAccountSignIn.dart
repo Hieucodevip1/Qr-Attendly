@@ -86,7 +86,11 @@ class _SchoolAccountSignInState extends State<SchoolAccountSignIn> {
           _schools = list;
           _schoolsLoading = false;
           _schoolsErrorKey = result.errorKey;
-          if (!list.any((s) => s.id == _school)) _school = '';
+          if (!list.any((s) => s.id == _school)) {
+            _school = '';
+            _identifier.clear();
+            _password.clear();
+          }
         });
       }
       return result;
@@ -97,7 +101,7 @@ class _SchoolAccountSignInState extends State<SchoolAccountSignIn> {
           _schoolsErrorKey = 'authSchoolCatalogueUnavailable';
         });
       }
-      return const SchoolCatalogueResult([], 'authSchoolCatalogueUnavailable');
+      return SchoolCatalogueResult(_schools, 'authSchoolCatalogueUnavailable');
     }
   }
 
@@ -270,7 +274,7 @@ class _SchoolAccountSignInState extends State<SchoolAccountSignIn> {
     crossAxisAlignment: CrossAxisAlignment.stretch,
     mainAxisSize: MainAxisSize.min,
     children: [
-      const Align(alignment: Alignment.centerLeft, child: AuthBrandMark(size: 48)),
+      const Align(alignment: Alignment.centerLeft, child: AuthBrandMark(size: 37)),
       const SizedBox(height: 12),
       Text('schoolLoginTitle'.tr, style: TextStyle(color: p.ink, fontSize: 25,
         height: 1.2, fontWeight: FontWeight.w800, letterSpacing: -.8)),
@@ -292,6 +296,7 @@ class _SchoolAccountSignInState extends State<SchoolAccountSignIn> {
     return PopScope(
       canPop: !_busy,
       child: AuthShell(
+        v2Entry: true,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
@@ -392,14 +397,14 @@ class _SchoolAccountSignInState extends State<SchoolAccountSignIn> {
                     style: FilledButton.styleFrom(
                       backgroundColor: p.button, foregroundColor: Colors.white,
                       disabledBackgroundColor: p.border,
-                      minimumSize: const Size.fromHeight(54),
+                      minimumSize: const Size.fromHeight(46),
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13)),
                     ),
                     child: _busy
                         ? const SizedBox(width: 20, height: 20,
                             child: CircularProgressIndicator(strokeWidth: 2))
                         : Text('signIn'.tr, style: const TextStyle(
-                            fontWeight: FontWeight.w700, fontSize: 16)),
+                            fontWeight: FontWeight.w700, fontSize: 14)),
                   ),
                   const SizedBox(height: 18),
                   Wrap(

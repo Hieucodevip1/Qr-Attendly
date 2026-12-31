@@ -69,6 +69,46 @@ void main() {
     Get.reset();
   });
 
+  testWidgets('V2 school picker keeps cached results on refresh error and accepts newly loaded school', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    var attempts = 0;
+    await tester.pumpWidget(GetMaterialApp(
+      translations: AppTranslations(), locale: const Locale('vi', 'VN'),
+      home: SchoolAccountSignIn(loadSchools: () async {
+        if (++attempts == 2) throw StateError('offline');
+        return [
+          const SchoolInfo(id:'vn', code:'VN', name:'Trường Việt Nam', countryCode:'VN'),
+          if (attempts >= 3) const SchoolInfo(id:'sg', code:'SG', name:'International School', countryCode:'SG'),
+        ];
+      }),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Tìm trường của bạn'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('v2-school-picker-sheet')), findsOneWidget);
+    expect(find.text('Tên trường'), findsOneWidget);
+    expect(find.text('Quốc gia'), findsOneWidget);
+    final refresh = find.byKey(const ValueKey('refresh-school-catalogue'));
+    await tester.ensureVisible(refresh);
+    await tester.tap(refresh); await tester.pumpAndSettle();
+    expect(attempts, 2);
+    expect(find.text('Trường Việt Nam'), findsOneWidget);
+    expect(find.text('Chưa tải được danh sách trường. Kiểm tra kết nối và thử lại.'), findsOneWidget);
+    await tester.ensureVisible(refresh);
+    await tester.tap(refresh); await tester.pumpAndSettle();
+    expect(attempts, 3);
+    final result = find.byKey(const ValueKey('school-option-sg'));
+    await tester.ensureVisible(result);
+    await tester.tap(result); await tester.pumpAndSettle();
+    expect(find.byKey(const Key('v2-school-picker-sheet')), findsNothing);
+    expect(find.text('International School'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink()); Get.reset();
+  });
+
   testWidgets('V2 signup maintains real email and password validation fields', (tester) async {
     await tester.pumpWidget(GetMaterialApp(
       translations: AppTranslations(), locale: const Locale('en', 'US'),

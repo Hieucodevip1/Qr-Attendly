@@ -13,6 +13,7 @@ class AccountTypePage extends StatelessWidget {
     final p = AuthPalette.of(context);
     return AuthShell(
       showBack: true,
+      v2Entry: true,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
@@ -26,7 +27,7 @@ class AccountTypePage extends StatelessWidget {
           const SizedBox(height: 21),
           _choice(p,
             key: const Key('account-type-school'),
-            icon: Icons.account_balance_outlined,
+            icon: Icons.business_outlined,
             title: 'accountTypeSchool'.tr,
             subtitle: 'accountTypeSchoolHint'.tr,
             active: true,
@@ -75,7 +76,7 @@ class AccountTypePage extends StatelessWidget {
           padding: const EdgeInsets.all(13),
           child: Row(children: [
             Container(
-              width: 42, height: 42,
+              width: 36, height: 36,
               decoration: BoxDecoration(
                 color: active ? p.panel.withValues(alpha: .65) : p.accentSoft,
                 borderRadius: BorderRadius.circular(12),

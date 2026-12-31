@@ -63,11 +63,12 @@ class AuthShell extends StatelessWidget {
   final bool showBack;
   final bool workspace;
   final bool centerVertically;
+  final bool v2Entry;
   final bool flatWorkspace;
   final Widget? trailing;
   final Future<void> Function()? onRefresh;
   const AuthShell({super.key, required this.child, this.showBack = true,
-    this.trailing, this.workspace = false, this.centerVertically = false,
+    this.trailing, this.workspace = false, this.centerVertically = false, this.v2Entry = false,
     this.flatWorkspace = false, this.onRefresh});
 
   @override
@@ -104,20 +105,20 @@ class AuthShell extends StatelessWidget {
       backgroundColor: p.panel,
       body: SafeArea(
         child: LayoutBuilder(builder: (context, constraints) {
-          final horizontal = constraints.maxWidth < 380 ? 18.0 : 24.0;
+          final horizontal = v2Entry || constraints.maxWidth < 380 ? 18.0 : 24.0;
           final content = SingleChildScrollView(
             physics: onRefresh == null ? null : const AlwaysScrollableScrollPhysics(),
             keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-            padding: EdgeInsets.fromLTRB(horizontal, 6, horizontal, 28),
+            padding: EdgeInsets.fromLTRB(horizontal, v2Entry ? 20 : 6, horizontal, v2Entry ? 20 : 28),
             child: ConstrainedBox(
               constraints: BoxConstraints(
-                minHeight: (constraints.maxHeight - 34).clamp(0.0, double.infinity).toDouble(),
+                minHeight: (constraints.maxHeight - (v2Entry ? 40 : 34)).clamp(0.0, double.infinity).toDouble(),
               ),
               child: Align(
-                alignment: centerVertically
+                alignment: centerVertically || (v2Entry && constraints.maxWidth < 768)
                     ? Alignment.center : Alignment.topCenter,
                 child: ConstrainedBox(
-                  constraints: BoxConstraints(maxWidth: workspace ? 1040 : 480),
+                  constraints: BoxConstraints(maxWidth: workspace ? 1040 : v2Entry ? 470 : 480),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     mainAxisSize: MainAxisSize.min,
@@ -130,7 +131,7 @@ class AuthShell extends StatelessWidget {
                         const Spacer(),
                         if (trailing != null) trailing! else const AuthLanguageToggle(),
                       ]),
-                      const SizedBox(height: 10),
+                      SizedBox(height: v2Entry ? 25 : 10),
                       child,
                     ],
                   ),

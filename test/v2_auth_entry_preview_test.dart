@@ -12,6 +12,7 @@ import 'package:qr_attendly/controllers/Shared/LocaleController.dart';
 import 'package:qr_attendly/services/OrgService.dart';
 import 'package:qr_attendly/translations/AppTranslations.dart';
 import 'package:qr_attendly/views/shared/AccountSignIn.dart';
+import 'package:qr_attendly/views/shared/AccountTypePage.dart';
 import 'package:qr_attendly/views/shared/AccountSignUp.dart';
 import 'package:qr_attendly/views/shared/SchoolAccountSignIn.dart';
 import 'package:qr_attendly/views/shared/Welcome.dart';
@@ -83,6 +84,7 @@ void main(){
       locale:const Locale('vi','VN'),translations:AppTranslations(),
       theme:lightmode,
       builder:(_,widget)=>RepaintBoundary(key:boundaryKey,child:widget!),
+      getPages: [GetPage(name:'/AccountType', page:()=>const AccountTypePage())],
       home:child,
     );
 
@@ -122,6 +124,12 @@ void main(){
       SchoolInfo(id:'demo-k46-school',code:'k46',name:'Trường Đại học Quy Nhơn (Demo)',countryCode:'VN',authMode:'demo_school'),
     ]));
     await capture('04-school-login');
+    await tester.tap(find.text('Tìm trường của bạn'));
+    await capture('04b-school-picker');
+    await tester.tap(find.byKey(const ValueKey('refresh-school-catalogue')));
+    await capture('04c-school-picker-refresh');
+    await tester.enterText(find.byKey(const Key('school-search-field')), 'khong co truong');
+    await capture('04d-school-picker-empty');
 
     await mount(const AccountSignUp());
     await capture('05-register');
