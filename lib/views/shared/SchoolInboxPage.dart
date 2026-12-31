@@ -148,7 +148,7 @@ class _SchoolInboxPageState extends State<SchoolInboxPage> with WidgetsBindingOb
         Expanded(child:Text('inboxDeletedCount'.trArgs([receipt.count.toString()])+
           (receipt.hasMore?' ${'inboxMoreBatch'.tr}':''),style:TextStyle(color:p.ink))),
         TextButton(key:const Key('inbox-undo'),onPressed:disabled?null:_undo,
-          style:TextButton.styleFrom(foregroundColor:p.accent,textStyle:const TextStyle(fontWeight:FontWeight.w700)),
+          style:TextButton.styleFrom(foregroundColor:p.accent,textStyle:const TextStyle(fontFamily:V2Design.fontFamily,fontWeight:FontWeight.w700)),
           child:Text('inboxUndo'.tr)),
         IconButton(tooltip:'inboxDismiss'.tr,onPressed:disabled?null:()=>setState(()=>_lastDeletion=null),
           icon:Icon(Icons.close,color:p.muted,size:19)),
@@ -430,7 +430,7 @@ class _SchoolInboxPageState extends State<SchoolInboxPage> with WidgetsBindingOb
             child:Text((scan?'dashboardScan':item.type=='lesson_reminder'?'attOpen':(item.type=='schedule_reminder'||item.lessonChange)?'inboxViewTimetable':'inboxView').tr)),
           if(!item.read)OutlinedButton(onPressed:disabled?null:()=>_open(item,markOnly:true),
             style:OutlinedButton.styleFrom(foregroundColor:p.accent,side:BorderSide(color:p.accent),
-              textStyle:const TextStyle(fontWeight:FontWeight.w700)),
+              textStyle:const TextStyle(fontFamily:V2Design.fontFamily,fontWeight:FontWeight.w700)),
             child:Text('inboxRead'.tr)),
         ]),
       ],

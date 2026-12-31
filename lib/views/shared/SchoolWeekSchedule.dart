@@ -712,7 +712,7 @@ class _SchoolSessionDetailState extends State<SchoolSessionDetail> {
     },
     style:OutlinedButton.styleFrom(foregroundColor:p.accent,iconColor:p.accent,
       side:BorderSide(color:p.accent),minimumSize:const Size.fromHeight(46),
-      textStyle:const TextStyle(fontWeight:FontWeight.w700)),
+      textStyle:const TextStyle(fontFamily:V2Design.fontFamily,fontWeight:FontWeight.w700)),
     icon:const Icon(Icons.event_busy_outlined),
     label:Text((_lecturer?'leaveReviewTitle':'leaveMyRequests').tr));
 

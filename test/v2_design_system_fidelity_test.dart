@@ -65,6 +65,8 @@ void main(){
         expect(index,1);
         final button=tester.widget<TextButton>(second);
         expect(button.style!.backgroundColor!.resolve({}),V2Design.colors(theme.brightness).accentSoft);
+        expect(button.style!.textStyle!.resolve({})?.fontFamily,V2Design.fontFamily);
+        expect(DefaultTextStyle.of(tester.element(find.descendant(of:second,matching:find.text('Tuần')))).style.fontFamily,V2Design.fontFamily);
         await tester.ensureVisible(find.text('Thử lại'));
         await tester.tap(find.text('Thử lại'));
         expect(retries,1);

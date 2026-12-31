@@ -92,7 +92,7 @@ class V2Tabs extends StatelessWidget {
                 minimumSize: const Size(0,44), tapTargetSize: MaterialTapTargetSize.padded,
                 padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                textStyle: const TextStyle(fontFamily: V2Design.fontFamily, fontSize: 12, fontWeight: FontWeight.w700)),
               child: Text(tabs[i].label, textAlign: TextAlign.center),
             ),
           )),

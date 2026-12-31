@@ -220,7 +220,7 @@ class _LeaveLessonPageState extends State<LeaveLessonPage>{
           style:OutlinedButton.styleFrom(foregroundColor:p.accent,iconColor:p.accent,
             disabledForegroundColor:p.muted,disabledIconColor:p.muted,
             side:BorderSide(color:_busy?p.border:p.accent),
-            textStyle:const TextStyle(fontWeight:FontWeight.w700)),
+            textStyle:const TextStyle(fontFamily:V2Design.fontFamily,fontWeight:FontWeight.w700)),
           icon:const Icon(Icons.undo,size:18),label:Text('leaveWithdraw'.tr))
         else Wrap(spacing:10,runSpacing:8,children:[
           FilledButton.icon(onPressed:_busy?null:()=>_review(req,'approved'),
@@ -231,7 +231,7 @@ class _LeaveLessonPageState extends State<LeaveLessonPage>{
               foregroundColor:rejectColor,iconColor:rejectColor,
               disabledForegroundColor:p.muted,disabledIconColor:p.muted,
               side:BorderSide(color:_busy?p.border:rejectColor),
-              textStyle:const TextStyle(fontWeight:FontWeight.w700)),
+              textStyle:const TextStyle(fontFamily:V2Design.fontFamily,fontWeight:FontWeight.w700)),
             icon:const Icon(Icons.close,size:18),label:Text('leaveReject'.tr)),
         ]),
       ],

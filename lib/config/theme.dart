@@ -91,7 +91,7 @@ ThemeData _workspaceTheme(Brightness brightness) {
       showCheckmark: false, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
       labelStyle: TextStyle(fontFamily: V2Design.fontFamily, color: p.ink, fontSize: 12,
         fontWeight: FontWeight.w600),
-      secondaryLabelStyle: TextStyle(color: p.accent, fontSize: 12, fontWeight: FontWeight.w700),
+      secondaryLabelStyle: TextStyle(fontFamily: V2Design.fontFamily, color: p.accent, fontSize: 12, fontWeight: FontWeight.w700),
       checkmarkColor: p.accent),
     switchTheme: SwitchThemeData(
       thumbColor: WidgetStateProperty.resolveWith((states) => states.contains(WidgetState.disabled)
