@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:get/get.dart';
+import 'package:qr_attendly/views/shared/V2Components.dart';
 import 'package:qr_attendly/services/AttendanceContext.dart';
 import 'package:qr_attendly/views/shared/SchoolAccountSignIn.dart';
 
@@ -32,16 +34,17 @@ class _TimetableReviewPageState extends State<TimetableReviewPage>{
    appBar:AppBar(title:Text(profileText('Lịch cần kiểm tra','Schedule review')),actions:[
      IconButton(onPressed:()=>setState(()=>_result=_load()),icon:const Icon(Icons.refresh))]),
    body:FutureBuilder<Map<String,dynamic>>(future:_result,builder:(context,s){
-     if(s.hasError)return Center(child:Text(profileText('Không tải được cảnh báo.','Review unavailable.')));
+     if(s.hasError)return Center(child:V2DataState(icon:Icons.cloud_off_outlined,title:profileText('Không tải được cảnh báo.','Review unavailable.'),error:true,actionLabel:'workspaceRefresh'.tr,onAction:()=>setState(()=>_result=_load())));
      if(!s.hasData)return const Center(child:CircularProgressIndicator());
      final data=s.data!,items=data['items'] as List? ??[],missing=data['unassigned'] as List? ??[];
      return ListView(padding:const EdgeInsets.all(16),children:[
-       Text(profileText('Buổi học chờ kiểm tra không được kích hoạt điểm danh hoặc nhắc lịch.','Held lessons are not eligible for attendance or reminders.')),
-       if(items.isEmpty&&missing.isEmpty)Text(profileText('Không có buổi học cần kiểm tra.','No lessons need review.')),
-       for(final item in items.whereType<Map>())ListTile(leading:const Icon(Icons.warning_amber),
-         title:Text(item['title'].toString()),subtitle:Text('${_date(item['startAt'])} – ${_date(item['endAt'])} · ${item['room']}\n${_warning(item)}')),
-       for(final item in missing.whereType<Map>())ListTile(leading:const Icon(Icons.event_busy),
-         title:Text(item['title'].toString()),subtitle:Text('${item['classCode']} · ${profileText('Chưa xếp lịch','Not scheduled')}')),
+       V2Notice(message:profileText('Buổi học chờ kiểm tra không được kích hoạt điểm danh hoặc nhắc lịch.','Held lessons are not eligible for attendance or reminders.'),tone:V2NoticeTone.warning),
+       const SizedBox(height:12),
+       if(items.isEmpty&&missing.isEmpty)V2DataState(icon:Icons.event_available_outlined,title:profileText('Không có buổi học cần kiểm tra.','No lessons need review.')),
+       for(final item in items.whereType<Map>())V2Panel(padding:const EdgeInsets.all(6),child:ListTile(leading:const V2IconBox(icon:Icons.warning_amber),
+         title:Text(item['title'].toString()),subtitle:Text('${_date(item['startAt'])} – ${_date(item['endAt'])} · ${item['room']}\n${_warning(item)}'))),
+       for(final item in missing.whereType<Map>())V2Panel(padding:const EdgeInsets.all(6),child:ListTile(leading:const V2IconBox(icon:Icons.event_busy),
+         title:Text(item['title'].toString()),subtitle:Text('${item['classCode']} · ${profileText('Chưa xếp lịch','Not scheduled')}'))),
        if(data['truncated']==true)Text(profileText('Danh sách giới hạn 100 mục.','List limited to 100 items.')),
      ]);
    }));

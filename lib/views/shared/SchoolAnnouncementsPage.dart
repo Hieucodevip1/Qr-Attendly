@@ -1,6 +1,7 @@
 import 'dart:math';
 
 import 'package:flutter/material.dart';
+import 'package:qr_attendly/views/shared/V2Components.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
 import 'package:qr_attendly/services/AttendanceContext.dart';
@@ -94,9 +95,10 @@ class _SchoolAnnouncementsPageState extends State<SchoolAnnouncementsPage>{
     IconButton(onPressed:_busy?null:_load,icon:const Icon(Icons.refresh),tooltip:'workspaceRefresh'.tr)]),
     body:SafeArea(child:Center(child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:780),child:
       ListView(padding:const EdgeInsets.all(20),children:[
-        Text(widget.schoolName,style:Theme.of(context).textTheme.titleMedium),
+        V2Heading(title:widget.schoolName,leading:const V2IconBox(icon:Icons.campaign_outlined)),
         if(_publisher)...[
           const SizedBox(height:12),
+          V2Section(title:profileText('Soạn thông báo','Compose announcement'),children:[
           if(widget.role=='lecturer')DropdownButtonFormField<String>(key:ValueKey(_selected),initialValue:_selected,isExpanded:true,
             decoration:InputDecoration(labelText:profileText('Chọn lớp học phần được phân công','Choose assigned class')),
             items:_targets.map((t)=>DropdownMenuItem<String>(value:t['lessonId'] as String,child:Text(_targetName(t),overflow:TextOverflow.ellipsis))).toList(),
@@ -111,12 +113,13 @@ class _SchoolAnnouncementsPageState extends State<SchoolAnnouncementsPage>{
           TextField(controller:_message,enabled:!_busy,minLines:3,maxLines:5,maxLength:2000,onChanged:(_)=>_draftId=null,
             decoration:InputDecoration(labelText:profileText('Nội dung','Message'))),
           FilledButton.icon(onPressed:_busy?null:_publish,icon:const Icon(Icons.campaign_outlined),label:Text(profileText('Xem trước và gửi','Preview and publish'))),
+          ]),
         ],
         if(_busy)const LinearProgressIndicator(),
-        if(_error!=null)Text(_error!,style:TextStyle(color:Theme.of(context).colorScheme.error)),
+        if(_error!=null)V2Notice(message:_error!,tone:V2NoticeTone.danger),
         const SizedBox(height:16),
-        if(_items.isEmpty&&!_busy)Text(profileText('Chưa có thông báo trong 30 ngày qua.','No announcements in the last 30 days.')),
-        for(final item in _items)Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        if(_items.isEmpty&&!_busy&&_error==null)V2DataState(icon:Icons.notifications_none_outlined,title:profileText('Chưa có thông báo trong 30 ngày qua.','No announcements in the last 30 days.')),
+        for(final item in _items)V2Panel(child:Padding(padding:const EdgeInsets.all(2),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
           Text(item['title'].toString(),style:Theme.of(context).textTheme.titleMedium),
           Text("${_label(item['audience'].toString())} ${item['sectionCode']??''} · ${DateFormat('dd/MM/yyyy HH:mm').format(DateTime.parse(item['createdAt'] as String).toLocal())}",
             style:Theme.of(context).textTheme.bodySmall),

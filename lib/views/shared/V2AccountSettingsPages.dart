@@ -101,9 +101,9 @@ class _V2QiriSettingsPageState extends State<V2QiriSettingsPage>{
 class V2IdentityCodePage extends StatelessWidget {
   final String uid;
   const V2IdentityCodePage({super.key,required this.uid});
+  String get payload=>'qrattendly:user:$uid';
   @override Widget build(BuildContext context){
     final p=V2Design.of(context);
-    final code='qrattendly:user:$uid';
     return Scaffold(appBar:AppBar(title:Text(_t('QR cá nhân','Personal QR'))),
       body:WorkspaceDetailList(maxWidth:520,children:[
         if(uid.isEmpty)V2DataState(icon:Icons.person_off_outlined,title:_t('Không có mã tài khoản','Account ID unavailable'))
@@ -112,7 +112,7 @@ class V2IdentityCodePage extends StatelessWidget {
             Center(child:LayoutBuilder(builder:(context,bounds){
               final size=bounds.maxWidth.clamp(0.0,232.0).toDouble();
               return Container(color:Colors.white,padding:const EdgeInsets.all(8),
-                child:QrImageView(key:const Key('v2-personal-qr'),data:code,size:(size-16).clamp(0.0,232.0).toDouble(),backgroundColor:Colors.white));
+                child:QrImageView(key:const Key('v2-personal-qr'),data:payload,size:(size-16).clamp(0.0,232.0).toDouble(),backgroundColor:Colors.white));
             })),
             const SizedBox(height:14),
             Text(_t('Mã định danh tài khoản','Account identifier'),textAlign:TextAlign.center,
@@ -153,8 +153,11 @@ class V2AccountManagePage extends StatelessWidget{
       ]),
       const SizedBox(height:16),
       WorkspaceMenuGroup(title:_t('Tài khoản','Account'),children:[
-        if(onSignOut!=null)WorkspaceMenuRow(icon:Icons.logout_rounded,title:'signOut'.tr,onTap:onSignOut!),
-        WorkspaceMenuRow(icon:Icons.delete_outline,title:_t('Yêu cầu xóa tài khoản','Request account deletion'),onTap:onDeletion),
+        if(onSignOut!=null)WorkspaceMenuRow(icon:Icons.logout_rounded,title:'signOut'.tr,onTap:(){
+          Navigator.of(context).pop(); // return to the actual dashboard first
+          onSignOut!();
+        }),
+        WorkspaceMenuRow(icon:Icons.delete_outline,title:_t('Yêu cầu xóa tài khoản','Request account deletion'),onTap:onDeletion,destructive:true),
       ]),
     ]));
 }

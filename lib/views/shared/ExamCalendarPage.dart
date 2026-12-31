@@ -167,9 +167,9 @@ class _ExamCalendarPageState extends State<ExamCalendarPage>{
           if(!_busy&&_failure==null&&_items.isEmpty&&_cursor==null)V2DataState(icon:Icons.event_note_outlined,title:_t('Chưa có lịch thi được công bố trong phạm vi đã chọn.',
             'No exam has been published for the selected period.')),
 
-          for(final item in _items)Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(
+          for(final item in _items)V2Panel(child:Padding(padding:const EdgeInsets.all(2),child:Column(
             crossAxisAlignment:CrossAxisAlignment.start,children:[
-              Text(item['title'] as String,style:Theme.of(context).textTheme.titleMedium),
+              V2Heading(title:item['title'] as String,leading:const V2IconBox(icon:Icons.assignment_outlined)),
               Text('${item['sectionCode']} · ${item['semester']} · ${item['academicYear']}'),
               Text(_range(_local(item['startAt'] as String,_zone),_local(item['endAt'] as String,_zone),_zone)),
               Text('${item['room']} · ${_mode(item['mode'] as String)}'),
@@ -299,7 +299,8 @@ class _ExamEditorState extends State<_ExamEditor>{
     appBar:AppBar(title:Text(_t('Thiết lập lịch thi','Set exam schedule'))),
     body:SafeArea(child:Center(child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:700),
       child:Form(key:_form,child:ListView(padding:const EdgeInsets.all(16),children:[
-        if(widget.existing!=null)Text('${widget.existing!['title']} · ${widget.existing!['sectionCode']}'),
+        if(widget.existing!=null)V2Heading(title:'${widget.existing!['title']}',subtitle:'${widget.existing!['sectionCode']}',leading:const V2IconBox(icon:Icons.assignment_outlined)),
+        V2Section(title:_t('Lớp học phần','Course section'),children:[
         OutlinedButton.icon(onPressed:_busy?null:_chooseTeachingWeek,icon:const Icon(Icons.calendar_month),
           label:Text(_t('Tìm lớp học phần theo tuần học','Find course section by teaching week'))),
         if(_targetCursor!=null)TextButton(onPressed:_busy?null:()=>_loadTargets(more:true),child:Text(_t('Tải thêm lớp học phần','Load more course sections'))),
@@ -310,9 +311,11 @@ class _ExamEditorState extends State<_ExamEditor>{
           items:_targets.map((r)=>DropdownMenuItem<String>(value:r['lessonId'] as String,
             child:Text('${r['title']} · ${r['sectionCode']}',overflow:TextOverflow.ellipsis))).toList(),
           onChanged:_busy?null:(value)=>setState(()=>_lesson=value)),
-        if(_lesson==null)Text(_t('Chọn lớp học phần từ thời khóa biểu đã xác nhận.','Select a section from the confirmed timetable.'))
+        if(_lesson==null)V2Notice(message:_t('Chọn lớp học phần từ thời khóa biểu đã xác nhận.','Select a section from the confirmed timetable.'))
         else TextButton.icon(onPressed:()=>Clipboard.setData(ClipboardData(text:_lesson!)),icon:const Icon(Icons.copy),
           label:Text('${_t('Sao chép mã buổi nguồn','Copy source lesson ID')}: $_lesson')),
+        ]),
+        V2Section(title:_t('Thời gian và địa điểm','Time and location'),children:[
         TextFormField(controller:_room,enabled:!_busy,maxLength:120,
           decoration:InputDecoration(labelText:_t('Phòng / địa điểm thi','Exam room / location')),
           validator:(v)=>v==null||v.trim().isEmpty?_t('Nhập địa điểm','Enter a location'):null),
@@ -323,8 +326,9 @@ class _ExamEditorState extends State<_ExamEditor>{
           trailing:const Icon(Icons.edit_calendar),onTap:_busy?null:()=>_pickTime(true)),
         ListTile(title:Text(_t('Kết thúc','End')),subtitle:Text(DateFormat('dd/MM/yyyy HH:mm').format(_end)),
           trailing:const Icon(Icons.edit_calendar),onTap:_busy?null:()=>_pickTime(false)),
-        Text('${_t('Múi giờ trường','School time zone')}: ${widget.zone}'),
-        if(_failure!=null)Text(_failure!),
+        V2InformationRow(label:_t('Múi giờ trường','School time zone'),value:widget.zone),
+        ]),
+        if(_failure!=null)V2Notice(message:_failure!,tone:V2NoticeTone.danger),
         if(_busy)const LinearProgressIndicator(),
         const SizedBox(height:16),
         FilledButton(onPressed:_busy||_lesson==null?null:_preview,child:Text(_t('Xem trước','Preview'))),
@@ -388,18 +392,18 @@ class _ExamImportPageState extends State<_ExamImportPage>{
     appBar:AppBar(title:Text(_t('Nhập lịch thi','Import exams'))),
     body:SafeArea(child:Center(child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:820),
       child:ListView(padding:const EdgeInsets.all(16),children:[
-        Text(_t('Tối đa 100 lịch thi mỗi file. Dùng mã buổi nguồn đã xác nhận (lessonId/sessionId), mã lịch thi duy nhất (examKey), thời gian ISO 8601 có múi giờ. Hình thức: in_person, online hoặc other. Không nhập danh sách sinh viên.',
+        V2Notice(message:_t('Tối đa 100 lịch thi mỗi file. Dùng mã buổi nguồn đã xác nhận (lessonId/sessionId), mã lịch thi duy nhất (examKey), thời gian ISO 8601 có múi giờ. Hình thức: in_person, online hoặc other. Không nhập danh sách sinh viên.',
           'Up to 100 exams per file. Use confirmed source lesson ID (lessonId/sessionId), unique examKey, times in ISO 8601 with offset. Mode: in_person, online or other. Do not include student rosters.')),
-        SelectableText(header),
+        V2Panel(child:SelectableText(header)),
         OutlinedButton.icon(onPressed:_busy?null:_pick,icon:const Icon(Icons.upload_file),label:Text(_t('Chọn CSV/TSV','Choose CSV/TSV'))),
         TextField(controller:_csv,enabled:!_busy,minLines:4,maxLines:8,
           onChanged:(_)=>setState(()=>_preview=null),decoration:InputDecoration(labelText:_t('Nội dung file','File contents'))),
-        if(_failure!=null)Text(_failure!),
+        if(_failure!=null)V2Notice(message:_failure!,tone:V2NoticeTone.danger),
         if(_busy)const LinearProgressIndicator(),
         FilledButton(onPressed:_busy?null:()=>_run(false),child:Text(_t('Xem trước','Preview'))),
         if(_preview!=null)...[
           Text('${_preview!['count']} ${_t('lịch thi đã xác thực','verified exams')}'),
-          for(final row in _preview!['items'] as List)Card(child:ListTile(
+          for(final row in _preview!['items'] as List)V2Panel(padding:const EdgeInsets.all(6),child:ListTile(
             title:Text('${row['title']} · ${row['sectionCode']}'),
             subtitle:Text('${_range(_local(row['startAt'] as String,widget.zone),_local(row['endAt'] as String,widget.zone),widget.zone)} · ${row['room']} · ${row['studentCount']} SV'))),
           FilledButton.icon(onPressed:_busy?null:_confirm,icon:const Icon(Icons.publish),label:Text(_t('Xác nhận công bố','Confirm publication'))),

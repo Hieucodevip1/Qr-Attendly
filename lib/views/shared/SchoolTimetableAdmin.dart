@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:file_picker/file_picker.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:qr_attendly/views/shared/V2Components.dart';
 import 'package:get/get.dart';
 import 'package:qr_attendly/config/rest_api.dart';
 import 'package:qr_attendly/services/QrApiClient.dart';
@@ -135,17 +136,15 @@ class _SchoolTimetableAdminState extends State<SchoolTimetableAdmin> {
     return PopScope(canPop: !busy, child: AuthShell(workspace:true,child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text('ttAdmin'.tr, style: TextStyle(color: p.ink, fontSize: 24, fontWeight: FontWeight.w800)),
-        const SizedBox(height: 8),
-        Text(widget.schoolName, style: TextStyle(color: p.accent, fontWeight: FontWeight.w700)),
+        V2Heading(title:'ttAdmin'.tr,subtitle:widget.schoolName,leading:const V2IconBox(icon:Icons.calendar_month_outlined)),
         const SizedBox(height: 12),
-        if (!RestApiConfig.configured) Text('dashboardScheduleUnavailable'.tr)
+        if (!RestApiConfig.configured) V2DataState(icon:Icons.cloud_off_outlined,title:'dashboardScheduleUnavailable'.tr)
         else ...[
           OutlinedButton.icon(onPressed:busy?null:()=>Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>
             LessonChangeAuditPage(uid:widget.uid,schoolId:widget.schoolId,schoolName:widget.schoolName))),
             icon:const Icon(Icons.history),label:Text('lessonChangeAudit'.tr)),
           const SizedBox(height:12),
-          Text('ttIntro'.tr, style: TextStyle(color: p.muted)),
+          V2Notice(message:'ttIntro'.tr),
           const SizedBox(height: 14),
           OutlinedButton.icon(onPressed: busy ? null : () => run('roster'),
             icon: const Icon(Icons.groups_outlined), label: Text('ttRoster'.tr)),
@@ -155,11 +154,10 @@ class _SchoolTimetableAdminState extends State<SchoolTimetableAdmin> {
             if (roster?['truncated'] == true) Text('ttTruncated'.tr),
           ],
           const SizedBox(height: 12),
-          TextField(controller: zone, enabled: !busy, onChanged: (_) => invalidate(),
+          V2Section(title:Get.locale?.languageCode=='vi'?'Nguồn lịch học':'Timetable source',children:[TextField(controller: zone, enabled: !busy, onChanged: (_) => invalidate(),
             decoration: const InputDecoration(labelText: 'Time zone (IANA)', hintText: 'Asia/Ho_Chi_Minh', border: OutlineInputBorder())),
           const SizedBox(height: 12),
-          Text('ttColumns'.tr, style: TextStyle(color: p.muted)),
-          const SizedBox(height: 6),
+          Text('ttColumns'.tr,style:TextStyle(color:p.muted)),
           Text('ttExtendedColumns'.tr, style: TextStyle(color: p.muted, fontSize: 12)),
           const SizedBox(height: 8),
           Wrap(spacing: 8, runSpacing: 8, children: [
@@ -171,6 +169,7 @@ class _SchoolTimetableAdminState extends State<SchoolTimetableAdmin> {
           const SizedBox(height: 8),
           TextField(controller: csv, enabled: !busy, minLines: 5, maxLines: 10,
             onChanged: (_) => invalidate(), decoration: const InputDecoration(labelText: 'CSV / TSV', border: OutlineInputBorder())),
+          ]),
           const SizedBox(height: 12),
           if (busy) const LinearProgressIndicator(),
           FilledButton(onPressed: busy ? null : () => run('preview'),
@@ -178,9 +177,9 @@ class _SchoolTimetableAdminState extends State<SchoolTimetableAdmin> {
             child: Text('ttPreview'.tr)),
           if (preview != null) ...[
             const SizedBox(height: 12),
-            Text("${'ttPreview'.tr} · ${preview!['count']}", style: TextStyle(color: p.ink, fontWeight: FontWeight.w700)),
+            V2Heading(title:"${'ttPreview'.tr} · ${preview!['count']}",leading:const V2IconBox(icon:Icons.fact_check_outlined)),
             for (final row in rows) Padding(padding: const EdgeInsets.symmetric(vertical: 6),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              child: V2Panel(child:Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text("${row['courseCode']} · ${row['title']}", style: TextStyle(color: p.ink, fontWeight: FontWeight.w600)),
                 Text([
                   row['room'], row['semester'], row['academicYear'], row['sectionCode'],
@@ -191,13 +190,13 @@ class _SchoolTimetableAdminState extends State<SchoolTimetableAdmin> {
                   style: TextStyle(color: p.muted)),
                 Text("${row['startAt']} – ${row['endAt']}\n${'student'.tr}: ${row['studentCount']}",
                   style: TextStyle(color: p.muted)),
-              ])),
+              ]))),
             FilledButton(onPressed: busy ? null : () => run('import'),
               style: FilledButton.styleFrom(backgroundColor: p.button, foregroundColor: Colors.white),
               child: Text('ttPublish'.tr)),
           ],
           if (message != null) Padding(padding: const EdgeInsets.only(top: 12),
-            child: Text(message!, style: TextStyle(color: failed ? Colors.red : p.accent))),
+            child: V2Notice(message:message!,tone:failed?V2NoticeTone.danger:V2NoticeTone.success)),
         ],
       ],
     )));

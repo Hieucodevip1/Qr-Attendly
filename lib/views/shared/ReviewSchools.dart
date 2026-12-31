@@ -9,6 +9,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:qr_attendly/views/shared/V2Components.dart';
+import 'package:qr_attendly/views/shared/V2AccountSettingsPages.dart';
 import 'package:get/get.dart';
 import 'package:qr_attendly/services/ReviewDecisionResult.dart';
 import 'package:qr_attendly/views/shared/AuthShell.dart';
@@ -329,10 +330,26 @@ class _ManagementWorkspaceState extends State<_ManagementWorkspace> {
         WorkspaceActionSection(title: _platform?_t('Công việc quản lý','Management tasks'):_t('Kiểm soát','Oversight'),
           children: _platform ? _platformPage(1) : _schoolPage(1)),
       ] else if (_selected == 4) ...[
-        if (RestApiConfig.configured)...[
-          _card(Icons.person_outline, _t('Thông tin cá nhân','Personal profile'), UserProfilePage(uid: widget.uid,mode:UserProfileMode.profile)),
-          _card(Icons.shield_outlined, _t('Bảo mật và khôi phục','Security and recovery'), UserProfilePage(uid: widget.uid,mode:UserProfileMode.security)),
-        ],
+        if (RestApiConfig.configured)WorkspaceMenuGroup(title:_t('Tài khoản','Account'),children:[
+          WorkspaceMenuRow(icon:Icons.person_outline,title:_t('Thông tin cá nhân','Personal profile'),
+            onTap:()=>_open(UserProfilePage(uid:widget.uid,mode:UserProfileMode.profile))),
+          WorkspaceMenuRow(icon:Icons.shield_outlined,title:_t('Bảo mật và khôi phục','Security and recovery'),
+            onTap:()=>_open(UserProfilePage(uid:widget.uid,mode:UserProfileMode.security))),
+          WorkspaceMenuRow(icon:Icons.manage_accounts_outlined,title:_t('Quản lý tài khoản','Manage account'),
+            onTap:()=>_open(V2AccountManagePage(uid:widget.uid,
+              onProfile:()=>_open(UserProfilePage(uid:widget.uid,mode:UserProfileMode.profile)),
+              onSecurity:()=>_open(UserProfilePage(uid:widget.uid,mode:UserProfileMode.security)),
+              onDeletion:()=>_open(AccountLifecyclePage(uid:widget.uid))))),
+          WorkspaceMenuRow(icon:Icons.qr_code_2,title:_t('QR cá nhân','Personal QR'),
+            onTap:()=>_open(V2IdentityCodePage(uid:widget.uid))),
+        ]),
+        const SizedBox(height:12),
+        WorkspaceMenuGroup(title:_t('Cài đặt và trợ giúp','Settings and help'),children:[
+          WorkspaceMenuRow(icon:Icons.palette_outlined,title:_t('Giao diện và ngôn ngữ','Appearance and language'),
+            onTap:()=>_open(const V2AppearancePage())),
+          WorkspaceMenuRow(icon:Icons.help_outline,title:_t('Trợ giúp và hỗ trợ','Help and support'),
+            onTap:()=>_open(const V2SupportPage())),
+        ]),
         const SizedBox(height: 12),
         WorkspaceActionCard(icon: Icons.swap_horiz_rounded, title: _t('Đổi không gian làm việc','Switch workspace'),
           onTap: () => Navigator.of(context).pop()),

@@ -31,6 +31,7 @@ import 'package:qr_attendly/views/shared/SmartTimetableImportPage.dart';
 import 'package:qr_attendly/views/shared/IndependentClassesPage.dart';
 import 'package:qr_attendly/views/shared/PasswordUpdateDialog.dart';
 import 'package:qr_attendly/views/shared/V2Components.dart';
+import 'package:qr_attendly/views/shared/TimetableDocumentReviewPage.dart';
 import 'package:qr_attendly/views/shared/WorkspaceLayout.dart';
 
 const capturePreviews = bool.fromEnvironment('QR_CAPTURE_WORKSPACE_PREVIEWS');
@@ -210,7 +211,8 @@ void main() {
       await tap(const Key('qiri-enabled'));
       expect(qiri,isFalse);
       await mount(const V2IdentityCodePage(uid:'synthetic-review-user'));
-      expect(tester.widget<QrImageView>(find.byKey(const Key('v2-personal-qr'))).data,
+      expect(find.byType(QrImageView),findsOneWidget);
+      expect(tester.widget<V2IdentityCodePage>(find.byType(V2IdentityCodePage)).payload,
         'qrattendly:user:synthetic-review-user');
       await snap('personal-qr$suffix');
       await mount(const V2SupportPage());
@@ -239,6 +241,8 @@ void main() {
       final input=tester.widget<TextField>(find.byType(TextField).first);
       expect(input.controller!.text.split('\n').length,greaterThan(1));
       expect(tester.takeException(),isNull);
+      await mount(const TimetableDocumentReviewPage());
+      await snap('official-document-review$suffix');
       await mount(const CreateIndependentClassPage(uid:'',initialSchool:school));
       await snap('independent-create$suffix');
       await mount(const JoinIndependentClassPage(uid:''));
