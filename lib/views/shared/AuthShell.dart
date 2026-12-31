@@ -203,19 +203,56 @@ class AuthLanguageToggle extends StatelessWidget {
       );
 }
 
-/// Shared brand mark for all auth screens, matching the approved V2 app logo.
+/// Approved Design Studio V2 logo 02: three outlined cells and a mint dot.
+/// Drawn at logical sizes so the in-app mark does not depend on the legacy
+/// launcher bitmap or its padding.
 class AuthBrandMark extends StatelessWidget {
   final double size;
   const AuthBrandMark({super.key, this.size = 48});
 
   @override
-  Widget build(BuildContext context) => ClipRRect(
-    borderRadius: BorderRadius.circular(size * .24),
-    child: Image.asset('assets/icons/logos/appLogo.png',
-      key: const Key('qr-attendly-logo-02'),
-      width: size, height: size, fit: BoxFit.cover,
-      excludeFromSemantics: true),
-  );
+  Widget build(BuildContext context) {
+    final scale = size / 37;
+    Widget cell({bool dot = false}) => Container(
+      width: 9 * scale,
+      height: 9 * scale,
+      decoration: BoxDecoration(
+        color: dot ? const Color(0xFF98EFCA) : Colors.transparent,
+        border: dot ? null : Border.all(color: Colors.white, width: 1.7 * scale),
+        borderRadius: BorderRadius.circular((dot ? 4.5 : 2) * scale),
+      ),
+    );
+    return ExcludeSemantics(
+      child: Container(
+        key: const Key('qr-attendly-logo-02'),
+        width: size,
+        height: size,
+        decoration: BoxDecoration(
+          color: const Color(0xFF2555DB),
+          borderRadius: BorderRadius.circular(11 * scale),
+          boxShadow: [
+            BoxShadow(
+              color: const Color(0xFF2555DB).withValues(alpha: .16),
+              blurRadius: 9 * scale,
+              offset: Offset(0, 3 * scale),
+            ),
+          ],
+        ),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+              cell(), SizedBox(width: 4 * scale), cell(),
+            ]),
+            SizedBox(height: 4 * scale),
+            Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+              cell(), SizedBox(width: 4 * scale), cell(dot: true),
+            ]),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 /// Compact, persistent form feedback, accessible without a global snackbar.
