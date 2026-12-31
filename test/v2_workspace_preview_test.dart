@@ -251,6 +251,9 @@ void main() {
         action:'Lưu',needsCurrent:true,submit:(_,__)async{}))));
       await snap('password-update$suffix');
       expect(find.byType(V2Heading),findsWidgets);
+      expect(find.text('authCurrentPassword'.tr),findsOneWidget);
+      expect(find.text('authNewPassword'.tr),findsOneWidget);
+      expect(find.text('authConfirmPassword'.tr),findsOneWidget);
     }
 
     tester.view.physicalSize = const Size(390, 844);

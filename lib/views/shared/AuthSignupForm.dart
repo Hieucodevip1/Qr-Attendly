@@ -139,15 +139,15 @@ class AuthTextField extends StatelessWidget {
   final List<String>? autofill;
   final String? Function(String)? validate;
   final ValueChanged<String>? onChanged;
-  final bool enabled;
+  final bool enabled, v2Label;
   const AuthTextField({
     super.key, required this.controller, required this.label, required this.icon,
-    this.obscure = false, this.toggle, this.keyboard, this.autofill, this.validate, this.onChanged, this.enabled = true, this.hint, this.helper,
+    this.obscure = false, this.toggle, this.keyboard, this.autofill, this.validate, this.onChanged, this.enabled = true, this.hint, this.helper, this.v2Label=false,
   });
   @override
   Widget build(BuildContext context) {
     final p = AuthPalette.of(context);
-    final entry=AuthEntryShell.active(context);
+    final entry=AuthEntryShell.active(context)||v2Label;
     final field=TextFormField(
       controller: controller, enabled: enabled, onChanged: onChanged, style: TextStyle(color: enabled ? p.ink : p.muted,fontSize:entry ? 13 : null),
       cursorColor: p.accent, keyboardType: keyboard,
@@ -208,12 +208,12 @@ class AuthPasswordField extends StatefulWidget {
   final TextEditingController controller;
   final String label;
   final String? helper, hint;
-  final bool enabled, isNew;
+  final bool enabled, isNew, v2Label;
   final String? Function(String)? validate;
   final ValueChanged<String>? onChanged;
 
   const AuthPasswordField({super.key, required this.controller, required this.label,
-    this.enabled = true, this.isNew = false, this.helper, this.hint, this.validate, this.onChanged});
+    this.enabled = true, this.isNew = false, this.helper, this.hint, this.validate, this.onChanged, this.v2Label=false});
 
   @override
   State<AuthPasswordField> createState() => _AuthPasswordFieldState();
@@ -223,7 +223,7 @@ class _AuthPasswordFieldState extends State<AuthPasswordField> {
   bool _obscure = true;
   @override
   Widget build(BuildContext context) => AuthTextField(
-    controller: widget.controller, label: widget.label, icon: Icons.lock_outline,
+    controller: widget.controller, label: widget.label, icon: Icons.lock_outline,v2Label:widget.v2Label,
     helper: widget.helper, hint:widget.hint, enabled: widget.enabled, obscure: _obscure,
     autofill: widget.isNew ? const [AutofillHints.newPassword] : const [AutofillHints.password],
     validate: widget.validate, onChanged: widget.onChanged,

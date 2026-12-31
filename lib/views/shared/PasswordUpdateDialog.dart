@@ -64,16 +64,18 @@ class _PasswordUpdateDialogState extends State<PasswordUpdateDialog> {
     canPop:!_busy,
     child:AlertDialog(
       title:V2Heading(title:widget.title,leading:const V2IconBox(icon:Icons.lock_outline_rounded)),scrollable:true,
+      insetPadding:const EdgeInsets.symmetric(horizontal:16,vertical:24),
+      contentPadding:const EdgeInsets.fromLTRB(20,14,20,12),
       content:SizedBox(width:420,child:Form(key:_form,child:AutofillGroup(child:Column(
         mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
           if(widget.needsCurrent)...[
-            AuthPasswordField(controller:_current,label:'authCurrentPassword'.tr,enabled:!_busy),
+            AuthPasswordField(v2Label:true,controller:_current,label:'authCurrentPassword'.tr,enabled:!_busy),
             const SizedBox(height:16),
           ],
-          AuthPasswordField(controller:_next,label:'authNewPassword'.tr,isNew:true,enabled:!_busy,
+          AuthPasswordField(v2Label:true,controller:_next,label:'authNewPassword'.tr,isNew:true,enabled:!_busy,
             helper:'authPersonalPasswordPolicy'.trArgs(['$ordinaryPasswordMinimum']),validate:_validate),
           const SizedBox(height:16),
-          AuthPasswordField(controller:_confirm,label:'authConfirmPassword'.tr,isNew:true,enabled:!_busy,
+          AuthPasswordField(v2Label:true,controller:_confirm,label:'authConfirmPassword'.tr,isNew:true,enabled:!_busy,
             validate:(v)=>v==_next.text?null:'authPasswordMismatch'.tr),
           if(_error!=null)...[
             const SizedBox(height:12),

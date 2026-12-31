@@ -64,14 +64,18 @@ class _CreateIndependentClassPageState extends State<CreateIndependentClassPage>
     super.dispose();
   }
   Widget _field(TextEditingController c,String label,int max,{bool optional=false,bool numeric=false,String? Function(String)? validate})=>
-    Padding(padding:const EdgeInsets.only(bottom:12),child:TextFormField(controller:c,
-      enabled:!_busy,maxLength:max,keyboardType:numeric?TextInputType.number:TextInputType.text,
-      decoration:InputDecoration(labelText:label.tr,border:const OutlineInputBorder(),counterText:''),
-      validator:(v){
-        final value=(v??'').trim();
-        if(!optional&&value.isEmpty)return 'independentRequired'.tr;
-        return validate?.call(value);
-      }));
+    Padding(padding:const EdgeInsets.only(bottom:12),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      ExcludeSemantics(child:Text(label.tr,style:const TextStyle(fontWeight:FontWeight.w600,fontSize:13))),
+      const SizedBox(height:6),
+      Semantics(label:label.tr,child:TextFormField(controller:c,
+        enabled:!_busy,maxLength:max,keyboardType:numeric?TextInputType.number:TextInputType.text,
+        decoration:const InputDecoration(border:OutlineInputBorder(),counterText:''),
+        validator:(v){
+          final value=(v??'').trim();
+          if(!optional&&value.isEmpty)return 'independentRequired'.tr;
+          return validate?.call(value);
+        })),
+      ]));
   Future<void> _pickDate(_Meeting m)async{
     final n=_vnNow(),today=DateTime(n.year,n.month,n.day);
     final picked=await showDatePicker(context:context,initialDate:DateTime(m.date.year,m.date.month,m.date.day),
