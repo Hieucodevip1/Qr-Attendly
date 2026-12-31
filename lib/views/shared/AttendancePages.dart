@@ -448,7 +448,7 @@ class _AttendanceStudentPageState extends State<AttendanceStudentPage> with Widg
         final home=await showDialog<bool>(context:context,barrierColor:const Color(0x80081224),
           builder:(ctx)=>V2ActionDialog(title:attendanceUiText('Điểm danh thành công','Attendance confirmed'),
             description:attendanceUiText('Máy chủ đã ghi nhận điểm danh.','Attendance confirmed by server.'),
-            children:[AttendanceReceiptCard(receipt:checkIn,compact:true,onDone:()=>Navigator.pop(ctx,true),onAgain:()=>Navigator.pop(ctx,false))]));
+            children:[AttendanceReceiptCard(receipt:checkIn,compact:true,returnsHome:widget.onHome!=null,onDone:()=>Navigator.pop(ctx,true),onAgain:()=>Navigator.pop(ctx,false))]));
         if(mounted&&home==true&&_routeCurrent)_goHome();
       }
     }on QrApiException catch(e){
@@ -506,7 +506,7 @@ class _AttendanceStudentPageState extends State<AttendanceStudentPage> with Widg
         ]),
       ],
       const SizedBox(height:12),
-      if(receipt!=null&&!busy)FilledButton.icon(onPressed:_goHome,icon:const Icon(Icons.home_outlined),label:Text(attendanceUiText('Về trang chủ','Back to home')))
+      if(receipt!=null&&!busy)FilledButton.icon(onPressed:_goHome,icon:Icon(widget.onHome!=null?Icons.home_outlined:Icons.arrow_back),label:Text(widget.onHome!=null?attendanceUiText('Về trang chủ','Back to home'):attendanceUiText('Quay lại','Go back')))
       else FilledButton.icon(onPressed:busy||_preparing||_cameraFailed?null:_desktopTest?()=>submit(pasted.text.trim(),pastedDemo:true):showCamera?null:startCamera,
         icon:const Icon(Icons.qr_code_scanner),label:Text(busy?attendanceUiText('Đang xác minh…','Verifying…'):
           showCamera&&_ready?attendanceUiText('Đang quét mã','Scanning code'):attendanceUiText('Quét mã','Scan code'))),

@@ -347,13 +347,7 @@ class _AccountWorkspaceState extends State<AccountWorkspace> {
       } else if (_entry.mode==WorkspaceEntryMode.school) {
         setState(() { _showSchoolManagement=true; _entrySchoolUnavailable=!_memberships.any((m)=>!m.independent && m.schoolId==_entry.schoolId); });
       } else if (_entry.mode==WorkspaceEntryMode.personal) {
-        if(signOut is SchoolMembership){
-        setState((){_busy=false;_autoOpening=false;});
-        // Recheck the selected grant before opening any different scope.
-        await _openMembership(signOut);
-        return;
-      }
-      await _remember(uid, WorkspaceEntryPolicy.personalPreference);
+        await _remember(uid, WorkspaceEntryPolicy.personalPreference);
       }
     } catch (_) {
       if (mounted && _entry.mode==WorkspaceEntryMode.school)
@@ -423,6 +417,12 @@ class _AccountWorkspaceState extends State<AccountWorkspace> {
       if (signOut == true) {
         setState(() { _busy = false; _autoOpening = false; });
         await _signOut();
+        return;
+      }
+      if (signOut is SchoolMembership) {
+        setState(() { _busy = false; _autoOpening = false; });
+        // Recheck the selected grant before opening any different scope.
+        await _openMembership(signOut);
         return;
       }
       await _remember(uid, WorkspaceEntryPolicy.personalPreference);

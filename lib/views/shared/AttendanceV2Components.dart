@@ -164,8 +164,8 @@ class _ScanCorners extends CustomPainter{
 class AttendanceReceiptCard extends StatelessWidget{
   final AttendanceCheckIn receipt;
   final VoidCallback onDone,onAgain;
-  final bool compact;
-  const AttendanceReceiptCard({super.key,required this.receipt,required this.onDone,required this.onAgain,this.compact=false});
+  final bool compact, returnsHome;
+  const AttendanceReceiptCard({super.key,required this.receipt,required this.onDone,required this.onAgain,this.compact=false,this.returnsHome=true});
   @override Widget build(BuildContext context){
     final p=AuthPalette.of(context),isLate=receipt.status=='late';
     final tone=isLate?WorkspaceTone.amber:WorkspaceTone.green,color=workspaceToneColor(context,tone);
@@ -184,7 +184,7 @@ class AttendanceReceiptCard extends StatelessWidget{
       if(receipt.kind=='supplemental')Padding(padding:const EdgeInsets.only(top:10),child:Text('attSupplementalReceiptHint'.tr)),
       if(receipt.alreadyRecorded)Padding(padding:const EdgeInsets.only(top:10),child:Text('attAlreadyRecorded'.tr)),
       const SizedBox(height:12),
-      FilledButton.icon(onPressed:onDone,icon:const Icon(Icons.home_outlined),label:Text(attendanceUiText('Về trang chủ','Back to home'))),
+      FilledButton.icon(onPressed:onDone,icon:Icon(returnsHome?Icons.home_outlined:Icons.arrow_back),label:Text(returnsHome?attendanceUiText('Về trang chủ','Back to home'):attendanceUiText('Quay lại','Go back'))),
       if(!compact)TextButton(onPressed:onAgain,child:Text('attScanAgain'.tr)),
     ]);
     return compact?body:V2Panel(child:body);
