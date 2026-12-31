@@ -352,6 +352,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
       - name: Analyze Dart code
+        if: ${{ !cancelled() && steps.flutter-deps.outcome == 'success' }}
         run: flutter analyze --no-fatal-infos
       - name: Run Flutter unit and widget tests
         if: ${{ !cancelled() && steps.flutter-deps.outcome == 'success' }}

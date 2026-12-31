@@ -1,6 +1,7 @@
 import 'package:get_storage/get_storage.dart';
 import 'package:qr_attendly/utils/auth_password_policy.dart';
 import 'package:qr_attendly/views/shared/PasswordUpdateDialog.dart';
+import 'package:qr_attendly/views/shared/AuthShell.dart' show AuthInlineFeedback;
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
