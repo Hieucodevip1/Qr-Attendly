@@ -375,6 +375,8 @@ class _SchoolDashboardState extends State<SchoolDashboard> with WidgetsBindingOb
     final selected = _selected == index;
     final isQr = index == 2 && !_lecturer;
     final color = selected ? p.accent : p.muted;
+    final compact = WorkspaceLayout.compactOf(context);
+    final iconSlotHeight = compact ? 36.0 : 39.0;
     return Semantics(
       button: true,
       selected: selected,
@@ -391,9 +393,9 @@ class _SchoolDashboardState extends State<SchoolDashboard> with WidgetsBindingOb
         ):ConstrainedBox(constraints:const BoxConstraints(minHeight:54),child:Padding(
           padding: const EdgeInsets.fromLTRB(1, 0, 1, 0),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            SizedBox(height: 39, child: Center(child: Container(
+            SizedBox(height: iconSlotHeight, child: Center(child: Container(
               width: isQr ? 43 : 46,
-              height: isQr ? 39 : 32,
+              height: isQr ? iconSlotHeight : 32,
               alignment: Alignment.center,
               decoration: BoxDecoration(
                 color: isQr ? p.button : selected ? p.accentSoft : Colors.transparent,

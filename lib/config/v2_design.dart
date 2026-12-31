@@ -21,7 +21,7 @@ abstract final class V2Design {
   static const sectionGap = 20.0;
   static const titleSize = 17.0;
   static const headingSize = 24.0;
-  static const bodySize = 14.0;
+  static const bodySize = 15.0;
   static const captionSize = 12.0;
 
   static V2Colors colors(Brightness brightness) =>
@@ -43,8 +43,8 @@ class V2Colors {
   });
 
   static const light = V2Colors(
-    background: Color(0xFFF4F7FB), surface: Colors.white,
-    ink: Color(0xFF14253D), muted: Color(0xFF65758B),
+    background: Color(0xFFF1F5FA), surface: Colors.white,
+    ink: Color(0xFF13263D), muted: Color(0xFF54657A),
     line: Color(0xFFE5EAF1), accent: V2Design.brand,
     accentSoft: Color(0xFFE9EFFF), success: Color(0xFF16845D),
     warning: Color(0xFFA16A17), danger: Color(0xFFBE3C46),

@@ -41,11 +41,11 @@ ThemeData _workspaceTheme(Brightness brightness) {
   final buttonPadding = const EdgeInsets.symmetric(horizontal: 14, vertical: 10);
   return base.copyWith(
     textTheme: text.copyWith(
-      titleLarge: text.titleLarge!.copyWith(fontSize: 20, fontWeight: FontWeight.w700, letterSpacing: -.35),
+      titleLarge: text.titleLarge!.copyWith(fontSize: 19, fontWeight: FontWeight.w700, letterSpacing: -.35),
       titleMedium: text.titleMedium!.copyWith(fontSize: 17, fontWeight: FontWeight.w700),
       titleSmall: text.titleSmall!.copyWith(fontSize: 14, fontWeight: FontWeight.w700),
-      bodyLarge: text.bodyLarge!.copyWith(fontSize: 14, height: 1.45),
-      bodyMedium: text.bodyMedium!.copyWith(fontSize: 14, height: 1.45),
+      bodyLarge: text.bodyLarge!.copyWith(fontSize: V2Design.bodySize, height: 1.45),
+      bodyMedium: text.bodyMedium!.copyWith(fontSize: V2Design.bodySize, height: 1.45),
       bodySmall: text.bodySmall!.copyWith(fontSize: 12, color: p.muted, height: 1.4),
       labelLarge: label, labelMedium: text.labelMedium!.copyWith(fontSize: 12, fontWeight: FontWeight.w600),
     ),

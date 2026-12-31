@@ -15,9 +15,12 @@ double contrast(Color a, Color b) {
 void main(){
   test('V2 uses approved brand, surfaces, scalable type and accessible text contrast', (){
     expect(V2Design.brand,const Color(0xFF2858DF));
-    expect(lightmode.scaffoldBackgroundColor,const Color(0xFFF4F7FB));
+    expect(lightmode.scaffoldBackgroundColor,const Color(0xFFF1F5FA));
     expect(darkmode.scaffoldBackgroundColor,const Color(0xFF142033));
     expect(lightmode.textTheme.bodyMedium?.fontFamily,'Inter');
+    expect(lightmode.textTheme.bodyMedium?.fontSize,15);
+    expect(V2Colors.light.ink,const Color(0xFF13263D));
+    expect(V2Colors.light.muted,const Color(0xFF54657A));
     expect(darkmode.textTheme.bodyMedium?.fontFamily,'Inter');
     for(final p in [V2Colors.light,V2Colors.dark]){
       expect(contrast(p.ink,p.surface),greaterThanOrEqualTo(4.5));

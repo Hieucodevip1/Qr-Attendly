@@ -4,7 +4,7 @@ Source of truth: [owner-approved Design Studio V2](https://qr-attendly-design-st
 
 ## Shared system
 
-`lib/config/v2_design.dart` owns the palette, spacing, typography, radii and breakpoints-related metrics; `theme.dart` applies them to Material controls. `V2Components.dart` supplies panels, icon boxes, badges, tabs, heading, info rows and honest empty/error states. AuthPalette is a compatibility adapter, not an independent palette. Legacy color aliases are retained for old routes until their migration can be verified. The app includes Inter Regular and Bold under OFL; other weights are matched to those weights. Dark accents and touch target minima prioritize readability and usability; they are not claimed to be pixel-identical to the web prototype.
+`lib/config/v2_design.dart` owns the palette, spacing, typography, radii and breakpoints-related metrics; `theme.dart` applies them to Material controls. `V2Components.dart` supplies panels, icon boxes, badges, tabs, heading, info rows and honest empty/error states. AuthPalette is a compatibility adapter, not an independent palette. Use the final V2 CSS overrides (light background #F1F5FA, ink #13263D, muted #54657A; default type 15 logical px), not the earlier base app rules. Legacy color aliases are retained for old routes until their migration can be verified. The app includes Inter Regular and Bold under OFL; other weights are matched to those weights. Dark accents and touch target minima prioritize readability and usability; they are not claimed to be pixel-identical to the web prototype.
 
 ## Complete design inventory
 
