@@ -41,7 +41,7 @@ void main() {
     expect(find.text('Bạn đang đăng nhập bằng mật khẩu khởi tạo trong bản demo. Bạn có thể đổi ngay hoặc thiết lập sau.'), findsOneWidget);
     expect(find.text('Đổi mật khẩu ngay'), findsOneWidget);
     expect(find.text('Thiết lập sau'), findsOneWidget);
-    expect(find.text('Không nhắc lại nhắc demo'), findsOneWidget);
+    expect(find.text('Không nhắc lại lời nhắc demo'), findsOneWidget);
     await tester.tap(find.byKey(const Key('initial-password-never')));
     await tester.pumpAndSettle();
     expect(result, InitialPasswordNoticeAction.never);

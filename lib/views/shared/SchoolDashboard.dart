@@ -379,7 +379,7 @@ class _SchoolDashboardState extends State<SchoolDashboard> with WidgetsBindingOb
           ExamCalendarPage(key:ValueKey('exams:${widget.accountUid}:${widget.membership.schoolId}'),uid:widget.accountUid,
             schoolId:widget.membership.schoolId,role:widget.membership.role,schoolName:widget.schoolName,header:header));
     }
-    if(_selected==0&&_qiriAvailable&&_qiriEnabled)content=QiriBubble(key:ValueKey(_qiriReset),initialPosition:_qiriReset>0?const Offset(1,.08):null,child:content,open:_openQiri,hide:()=>_setQiri(false));
+    if(_selected==0&&_qiriAvailable&&_qiriEnabled)content=QiriBubble(key:ValueKey(_qiriReset),child:content,open:_openQiri,hide:()=>_setQiri(false));
     if(_selected==0)content=Column(children:[
       V2HomeHeader(role:widget.membership.role.tr,onUtilities:_openUtilities,
         onNotifications:_openInbox,unread:(_inbox?.unread??0)>0),

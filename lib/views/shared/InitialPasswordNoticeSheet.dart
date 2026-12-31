@@ -17,12 +17,12 @@ class InitialPasswordNoticeSheet extends StatelessWidget {
   static Future<String?> show(BuildContext context) => showDialog<String>(
     context: context,
     barrierColor: const Color(0x80081224),
-    builder: (_) => const Dialog(
-      insetPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 18),
+    builder: (_) => Dialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 18),
       backgroundColor: Colors.transparent,
       child: ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: 460),
-        child: SingleChildScrollView(child: InitialPasswordNoticeSheet()),
+        constraints: const BoxConstraints(maxWidth: 460),
+        child: const SingleChildScrollView(child: InitialPasswordNoticeSheet()),
       ),
     ),
   );
@@ -103,7 +103,7 @@ class InitialPasswordNoticeSheet extends StatelessWidget {
                   minimumSize: const Size.fromHeight(48),
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13)),
                 ),
-                child: Text('initialPasswordNever'.tr,
+                child: Text(Get.locale?.languageCode=='vi'?'Không nhắc lại lời nhắc demo':'initialPasswordNever'.tr,
                   style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
               ),
             ],

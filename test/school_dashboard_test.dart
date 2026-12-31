@@ -40,7 +40,8 @@ void main() {
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
         expect(find.text('International Demo School'), findsOneWidget);
-        expect(find.text('Vũ Đức Hiếu'), findsOneWidget);
+        final greeting = locale.languageCode=='vi'?'Chào Vũ Đức Hiếu!':'Hello, Vũ Đức Hiếu!';
+        expect(find.text(greeting), findsOneWidget);
         expect(find.text('96%'), findsNothing);
         await tester.tap(find.byKey(const Key('switch-school')));
         expect(switches, 1);
@@ -50,7 +51,7 @@ void main() {
           'qr': role == 'student' ? 'dashboardScan'.tr : locale.languageCode == 'vi' ? 'Lớp học' : 'Classes',
           'attendance': locale.languageCode == 'vi' ? 'Thống kê chuyên cần' : 'Attendance statistics',
           'account': locale.languageCode=='vi'?'Cá nhân':'Profile',
-          'home': 'dashboardGreeting'.tr,
+          'home': greeting,
         };
         for (final entry in pages.entries) {
           await tester.tap(find.byKey(ValueKey('nav-${entry.key}')));

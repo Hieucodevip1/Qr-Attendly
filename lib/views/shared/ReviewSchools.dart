@@ -506,7 +506,7 @@ class _ManagementWorkspaceState extends State<ManagementWorkspace> {
             ]))
         : WorkspaceDetailList(children: children);
     if(_selected==0){
-      if(_qiriEnabled&&RestApiConfig.configured)content=QiriBubble(key:ValueKey(_qiriReset),initialPosition:_qiriReset>0?const Offset(1,.08):null,child:content,open:_openQiri,hide:()=>_setQiri(false));
+      if(_qiriEnabled&&RestApiConfig.configured)content=QiriBubble(key:ValueKey(_qiriReset),child:content,open:_openQiri,hide:()=>_setQiri(false));
       content=SafeArea(bottom:false,child:Column(children:[
         V2HomeHeader(role:_roleTitle,onUtilities:_openUtilities,onNotifications:_openInbox),
         Expanded(child:content),
