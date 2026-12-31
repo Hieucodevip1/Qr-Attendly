@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:qr_attendly/views/shared/V2Components.dart';
 import 'package:get/get.dart';
 import 'package:qr_attendly/models/AttendanceAnalytics.dart';
 import 'package:qr_attendly/services/AttendanceContext.dart';
@@ -107,8 +108,8 @@ class _SchoolCourseDirectoryPageState extends State<SchoolCourseDirectoryPage>{
           onChanged:_busy?null:(v){if(v!=null){setState(()=>_selected=v);_loadClasses();}}),
         if(_terms.nextCursor!=null)TextButton(onPressed:_busy?null:()=>_loadTerms(more:true),child:Text('analyticsOlderTerms'.tr)),
         if(_busy)const LinearProgressIndicator(),
-        if(_error!=null)Text(_error!,style:TextStyle(color:Theme.of(context).colorScheme.error)),
-        if(!_busy&&_terms.terms.isEmpty&&_error==null)Text('analyticsNoTerms'.tr),
+        if(_error!=null)V2DataState(icon:Icons.cloud_off_outlined,title:_error!,error:true,actionLabel:'workspaceRefresh'.tr,onAction:_busy?null:()=>_loadTerms()),
+        if(!_busy&&_terms.terms.isEmpty&&_error==null)V2DataState(icon:Icons.calendar_month_outlined,title:'analyticsNoTerms'.tr),
         if(_loaded)...[
           TextField(onChanged:(v)=>setState(()=>_search=v.trim().toLowerCase()),
             decoration:InputDecoration(prefixIcon:const Icon(Icons.search),labelText:_t('Tìm tên hoặc mã học phần','Search course name or code'))),
@@ -117,19 +118,19 @@ class _SchoolCourseDirectoryPageState extends State<SchoolCourseDirectoryPage>{
             _t('${_classes.length} nhóm từ $_scanned buổi đã tải (chưa đủ học kỳ)','${_classes.length} groups from $_scanned loaded lessons (partial term)'),
             style:TextStyle(color:p.muted,fontSize:12)),
           const SizedBox(height:8),
-          if(rows.isEmpty)Text(_t('Không có học phần phù hợp','No matching courses')),
+          if(rows.isEmpty)V2DataState(icon:Icons.search_off_outlined,title:_t('Không có học phần phù hợp','No matching courses')),
           for(final row in rows)Padding(padding:const EdgeInsets.only(bottom:8),
-            child:Container(padding:const EdgeInsets.all(14),decoration:BoxDecoration(color:p.panel,
-              borderRadius:BorderRadius.circular(18),border:Border.all(color:p.border)),
-              child:Row(children:[
-                Icon(Icons.menu_book_outlined,color:p.accent),const SizedBox(width:12),
+            child:V2Panel(child:Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
+                const V2IconBox(icon:Icons.menu_book_outlined),const SizedBox(width:12),
                 Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
                   Text((row['title'] as String).isEmpty?_t('Chưa có tên','Unnamed'):row['title'] as String,
                     style:TextStyle(color:p.ink,fontWeight:FontWeight.w800)),
                   Text([row['courseCode'],row['sectionCode'],row['occurrenceId']].where((v)=>(v as String).isNotEmpty).join(' · '),
                     style:TextStyle(color:p.muted,fontSize:12)),
-                  Text('${row['lessons']} ${_t('buổi học','lessons')} · ${row['cancelled']} ${_t('buổi nghỉ','cancelled')}',
-                    style:TextStyle(color:p.muted,fontSize:12)),
+                  const SizedBox(height:8),Wrap(spacing:6,runSpacing:6,children:[
+                    V2Badge(label:'${row['lessons']} ${_t('buổi học','lessons')}'),
+                    if(row['cancelled']!=0)V2Badge(label:'${row['cancelled']} ${_t('buổi nghỉ','cancelled')}'),
+                  ]),
                 ])),
               ]))),
           if(_cursor!=null)OutlinedButton(onPressed:_busy?null:()=>_loadClasses(more:true),child:Text('accountLoadMore'.tr)),

@@ -1,6 +1,9 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:qr_attendly/config/v2_design.dart';
+import 'package:qr_attendly/views/shared/V2Components.dart';
+import 'package:qr_attendly/views/shared/WorkspaceLayout.dart';
 import 'package:get/get.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:qr_attendly/config/rest_api.dart';
@@ -17,14 +20,11 @@ import 'package:qr_attendly/views/shared/AttendanceV2Components.dart';
 import 'package:qr_attendly/views/shared/WorkspaceComponents.dart';
 import 'package:qr_attendly/services/WorkspaceRefresh.dart';
 
-Widget _panel(AuthPalette p, Widget child) => Container(
-  padding:const EdgeInsets.all(17),
-  decoration:BoxDecoration(color:p.panel,border:Border.all(color:p.border),
-    borderRadius:BorderRadius.circular(18)),child:child);
+Widget _panel(AuthPalette p, Widget child) => V2Panel(child:child);
 
 Widget _page(BuildContext context,String title,List<Widget> children,{Future<void> Function()? onRefresh}) {
   final p=AuthPalette.of(context);
-  final list=ListView(padding:const EdgeInsets.all(18),
+  final list=ListView(padding:EdgeInsets.fromLTRB(WorkspaceLayout.pageInset(MediaQuery.sizeOf(context).width),14,WorkspaceLayout.pageInset(MediaQuery.sizeOf(context).width),24),
     physics:onRefresh==null?null:const AlwaysScrollableScrollPhysics(),children:children);
   return Scaffold(backgroundColor:p.background,
     appBar:AppBar(backgroundColor:p.background,foregroundColor:p.ink,title:Text(title)),
@@ -206,6 +206,7 @@ class _AttendanceLecturerPageState extends State<AttendanceLecturerPage> with Wi
   @override
   Widget build(BuildContext context){
     final p=AuthPalette.of(context);
+    final colors=V2Design.of(context);
     final busy=working||polling;
     final token=round?.qr;
     final qrRemaining=remaining(round?.qrExpiresAt);
@@ -239,7 +240,7 @@ class _AttendanceLecturerPageState extends State<AttendanceLecturerPage> with Wi
           icon:const Icon(Icons.fact_check_outlined),label:Text('recRoster'.tr)),
         const SizedBox(height:8),
         FilledButton.icon(key:const Key('v2-close-attendance'),onPressed:busy?null:close,
-          style:FilledButton.styleFrom(backgroundColor:Colors.red.shade700,foregroundColor:Colors.white),
+          style:FilledButton.styleFrom(backgroundColor:colors.danger,foregroundColor:Theme.of(context).brightness==Brightness.dark?colors.background:Colors.white),
           icon:const Icon(Icons.stop_circle_outlined),label:Text('attClose'.tr)),
       ]else...[
         WorkspaceScopeHeader(icon:Icons.qr_code_2,title:widget.lessonTitle,scope:widget.lessonContext.isNotEmpty?widget.lessonContext:'attLecturerIntro'.tr),
@@ -273,7 +274,7 @@ class _AttendanceLecturerPageState extends State<AttendanceLecturerPage> with Wi
             onChanged:busy?null:(v)=>setState(()=>lateAfter=v.round())),
           if(RestApiConfig.localDemo) CheckboxListTile(contentPadding:EdgeInsets.zero,value:demo,
             onChanged:busy?null:(v)=>setState(()=>demo=v??false),title:Text('attDemoPosition'.tr)),
-          Text('attLocationConsent'.tr,style:TextStyle(color:p.muted,fontSize:12)),
+          V2Notice(message:'attLocationConsent'.tr),
           const SizedBox(height:12),
           FilledButton.icon(key:const Key('v2-open-attendance'),onPressed:busy||!canOpen?null:open,
             icon:const Icon(Icons.qr_code),label:Text((phase==AttendancePhase.supplemental?'attOpenSupplemental':'attOpen').tr)),
@@ -284,7 +285,7 @@ class _AttendanceLecturerPageState extends State<AttendanceLecturerPage> with Wi
       ],
       if(working)const Padding(padding:EdgeInsets.symmetric(vertical:12),child:LinearProgressIndicator()),
       if(message!=null) Padding(padding:const EdgeInsets.symmetric(vertical:12),
-        child:Text(message!,style:TextStyle(color:error?Colors.red:p.accent))),
+        child:V2Notice(message:message!,tone:error?V2NoticeTone.danger:V2NoticeTone.success)),
       if(error||MediaQuery.sizeOf(context).width>=700)TextButton.icon(onPressed:busy?null:_refreshPage,
         icon:const Icon(Icons.refresh),label:Text('workspaceRefresh'.tr)),
     ],onRefresh:_refreshPage);
@@ -442,7 +443,7 @@ class _AttendanceStudentPageState extends State<AttendanceStudentPage> with Widg
         else Text(attendanceUiText('Điểm danh bằng QR','QR attendance'),
           style:TextStyle(color:p.ink,fontSize:23,fontWeight:FontWeight.w800)),
         const SizedBox(height:8),
-        Text('attStudentIntro'.tr,style:TextStyle(color:p.muted)),
+        Text('attStudentIntro'.tr,style:TextStyle(color:p.muted,fontSize:13)),
         const SizedBox(height:14),
         if(showCamera)...[
           AttendanceScanFrame(ready:_ready,preview:
@@ -471,7 +472,7 @@ class _AttendanceStudentPageState extends State<AttendanceStudentPage> with Widg
         const SizedBox(height:14),
         _panel(p,Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
           Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
-            Icon(Icons.location_on_outlined,color:p.accent,size:25),const SizedBox(width:10),
+            const V2IconBox(icon:Icons.location_on_outlined),const SizedBox(width:10),
             Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
               Text(attendanceUiText('Vị trí điểm danh','Attendance location'),
                 style:TextStyle(color:p.ink,fontWeight:FontWeight.w700)),

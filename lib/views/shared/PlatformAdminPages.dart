@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:qr_attendly/views/shared/V2Components.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
 import 'package:qr_attendly/models/AttendanceAnalytics.dart';
@@ -153,22 +154,19 @@ class PlatformSchoolCard extends StatelessWidget{
     final p=AuthPalette.of(context);
     final color=workspaceToneColor(context,school.needsAttention?WorkspaceTone.amber:
       school.configured==true&&school.syncStatus=='success'?WorkspaceTone.green:WorkspaceTone.neutral);
-    return Material(color:p.panel,shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(18),side:BorderSide(color:p.border)),
-      clipBehavior:Clip.antiAlias,child:InkWell(onTap:onTap,child:Padding(padding:const EdgeInsets.all(14),
-        child:Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
-          Container(width:42,height:42,decoration:BoxDecoration(color:p.accentSoft,borderRadius:BorderRadius.circular(12)),
-            child:Icon(Icons.account_balance_outlined,color:p.accent)),
+    return V2Panel(onTap:onTap,child:Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
+          const V2IconBox(icon:Icons.account_balance_outlined),
           const SizedBox(width:12),
           Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
             Text(school.name,style:TextStyle(color:p.ink,fontSize:15,fontWeight:FontWeight.w800)),
             Text([school.id,school.country,school.schoolLabel].where((s)=>s.isNotEmpty).join(' · '),style:TextStyle(color:p.muted,fontSize:12)),
             const SizedBox(height:7),
-            Text(school.syncLabel,style:TextStyle(color:color,fontWeight:FontWeight.w700,fontSize:12)),
+            V2Badge(label:school.syncLabel,color:color),
             if(school.lastSuccess!=null)Text('${_t('Lần đồng bộ thành công','Last successful sync')}: ${_date(school.lastSuccess)}',
               style:TextStyle(color:p.muted,fontSize:12)),
           ])),
           if(onTap!=null)Icon(Icons.chevron_right_rounded,color:p.muted),
-        ]))));
+        ]));
   }
 }
 
@@ -226,19 +224,19 @@ class _PlatformSchoolDirectoryPageState extends State<PlatformSchoolDirectoryPag
       TextField(onChanged:(v)=>setState(()=>_search=v.trim().toLowerCase()),
         decoration:InputDecoration(prefixIcon:const Icon(Icons.search),labelText:_t('Tên hoặc mã trường đã tải','Loaded school name or code'))),
       const SizedBox(height:9),
-      Wrap(spacing:7,runSpacing:4,children:[
+      V2Filters(options:[
         for(final item in [('all',_t('Tất cả','All')),('active',_t('Hoạt động','Active')),
           ('attention',_t('Cần chú ý','Needs attention')),('unknown',_t('Chưa có trạng thái','No status'))])
-          ChoiceChip(label:Text(item.$2),selected:_filter==item.$1,onSelected:(_)=>setState(()=>_filter=item.$1)),
+          V2Tab(label:item.$2,selected:_filter==item.$1,onTap:()=>setState(()=>_filter=item.$1)),
       ]),
       const SizedBox(height:14),
       if(_busy)const LinearProgressIndicator(),
-      if(_error!=null)Text(_error!,style:TextStyle(color:Theme.of(context).colorScheme.error)),
+      if(_error!=null)V2DataState(icon:Icons.cloud_off_outlined,title:_error!,error:true,actionLabel:'workspaceRefresh'.tr,onAction:_busy?null:()=>_load()),
       if(_loaded)...[
         Text(_t('Đã tải ${_rows.length} trường${_cursor!=null?' (chưa hết danh sách)':''}',
           '${_rows.length} schools loaded${_cursor!=null?' (partial directory)':''}'),style:TextStyle(color:p.muted,fontSize:12)),
         const SizedBox(height:8),
-        if(rows.isEmpty)Text(_t('Không có trường phù hợp trong dữ liệu đã tải.','No matching schools in loaded data.')),
+        if(rows.isEmpty)V2DataState(icon:Icons.search_off_outlined,title:_t('Không có trường phù hợp trong dữ liệu đã tải.','No matching schools in loaded data.')),
         for(final s in rows)Padding(padding:const EdgeInsets.only(bottom:10),child:PlatformSchoolCard(school:s,onTap:()=>_detail(s))),
         if(_cursor!=null)OutlinedButton(onPressed:_busy?null:()=>_load(more:true),child:Text('accountLoadMore'.tr)),
       ],
@@ -292,19 +290,19 @@ class _PlatformAuditPageState extends State<PlatformAuditPage>{
       WorkspaceScopeHeader(icon:Icons.history_rounded,title:_t('Lịch sử quản trị','Administration history'),
         scope:_t('Thao tác tài khoản và quyết định duyệt trường','Account actions and school decisions')),
       const SizedBox(height:12),
-      Wrap(spacing:8,children:[
+      V2Tabs(tabs:[
         for(final kind in [('account-audit',_t('Tài khoản','Accounts')),('school-audit',_t('Duyệt trường','Schools'))])
-          ChoiceChip(label:Text(kind.$2),selected:_kind==kind.$1,onSelected:_busy?null:(_){if(_kind!=kind.$1){setState(()=>_kind=kind.$1);_load();}}),
+          V2Tab(label:kind.$2,selected:_kind==kind.$1,onTap:_busy?null:(){if(_kind!=kind.$1){setState(()=>_kind=kind.$1);_load();}}),
       ]),
       const SizedBox(height:8),
       TextField(onChanged:(v)=>setState(()=>_search=v.trim().toLowerCase()),
         decoration:InputDecoration(prefixIcon:const Icon(Icons.search),labelText:_t('Tìm trong nhật ký đã tải','Search loaded audit entries'))),
       const SizedBox(height:12),
       if(_busy)const LinearProgressIndicator(),
-      if(_error!=null)Text(_error!,style:TextStyle(color:Theme.of(context).colorScheme.error)),
+      if(_error!=null)V2DataState(icon:Icons.cloud_off_outlined,title:_error!,error:true,actionLabel:'workspaceRefresh'.tr,onAction:_busy?null:()=>_load()),
       if(_loaded)...[
-        if(visible.isEmpty)Text(_t('Không có bản ghi phù hợp trong dữ liệu đã tải.','No matching entries in loaded data.')),
-        for(final row in visible)Padding(padding:const EdgeInsets.only(bottom:10),child:WorkspaceDetailSection(
+        if(visible.isEmpty)V2DataState(icon:Icons.history_rounded,title:_t('Không có bản ghi phù hợp trong dữ liệu đã tải.','No matching entries in loaded data.')),
+        for(final row in visible)Padding(padding:const EdgeInsets.only(bottom:10),child:V2Section(
           title:_action(row),children:[
             Text(_date(DateTime.parse(row['createdAt'] as String)),style:TextStyle(color:p.muted,fontSize:12)),
             SelectableText('${_t('Người thực hiện','Actor')}: ${row['actorUid']}'),

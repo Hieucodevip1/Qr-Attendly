@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:qr_attendly/views/shared/V2Components.dart';
 import 'package:get/get.dart';
 import 'package:qr_attendly/services/AttendanceContext.dart';
 import 'package:qr_attendly/services/QrApiClient.dart';
@@ -67,13 +68,9 @@ class SchoolDayLessonCard extends StatelessWidget {
     final metadata=[lesson.course,lesson.section].where((s)=>s.isNotEmpty).join(' · ');
     final place=[if(lesson.start.isNotEmpty)lesson.end.isEmpty?lesson.start:'${lesson.start} – ${lesson.end}',
       lesson.room].where((s)=>s.isNotEmpty).join(' · ');
-    return Container(
-      padding:const EdgeInsets.all(15),decoration:BoxDecoration(color:p.panel,border:Border.all(color:p.border),
-        borderRadius:BorderRadius.circular(18)),
-      child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+    return V2Panel(child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
         Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
-          Container(width:42,height:42,decoration:BoxDecoration(color:p.accentSoft,borderRadius:BorderRadius.circular(12)),
-            child:Icon(_icon(lesson.status),color:p.accent)),
+          V2IconBox(icon:_icon(lesson.status),color:color),
           const SizedBox(width:10),
           Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
             Text(lesson.title.isEmpty?_t('Buổi học chưa có tên','Unnamed lesson'):lesson.title,
@@ -83,10 +80,7 @@ class SchoolDayLessonCard extends StatelessWidget {
           ])),
         ]),
         const SizedBox(height:8),
-        Align(alignment:Alignment.centerLeft,child:Container(
-          padding:const EdgeInsets.symmetric(horizontal:10,vertical:5),
-          decoration:BoxDecoration(color:color.withValues(alpha:.1),borderRadius:BorderRadius.circular(20)),
-          child:Text(_status(lesson.status),style:TextStyle(color:color,fontWeight:FontWeight.w700,fontSize:12)))),
+        Align(alignment:Alignment.centerLeft,child:V2Badge(label:_status(lesson.status),color:color)),
         const Divider(height:24),
         Row(children:[
           Expanded(child:Text(_t('Có mặt / sĩ số','Present or late / enrolled'),style:TextStyle(color:p.muted))),
@@ -206,17 +200,17 @@ class _SchoolAttendanceMonitorPageState extends State<SchoolAttendanceMonitorPag
       const SizedBox(height:12),
       if(_busy)const LinearProgressIndicator(),
       if(_error!=null)Padding(padding:const EdgeInsets.symmetric(vertical:8),
-        child:Text(_error!,style:TextStyle(color:Theme.of(context).colorScheme.error))),
-      if(_source=='unconfigured')Text('dashboardRecordsUnavailable'.tr),
+        child:V2Notice(message:_error!,tone:V2NoticeTone.danger)),
+      if(_source=='unconfigured')V2DataState(icon:Icons.cloud_off_outlined,title:'dashboardRecordsUnavailable'.tr),
       if(ready)...[
-        Wrap(spacing:6,runSpacing:4,children:[
-          for(final status in ['all',...SchoolDayLesson.statuses])FilterChip(
-            label:Text(_status(status)),selected:_filter==status,
-            onSelected:(value)=>setState(()=>_filter=value?status:'all')),
+        V2Filters(options:[
+          for(final status in ['all',...SchoolDayLesson.statuses])V2Tab(
+            label:_status(status),selected:_filter==status,
+            onTap:()=>setState(()=>_filter=_filter==status?'all':status)),
         ]),
         const SizedBox(height:14),
-        if(visible.isEmpty&&!_busy)Text(_t('Không có buổi học phù hợp trong dữ liệu đã tải.',
-          'No matching lessons in the loaded data.'),style:TextStyle(color:p.muted)),
+        if(visible.isEmpty&&!_busy)V2DataState(icon:Icons.event_busy_outlined,title:_t('Không có buổi học phù hợp trong dữ liệu đã tải.',
+          'No matching lessons in the loaded data.')),
         for(final lesson in visible)Padding(padding:const EdgeInsets.only(bottom:10),
           child:SchoolDayLessonCard(lesson:lesson,confirmed:_confirmed[lesson.id],loading:_detail==lesson.id,
             onLoad:_waiting?null:()=>_loadCounts(lesson))),

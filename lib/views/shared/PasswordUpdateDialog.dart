@@ -1,5 +1,6 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:qr_attendly/views/shared/V2Components.dart';
 import 'package:get/get.dart';
 import 'package:qr_attendly/config/rest_api.dart';
 import 'package:qr_attendly/services/QrApiClient.dart';
@@ -62,7 +63,7 @@ class _PasswordUpdateDialogState extends State<PasswordUpdateDialog> {
   @override Widget build(BuildContext context)=>PopScope(
     canPop:!_busy,
     child:AlertDialog(
-      title:Text(widget.title),scrollable:true,
+      title:V2Heading(title:widget.title,leading:const V2IconBox(icon:Icons.lock_outline_rounded)),scrollable:true,
       content:SizedBox(width:420,child:Form(key:_form,child:AutofillGroup(child:Column(
         mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
           if(widget.needsCurrent)...[

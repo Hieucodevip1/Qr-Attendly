@@ -8,6 +8,7 @@ import 'package:qr_attendly/views/shared/SchoolAccountSignIn.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:qr_attendly/views/shared/V2Components.dart';
 import 'package:get/get.dart';
 import 'package:qr_attendly/services/ReviewDecisionResult.dart';
 import 'package:qr_attendly/views/shared/AuthShell.dart';
@@ -337,9 +338,11 @@ class _ManagementWorkspaceState extends State<_ManagementWorkspace> {
           onTap: () => Navigator.of(context).pop()),
       ] else if(!_platform&&_selected==1)...[
         _schoolDataTools(),const SizedBox(height:20),
-        WorkspaceActionSection(title:_t('Kiểm soát','Oversight'),children:actions),
+        V2Heading(title:_t('Kiểm soát','Oversight'),leading:const V2IconBox(icon:Icons.admin_panel_settings_outlined)),
+        const SizedBox(height:8),
+        ...actions,
       ] else if (actions.isEmpty)
-        Text('dashboardNotConnected'.tr, style: TextStyle(color: p.muted))
+        V2DataState(icon:Icons.cloud_off_outlined,title:'dashboardNotConnected'.tr)
       else
         WorkspaceActionSection(title: labels[_selected], children: actions),
     ];

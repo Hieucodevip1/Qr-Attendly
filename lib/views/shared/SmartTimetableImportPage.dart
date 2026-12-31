@@ -1,6 +1,9 @@
 import 'dart:convert';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:qr_attendly/views/shared/V2Components.dart';
+import 'package:qr_attendly/views/shared/WorkspaceComponents.dart';
+import 'package:qr_attendly/views/shared/WorkspaceLayout.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
@@ -108,7 +111,7 @@ class _SmartTimetableImportPageState extends State<SmartTimetableImportPage>{
         FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:Text('smartPublish'.tr))]));
     if(mounted&&yes==true)await _run('publish');
   }
-  Widget _previewCard(Map data)=>Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(
+  Widget _previewCard(Map data)=>V2Panel(child:Column(
     crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       Text('smartPreviewSummary'.trParams({'classes':'${data['newClasses']}','lessons':'${data['additions']}',
         'skipped':'${data['skipped']}','past':'${data['pastSkipped']??0}'}),style:Theme.of(context).textTheme.titleMedium),
@@ -121,31 +124,30 @@ class _SmartTimetableImportPageState extends State<SmartTimetableImportPage>{
             ListTile(dense:true,leading:Icon(l['existing']==true||l['pastSkipped']==true?Icons.history:Icons.calendar_today_outlined),
               title:Text('${_local(l['startAt'] as String)} – ${DateFormat('HH:mm').format(DateTime.parse(l['endAt'] as String).toUtc().add(const Duration(hours:7)))}'),
               subtitle:Text('${'ttAcademicWeek'.tr} ${l['academicWeek']} · ${l['room']}${l['existing']==true?' · ${'smartExistingLessons'.tr}':l['pastSkipped']==true?' · ${'smartPastSkipped'.tr}':''}'))]),
-    ])));
+    ]));
   @override
   Widget build(BuildContext context)=>PopScope(canPop:!_busy,child:Scaffold(
     appBar:AppBar(title:Text('smartImportTitle'.tr)),
-    body:SafeArea(child:Center(child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:850),
-      child:ListView(padding:const EdgeInsets.all(20),children:[
-        Text('smartImportIntro'.tr),const SizedBox(height:12),
-        Wrap(spacing:8,runSpacing:8,children:[
-          OutlinedButton.icon(onPressed:_busy?null:_pick,icon:const Icon(Icons.upload_file),label:Text('smartChooseFile'.tr)),
-          OutlinedButton.icon(onPressed:_busy?null:()=>_printed(),icon:const Icon(Icons.content_paste),label:Text('smartPrintedText'.tr)),
-          OutlinedButton.icon(onPressed:_busy?null:_document,icon:const Icon(Icons.document_scanner_outlined),label:Text('documentImport'.tr)),
-          OutlinedButton.icon(onPressed:_busy?null:()=>_replace(_sample),icon:const Icon(Icons.table_chart_outlined),label:Text('smartExample'.tr)),
-          TextButton.icon(onPressed:_busy?null:()async{await Clipboard.setData(ClipboardData(text:_sample));
-            if(context.mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('smartCopiedTemplate'.tr)));},
-            icon:const Icon(Icons.copy),label:Text('smartCopyTemplate'.tr)),
-        ]),
+    body:WorkspaceDetailList(maxWidth:850,children:[
+        V2Notice(message:'smartImportIntro'.tr),
         const SizedBox(height:12),
-        TextField(controller:_csv,enabled:!_busy,minLines:5,maxLines:12,autocorrect:false,enableSuggestions:false,
+        WorkspaceActionSection(title:Get.locale?.languageCode=='vi'?'Nguồn dữ liệu':'Data source',children:[
+          WorkspaceActionCard(icon:Icons.upload_file,title:'smartChooseFile'.tr, onTap:_busy?null:_pick),
+          WorkspaceActionCard(icon:Icons.content_paste,title:'smartPrintedText'.tr,onTap:_busy?null:()=>_printed()),
+          WorkspaceActionCard(icon:Icons.document_scanner_outlined,title:'documentImport'.tr,onTap:_busy?null:_document),
+          WorkspaceActionCard(icon:Icons.table_chart_outlined,title:'smartExample'.tr,onTap:_busy?null:()=>_replace(_sample)),
+        ]),
+        TextButton.icon(onPressed:_busy?null:()async{await Clipboard.setData(ClipboardData(text:_sample));
+          if(context.mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('smartCopiedTemplate'.tr)));},
+          icon:const Icon(Icons.copy),label:Text('smartCopyTemplate'.tr)),
+        const SizedBox(height:12),
+        V2Panel(child:TextField(controller:_csv,enabled:!_busy,minLines:5,maxLines:12,autocorrect:false,enableSuggestions:false,
           onChanged:(_)=>setState((){_preview=null;_message=null;}),
-          decoration:InputDecoration(labelText:'smartCsvInput'.tr,border:const OutlineInputBorder())),
+          decoration:InputDecoration(labelText:'smartCsvInput'.tr))),
         const SizedBox(height:12),
         FilledButton(onPressed:_busy?null:()=>_run('preview'),child:Text('smartPreview'.tr)),
         if(_busy)const LinearProgressIndicator(),
-        if(_message!=null)Padding(padding:const EdgeInsets.all(8),child:Text(_message!,
-          style:TextStyle(color:_failed?Theme.of(context).colorScheme.error:Colors.green.shade700))),
+        if(_message!=null)V2Notice(message:_message!,tone:_failed?V2NoticeTone.danger:V2NoticeTone.success),
         if(_preview!=null)...[
           _previewCard(_preview!),
           if(_preview!['published']!=true&&(_preview!['additions'] as int? ?? 0)>0)
@@ -153,7 +155,7 @@ class _SmartTimetableImportPageState extends State<SmartTimetableImportPage>{
           if(_preview!['published']==true)
             OutlinedButton(onPressed:()=>Navigator.pop(context,true),child:Text('smartReturnClasses'.tr)),
         ],
-      ]))))));
+      ])));
 }
 
 class PrintedTimetablePage extends StatefulWidget{
@@ -205,9 +207,8 @@ class _PrintedTimetablePageState extends State<PrintedTimetablePage>{
     }catch(e){setState(()=>_error=e is FormatException&&e.message.toString().isNotEmpty?e.message.toString():'smartFileError'.tr);}
   }
   @override
-  Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:Text('smartPrintedText'.tr)),body:SafeArea(child:
-    ListView(padding:const EdgeInsets.all(20),children:[
-      Text((widget.documentMode||widget.official?'documentStrictHint':'smartPrintedHint').tr),const SizedBox(height:12),
+  Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:Text('smartPrintedText'.tr)),body:WorkspaceDetailList(maxWidth:760,children:[
+      V2Notice(message:(widget.documentMode||widget.official?'documentStrictHint':'smartPrintedHint').tr),const SizedBox(height:12),
       if(widget.official)Text(widget.initialSchool)else _input(_school,'independentSchool'),_input(_yearInput,'ttAcademicYear'),_input(_semester,'ttSemester'),
       _input(_termStart,'smartTermMonday'),_input(_weeks,'independentWeeks'),_input(_filter,'smartLecturerFilter'),
       if(widget.official)...[
@@ -217,7 +218,7 @@ class _PrintedTimetablePageState extends State<PrintedTimetablePage>{
       ],
       _input(_periods,'smartPeriodMap',lines:8),_input(_raw,'smartPrintedPaste',lines:7),
       CheckboxListTile(value:_confirmed,onChanged:(v)=>setState(()=>_confirmed=v??false),title:Text((widget.documentMode||widget.official?'documentConfirmRanges':'smartConfirmPeriods').tr)),
-      if(_error!=null)Text(_error!,style:TextStyle(color:Theme.of(context).colorScheme.error)),
+      if(_error!=null)V2Notice(message:_error!,tone:V2NoticeTone.danger),
       FilledButton(onPressed:_confirmed?_convert:null,child:Text('smartConvert'.tr)),
-    ])));
+    ]));
 }

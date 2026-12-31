@@ -7,6 +7,9 @@ import 'package:qr_attendly/models/ApiSchedule.dart';
 import 'package:qr_attendly/services/AttendanceContext.dart';
 import 'package:qr_attendly/services/QrApiClient.dart';
 import 'package:qr_attendly/views/shared/AuthShell.dart';
+import 'package:qr_attendly/views/shared/V2Components.dart';
+import 'package:qr_attendly/views/shared/WorkspaceComponents.dart';
+import 'package:qr_attendly/views/shared/WorkspaceLayout.dart';
 
 String _changeError(Object e){
   if(e is QrApiException){
@@ -113,41 +116,46 @@ class _LessonChangePageState extends State<LessonChangePage>{
   }
   @override
   Widget build(BuildContext context){
-    final p=AuthPalette.of(context),target=start;
+    final target=start;
     final format=DateFormat('dd/MM/yyyy HH:mm');
-    return PopScope(canPop:!busy,child:Scaffold(backgroundColor:p.background,
-      appBar:AppBar(title:Text((widget.makeup?'lessonMakeup':'lessonCancel').tr)),
-      body:SafeArea(child:Center(child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:620),
-        child:Form(key:form,child:ListView(padding:const EdgeInsets.all(20),children:[
-          Text(widget.session.title,style:TextStyle(color:p.ink,fontSize:22,fontWeight:FontWeight.w800)),
-          if(widget.session.sectionCode.isNotEmpty)Text(widget.session.sectionCode,style:TextStyle(color:p.muted)),
-          const SizedBox(height:12),
-          Text((widget.makeup?'lessonMakeupInfo':'lessonCancelInfo').tr,style:TextStyle(color:p.muted)),
-          if(widget.makeup)...[
-            const SizedBox(height:12),
-            Text('${'ttSchoolTime'.tr}: ${widget.timeZone}',style:TextStyle(color:p.muted)),
-            OutlinedButton.icon(onPressed:busy||zone==null?null:pickDay,icon:const Icon(Icons.calendar_today),
-              label:Text(day==null?'lessonChangeDate'.tr:DateFormat('dd/MM/yyyy').format(day!))),
-            OutlinedButton.icon(onPressed:busy||zone==null?null:pickTime,icon:const Icon(Icons.schedule),
-              label:Text(time==null?'lessonChangeStart'.tr:time!.format(context))),
-            if(target!=null)Text('${format.format(target)} – ${format.format(target.add(duration))}',style:TextStyle(color:p.ink)),
-            const SizedBox(height:12),
-            TextFormField(controller:room,enabled:!busy,maxLength:120,
-              decoration:InputDecoration(labelText:'ttRoom'.tr,border:const OutlineInputBorder()),
-              validator:(v)=>v==null||v.trim().isEmpty?'lessonChangeRequired'.tr:null),
-          ],
-          const SizedBox(height:12),
-          TextFormField(controller:reason,enabled:!busy,maxLength:300,
-            decoration:InputDecoration(labelText:'lessonChangeReason'.tr,helperText:'lessonChangeSharedReason'.tr,
-              border:const OutlineInputBorder()),
+    final title=(widget.makeup?'lessonMakeup':'lessonCancel').tr;
+    return PopScope(canPop:!busy,child:Scaffold(
+      appBar:AppBar(title:Text(title)),
+      body:Form(key:form,child:WorkspaceDetailList(maxWidth:620,children:[
+        WorkspaceScopeHeader(icon:widget.makeup?Icons.event_available_outlined:Icons.event_busy_outlined,
+          title:widget.session.title,scope:[widget.session.sectionCode,widget.session.room].where((v)=>v.isNotEmpty).join(' · ')),
+        const SizedBox(height:12),
+        V2Notice(message:(widget.makeup?'lessonMakeupInfo':'lessonCancelInfo').tr,
+          tone:widget.makeup?V2NoticeTone.info:V2NoticeTone.warning),
+        const SizedBox(height:16),
+        if(widget.makeup)V2Section(title:'lessonMakeup'.tr,children:[
+          Text('${'ttSchoolTime'.tr}: ${widget.timeZone}',style:Theme.of(context).textTheme.bodySmall),
+          const SizedBox(height:8),
+          OutlinedButton.icon(key:const Key('v2-makeup-date'),onPressed:busy||zone==null?null:pickDay,icon:const Icon(Icons.calendar_today_outlined),
+            label:Text(day==null?'lessonChangeDate'.tr:DateFormat('dd/MM/yyyy').format(day!))),
+          const SizedBox(height:8),
+          OutlinedButton.icon(key:const Key('v2-makeup-time'),onPressed:busy||zone==null?null:pickTime,icon:const Icon(Icons.schedule),
+            label:Text(time==null?'lessonChangeStart'.tr:time!.format(context))),
+          if(target!=null)V2InformationRow(label:'ttTime'.tr,value:'${format.format(target)} – ${format.format(target.add(duration))}'),
+          const SizedBox(height:10),
+          TextFormField(controller:room,enabled:!busy,maxLength:120,
+            decoration:InputDecoration(labelText:'ttRoom'.tr),
+            validator:(v)=>v==null||v.trim().isEmpty?'lessonChangeRequired'.tr:null),
+        ]),
+        V2Section(title:'lessonChangeReason'.tr,children:[
+          TextFormField(controller:reason,enabled:!busy,maxLength:300,minLines:3,maxLines:5,
+            decoration:InputDecoration(labelText:'lessonChangeReason'.tr),
             validator:(v)=>v==null||v.trim().length<3?'lessonChangeRequired'.tr:null),
-          if(widget.makeup&&zone==null)Text('lessonChangeZoneError'.tr,style:const TextStyle(color:Colors.red)),
-          if(error!=null)Text(error!,style:const TextStyle(color:Colors.red)),
-          const SizedBox(height:12),
-          if(busy)const LinearProgressIndicator(),
-          FilledButton(onPressed:busy||(widget.makeup&&zone==null)?null:submit,
-            child:Text('lessonChangeConfirm'.tr)),
-        ])))))));
+          Text('lessonChangeSharedReason'.tr,style:Theme.of(context).textTheme.bodySmall),
+        ]),
+        if(widget.makeup&&zone==null)V2Notice(message:'lessonChangeZoneError'.tr,tone:V2NoticeTone.danger),
+        if(error!=null)V2Notice(message:error!,tone:V2NoticeTone.danger),
+        if(busy)const LinearProgressIndicator(),
+        FilledButton.icon(key:const Key('v2-lesson-change-submit'),
+          onPressed:busy||(widget.makeup&&zone==null)?null:submit,
+          icon:Icon(widget.makeup?Icons.event_available:Icons.event_busy),
+          label:Text('lessonChangeConfirm'.tr)),
+      ]))));
   }
 }
 
@@ -198,19 +206,18 @@ class _LessonChangeAuditPageState extends State<LessonChangeAuditPage>{
           Text(widget.schoolName,style:TextStyle(color:p.accent,fontWeight:FontWeight.w700)),
           Text('apiScheduleDeviceTime'.tr,style:TextStyle(color:p.muted)),
           const SizedBox(height:12),
-          Wrap(spacing:8,runSpacing:4,children:[
-            for(final action in ['all','cancel','makeup'])ChoiceChip(
-              label:Text(action=='all'?(Get.locale?.languageCode=='vi'?'Tất cả':'All'):
-                (action=='makeup'?'lessonMakeup':'lessonCancelled').tr),
-              selected:filter==action,onSelected:(_)=>setState(()=>filter=action)),
+          V2Tabs(tabs:[
+            for(final action in ['all','cancel','makeup'])V2Tab(
+              label:action=='all'?(Get.locale?.languageCode=='vi'?'Tất cả':'All'):
+                (action=='makeup'?'lessonMakeup':'lessonCancelled').tr,
+              selected:filter==action,onTap:busy?null:()=>setState(()=>filter=action)),
           ]),
           if(busy)const LinearProgressIndicator(),
-          if(error!=null)Text(error!,style:const TextStyle(color:Colors.red)),
-          if(rows.isEmpty&&!busy&&error==null)Text('lessonChangeAuditEmpty'.tr),
+          if(error!=null)V2Notice(message:error!,tone:V2NoticeTone.danger),
+          if(rows.isEmpty&&!busy&&error==null)V2DataState(icon:Icons.history,title:'lessonChangeAuditEmpty'.tr),
           if(rows.isNotEmpty&&!rows.any((r)=>filter=='all'||r['action']==filter))
             Text(Get.locale?.languageCode=='vi'?'Không có nhật ký phù hợp trong dữ liệu đã tải.':'No matching entries in loaded data.'),
-          for(final row in rows)if(row['lesson'] is Map&&(filter=='all'||row['action']==filter))Card(child:Padding(padding:const EdgeInsets.all(14),
-            child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+          for(final row in rows)if(row['lesson'] is Map&&(filter=='all'||row['action']==filter))V2Panel(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
               Text((row['action']=='makeup'?'lessonMakeup':'lessonCancelled').tr,
                 style:TextStyle(color:p.accent,fontWeight:FontWeight.w800)),
               Text(row['lesson']['title']?.toString()??''),
@@ -221,7 +228,7 @@ class _LessonChangeAuditPageState extends State<LessonChangeAuditPage>{
               Text('${'lessonChangeReason'.tr}: ${row['reason']??''}'),
               SelectableText('${'lessonChangeActor'.tr}: ${(row['actorName']?.toString()??'').isEmpty?'':row['actorName'].toString()+' · '}${row['actorUid']??''}'),
               Text(timestamp(row['createdAt']),style:TextStyle(color:p.muted)),
-            ]))),
+            ])),
           if(cursor!=null)TextButton(onPressed:busy?null:()=>load(more:true),child:Text('lessonChangeMore'.tr)),
         ])))));
   }

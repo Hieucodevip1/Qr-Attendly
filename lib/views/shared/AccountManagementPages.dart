@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:qr_attendly/views/shared/V2Components.dart';
 import 'package:qr_attendly/views/shared/WorkspaceLayout.dart';
 import 'package:qr_attendly/views/shared/WorkspaceComponents.dart';
 import 'package:qr_attendly/views/shared/SchoolAccountSignIn.dart' show profileText;
@@ -74,10 +75,10 @@ class _AccountLifecyclePageState extends State<AccountLifecyclePage>{
       IconButton(onPressed:_busy?null:()=>_run('status'),icon:const Icon(Icons.refresh),tooltip:'workspaceRefresh'.tr)
     ]),body:WorkspaceDetailList(children:[
       if(_busy)const LinearProgressIndicator(),
-      if(_errorText!=null)Text(_errorText!,style:TextStyle(color:Theme.of(context).colorScheme.error)),
+      if(_errorText!=null)V2Notice(message:_errorText!,tone:V2NoticeTone.danger),
       if(_status!=null)...[
-        Text(_state(status),style:Theme.of(context).textTheme.titleLarge),
-        const SizedBox(height:12),Text('accountDeleteWarning'.tr),
+        V2Panel(child:V2Heading(title:_state(status),leading:const V2IconBox(icon:Icons.manage_accounts_outlined))),
+        const SizedBox(height:12),V2Notice(message:'accountDeleteWarning'.tr,tone:V2NoticeTone.warning),
         if(_status!['requestedAt']!=null)Text('${'accountRequestedAt'.tr}: ${_date(_status!['requestedAt'])}'),
         if(_status!['reviewReason']!=null)Text('${'accountReason'.tr}: ${_status!['reviewReason']}'),
         const SizedBox(height:16),
@@ -130,24 +131,24 @@ class _SchoolMembersPageState extends State<SchoolMembersPage>{
     WorkspaceScopeHeader(icon: Icons.school_outlined, title: widget.schoolName,
       scope: profileText('Quản lý thành viên trong trường', 'School membership management')),
     const SizedBox(height:8),
-    SegmentedButton<bool>(segments:[ButtonSegment(value:false,label:Text('schoolMembersTitle'.tr)),ButtonSegment(value:true,label:Text('memberAudit'.tr))],
-      selected:{_audit},onSelectionChanged:_busy?null:(v){setState(()=>_audit=v.first);_load();}),
+    V2Tabs(tabs:[for(final tab in [(false,'schoolMembersTitle'.tr),(true,'memberAudit'.tr)])
+      V2Tab(label:tab.$2,selected:_audit==tab.$1,onTap:_busy?null:(){if(_audit!=tab.$1){setState(()=>_audit=tab.$1);_load();}})]),
     if(!_audit)...[
       const SizedBox(height:12),
-      Wrap(spacing:8,runSpacing:4,children:[
-        for(final role in ['all','student','lecturer'])ChoiceChip(
-          label:Text(role=='all'?profileText('Tất cả','All'):role=='student'?profileText('Sinh viên','Students'):profileText('Giảng viên','Lecturers')),
-          selected:_roleFilter==role,onSelected:(_)=>setState(()=>_roleFilter=role)),
+      V2Filters(options:[
+        for(final role in ['all','student','lecturer'])V2Tab(
+          label:role=='all'?profileText('Tất cả','All'):role=='student'?profileText('Sinh viên','Students'):profileText('Giảng viên','Lecturers'),
+          selected:_roleFilter==role,onTap:()=>setState(()=>_roleFilter=role)),
       ]),
       const SizedBox(height:8),TextField(onChanged:(v)=>setState(()=>_filter=v.trim().toLowerCase()),
         decoration:InputDecoration(prefixIcon:const Icon(Icons.search),labelText:'memberFilterLoaded'.tr)),
     ],
     if(_busy)const LinearProgressIndicator(),
-    if(_errorText!=null)Text(_errorText!,style:TextStyle(color:Theme.of(context).colorScheme.error)),
+    if(_errorText!=null)V2Notice(message:_errorText!,tone:V2NoticeTone.danger),
     for(final r in _rows.where((v)=>_audit||(_roleFilter=='all'||v['role']==_roleFilter)&&(_filter.isEmpty||'${v['name']} ${v['uid']} ${v['role']}'.toLowerCase().contains(_filter))))
-      Card(child:_audit?ListTile(title:Text('${_state(r['previous'])} → ${_state(r['status'])}'),
+      V2Panel(padding:const EdgeInsets.all(6),child:_audit?ListTile(leading:const V2IconBox(icon:Icons.history_rounded),title:Text('${_state(r['previous'])} → ${_state(r['status'])}'),
         subtitle:Text('${r['targetUid']} · ${r['role']}\n${r['reason']}\n${_date(r['createdAt'])} · ${r['actorUid']}')):
-        ListTile(title:Text((r['name'] as String? ?? '').isEmpty?'${r['uid']}':r['name'] as String),
+        ListTile(leading:const V2IconBox(icon:Icons.person_outline),title:Text((r['name'] as String? ?? '').isEmpty?'${r['uid']}':r['name'] as String),
           subtitle:Text('${r['uid']} · ${(r['role'] as String).tr}\n${_state(r['status'])} · ${r['source']=='school_api'?'schoolApiTitle'.tr:'memberManual'.tr}'
             '${r['accountBlocked']==true?' · ${'accountRestricted'.tr}':''}'),
           trailing:r['uid']==widget.uid?null:PopupMenuButton<String>(enabled:!_busy,onSelected:(action)=>_change(r,action),itemBuilder:(_)=>[
@@ -157,9 +158,9 @@ class _SchoolMembersPageState extends State<SchoolMembersPage>{
           ]))),
     if(!_audit&&_rows.isNotEmpty&&!_rows.any((v)=>(_roleFilter=='all'||v['role']==_roleFilter)&&
       (_filter.isEmpty||'${v['name']} ${v['uid']} ${v['role']}'.toLowerCase().contains(_filter))))
-      Text(profileText('Không có thành viên phù hợp trong dữ liệu đã tải.','No matching members in loaded data.')),
+      V2DataState(icon:Icons.person_search_outlined,title:profileText('Không có thành viên phù hợp trong dữ liệu đã tải.','No matching members in loaded data.')),
     if(_cursor!=null)OutlinedButton(onPressed:_busy?null:()=>_load(more:true),child:Text('accountLoadMore'.tr)),
-    if(!_busy&&_rows.isEmpty&&_errorText==null)Text('accountNoRows'.tr),
+    if(!_busy&&_rows.isEmpty&&_errorText==null)V2DataState(icon:Icons.inbox_outlined,title:'accountNoRows'.tr),
   ]));
 }
 class PlatformAccountsPage extends StatefulWidget{
@@ -232,8 +233,8 @@ class _PlatformAccountsPageState extends State<PlatformAccountsPage>{
       WorkspaceScopeHeader(icon:Icons.admin_panel_settings_outlined,title:_t('Tài khoản toàn hệ thống','Platform accounts'),
         scope:_t('Vai trò đã xác minh · Kiểm soát truy cập','Verified roles · Access control')),
       const SizedBox(height:14),
-      SegmentedButton<bool>(segments:[ButtonSegment(value:false,label:Text('accountDirectory'.tr)),ButtonSegment(value:true,label:Text('accountDeletionRequests'.tr))],
-        selected:{_deletions},onSelectionChanged:_busy?null:(v){setState((){_deletions=v.first;_filterReset();});_load();}),
+      V2Tabs(tabs:[for(final tab in [(false,'accountDirectory'.tr),(true,'accountDeletionRequests'.tr)])
+        V2Tab(label:tab.$2,selected:_deletions==tab.$1,onTap:_busy?null:(){if(_deletions!=tab.$1){setState((){_deletions=tab.$1;_filterReset();});_load();}})]),
       if(!_deletions)...[
         const SizedBox(height:12),
         TextField(controller:_search,enabled:!_busy,onChanged:(_)=>setState((){}),onSubmitted:(_)=>_lookup(),
@@ -245,26 +246,27 @@ class _PlatformAccountsPageState extends State<PlatformAccountsPage>{
           if(_lookupUid!=null)TextButton(onPressed:_busy?null:(){setState(_filterReset);_load();},
             child:Text(_t('Về danh sách','Back to directory'))),
         ]),
-        Wrap(spacing:6,runSpacing:6,children:[
+        V2Filters(options:[
           for(final role in ['all','student','lecturer','school_admin','platform_admin'])
-            FilterChip(label:Text(role=='all'?_t('Tất cả','All'):_roleName(role)),selected:_role==role,
-              onSelected:(_)=>setState(()=>_role=role)),
+            V2Tab(label:role=='all'?_t('Tất cả','All'):_roleName(role),selected:_role==role,
+              onTap:()=>setState(()=>_role=role)),
         ]),
         Text(_t('Bộ lọc áp dụng cho dữ liệu đã tải.','Filters apply to loaded accounts.'),
           style:Theme.of(context).textTheme.bodySmall),
       ],
       if(_busy)const LinearProgressIndicator(),
-      if(_errorText!=null)Text(_errorText!,style:TextStyle(color:Theme.of(context).colorScheme.error)),
+      if(_errorText!=null)V2Notice(message:_errorText!,tone:V2NoticeTone.danger),
       for(final r in rows)
-        Card(child:Padding(padding:const EdgeInsets.all(6),child:ListTile(
-          leading:const Icon(Icons.person_outline_rounded),
+        V2Panel(padding:const EdgeInsets.all(6),child:Padding(padding:const EdgeInsets.all(6),child:ListTile(
+          leading:const V2IconBox(icon:Icons.person_outline_rounded),
           title:Text((r['name'] as String? ?? '').isNotEmpty?r['name'] as String:'${r['uid']}'),
           subtitle:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
             SelectableText('${r['uid']}'),
-            Text('${_state(r['status'])}${r['requestedAt']!=null?' · ${_date(r['requestedAt'])}':''}'),
+            V2Badge(label:_state(r['status'])),
+            if(r['requestedAt']!=null)Text(_date(r['requestedAt'])),
             if(r['authDisabled']==true)Text(_t('Đăng nhập bị vô hiệu hóa','Sign-in disabled')),
             if(!_deletions)Wrap(spacing:4,runSpacing:4,children:[
-              for(final role in _roles(r))Chip(visualDensity:VisualDensity.compact,label:Text(_roleName(role))),
+              for(final role in _roles(r))V2Badge(label:_roleName(role)),
               if(_roles(r).isEmpty||r['rolesComplete']!=true)
                 Text(_t('Vai trò chưa xác minh đầy đủ','Roles not fully verified')),
             ]),
@@ -279,7 +281,7 @@ class _PlatformAccountsPageState extends State<PlatformAccountsPage>{
               ],
             ])))),
       if(_cursor!=null)OutlinedButton(onPressed:_busy?null:()=>_load(more:true),child:Text('accountLoadMore'.tr)),
-      if(!_busy&&rows.isEmpty&&_errorText==null)Text('accountNoRows'.tr),
+      if(!_busy&&rows.isEmpty&&_errorText==null)V2DataState(icon:Icons.inbox_outlined,title:'accountNoRows'.tr),
     ]);
     return widget.embedded?content:Scaffold(appBar:AppBar(title:Text('platformAccountsTitle'.tr)),body:content);
   }

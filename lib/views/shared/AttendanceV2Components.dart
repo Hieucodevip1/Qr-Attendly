@@ -1,5 +1,7 @@
 import 'dart:ui' show FontFeature;
 import 'package:flutter/material.dart';
+import 'package:qr_attendly/config/v2_design.dart';
+import 'package:qr_attendly/views/shared/V2Components.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
 import 'package:qr_flutter/qr_flutter.dart';
@@ -24,7 +26,7 @@ class AttendanceStatusPill extends StatelessWidget{
     final color=workspaceToneColor(context,tone),p=AuthPalette.of(context);
     return Container(padding:const EdgeInsets.symmetric(horizontal:10,vertical:7),
       decoration:BoxDecoration(color:Color.alphaBlend(color.withValues(alpha:.10),p.panel),
-        borderRadius:BorderRadius.circular(20)),
+        borderRadius:BorderRadius.circular(8)),
       child:Row(mainAxisSize:MainAxisSize.min,children:[
         Icon(icon,size:16,color:color),const SizedBox(width:6),
         Flexible(child:Text(label,style:TextStyle(color:color,fontWeight:FontWeight.w700,fontSize:12))),
@@ -131,7 +133,7 @@ class AttendanceScanFrame extends StatelessWidget{
     return LayoutBuilder(builder:(context,bounds){
       final height=(bounds.maxWidth*.98).clamp(210.0,360.0).toDouble();
       final target=(bounds.maxWidth*.68).clamp(96.0,228.0).toDouble();
-      return ClipRRect(borderRadius:BorderRadius.circular(19),child:SizedBox(
+      return ClipRRect(borderRadius:BorderRadius.circular(V2Design.cardRadius),child:SizedBox(
         key:const Key('v2-scan-frame'),height:height,child:Stack(fit:StackFit.expand,children:[
           preview,
           if(!ready)const ColoredBox(color:Colors.black,child:Center(child:CircularProgressIndicator())),
@@ -170,8 +172,7 @@ class AttendanceReceiptCard extends StatelessWidget{
   @override Widget build(BuildContext context){
     final p=AuthPalette.of(context),isLate=receipt.status=='late';
     final tone=isLate?WorkspaceTone.amber:WorkspaceTone.green,color=workspaceToneColor(context,tone);
-    return Container(key:const Key('v2-confirmed-receipt'),padding:const EdgeInsets.all(20),
-      decoration:BoxDecoration(color:p.panel,border:Border.all(color:p.border),borderRadius:BorderRadius.circular(20)),
+    return V2Panel(key:const Key('v2-confirmed-receipt'),padding:const EdgeInsets.all(18),
       child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
         Align(alignment:Alignment.center,child:CircleAvatar(radius:33,backgroundColor:color.withValues(alpha:.13),
           child:Icon(isLate?Icons.schedule:Icons.check_circle_outline,color:color,size:42))),

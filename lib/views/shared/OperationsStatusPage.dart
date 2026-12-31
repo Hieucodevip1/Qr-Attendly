@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:qr_attendly/views/shared/V2Components.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
 import 'package:qr_attendly/models/PlatformOperations.dart';
@@ -31,21 +32,18 @@ class OperationsWorkerCard extends StatelessWidget{
   const OperationsWorkerCard({super.key,required this.worker});
   @override Widget build(BuildContext context){
     final p=AuthPalette.of(context),color=workspaceToneColor(context,operationTone(worker.status));
-    return Container(padding:const EdgeInsets.all(14),decoration:BoxDecoration(
-      color:p.panel,borderRadius:BorderRadius.circular(18),border:Border.all(color:p.border)),
-      child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+    return V2Panel(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
         Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
-          Container(width:40,height:40,decoration:BoxDecoration(color:color.withValues(alpha:.12),borderRadius:BorderRadius.circular(12)),
-            child:Icon(worker.status=='healthy'?Icons.check_circle_outline:Icons.monitor_heart_outlined,color:color)),
+          V2IconBox(icon:worker.status=='healthy'?Icons.check_circle_outline:Icons.monitor_heart_outlined,color:color),
           const SizedBox(width:10),
           Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
             Text('operations_${worker.id}'.tr,style:TextStyle(color:p.ink,fontSize:15,fontWeight:FontWeight.w800)),
-            Text('operations_${worker.status}'.tr,style:TextStyle(color:color,fontWeight:FontWeight.w700,fontSize:12)),
+            V2Badge(label:'operations_${worker.status}'.tr,color:color),
           ])),
         ]),
         const Divider(height:24),
-        Text('${'operationsLastAttempt'.tr}: ${_date(worker.lastAttempt)}',style:TextStyle(color:p.muted)),
-        Text('${'operationsLastSuccess'.tr}: ${_date(worker.lastSuccess)}',style:TextStyle(color:p.muted)),
+        V2InformationRow(label:'operationsLastAttempt'.tr,value:_date(worker.lastAttempt)),
+        V2InformationRow(label:'operationsLastSuccess'.tr,value:_date(worker.lastSuccess)),
         if(worker.failed>0)Text('${'operationsFailed'.tr}: ${worker.failed}',style:TextStyle(color:color)),
         if(worker.truncated)Text('operationsTruncated'.tr,style:TextStyle(color:p.muted)),
         if(worker.configured!=null)Text('${'operationsConfigs'.tr}: ${worker.configured}',style:TextStyle(color:p.muted)),
@@ -96,7 +94,7 @@ class _OperationsStatusPageState extends State<OperationsStatusPage>{
         'Latency is for this request only. p95, success rate and uptime have no telemetry.'),style:TextStyle(color:p.muted,fontSize:12)),
       const SizedBox(height:12),
       if(_busy)const LinearProgressIndicator(),
-      if(_error)Text('operationsLoadError'.tr,style:TextStyle(color:Theme.of(context).colorScheme.error)),
+      if(_error)V2DataState(icon:Icons.cloud_off_outlined,title:'operationsLoadError'.tr,error:true,actionLabel:'workspaceRefresh'.tr,onAction:_busy?null:_load),
       if(data!=null)...[
         WorkspaceScopeHeader(icon:Icons.cloud_done_outlined,title:'operationsReachable'.tr,
           scope:'${'operationsChecked'.tr}: ${_date(data.checkedAt)}'),

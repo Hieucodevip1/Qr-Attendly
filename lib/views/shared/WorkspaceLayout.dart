@@ -36,13 +36,14 @@ class WorkspaceActionGrid extends StatelessWidget {
 /// A responsive page list for detailed profile and management screens.
 class WorkspaceDetailList extends StatelessWidget {
   final List<Widget> children;
-  const WorkspaceDetailList({super.key, required this.children});
+  final double maxWidth;
+  const WorkspaceDetailList({super.key, required this.children,this.maxWidth=1000});
 
   @override
   Widget build(BuildContext context) => SafeArea(
         child: LayoutBuilder(builder: (context, constraints) {
           final padding = WorkspaceLayout.pageInset(constraints.maxWidth);
-          final side = ((constraints.maxWidth - 1000) / 2)
+          final side = ((constraints.maxWidth - maxWidth) / 2)
               .clamp(padding, double.infinity).toDouble();
           return ListView(
             padding: EdgeInsets.fromLTRB(side, WorkspaceLayout.compactOf(context)?10:14, side, 24),

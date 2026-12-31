@@ -6,10 +6,12 @@ import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 import 'package:get_storage/get_storage.dart';
 import 'package:qr_attendly/config/rest_api.dart';
 import 'package:qr_attendly/config/theme.dart';
 import 'package:qr_attendly/controllers/Shared/LocaleController.dart';
+import 'package:qr_attendly/controllers/Shared/ThemeController.dart';
 import 'package:qr_attendly/models/ApiSchedule.dart';
 import 'package:qr_attendly/models/AttendanceAnalytics.dart';
 import 'package:qr_attendly/models/AttendanceSession.dart';
@@ -23,6 +25,12 @@ import 'package:qr_attendly/views/shared/SchoolAttendanceMonitorPage.dart';
 import 'package:qr_attendly/views/shared/SchoolDashboard.dart';
 import 'package:qr_attendly/views/shared/SchoolWeekSchedule.dart';
 import 'package:qr_attendly/views/shared/WorkspaceComponents.dart';
+import 'package:qr_attendly/views/shared/V2AccountSettingsPages.dart';
+import 'package:qr_attendly/views/shared/LessonChangePages.dart';
+import 'package:qr_attendly/views/shared/SmartTimetableImportPage.dart';
+import 'package:qr_attendly/views/shared/IndependentClassesPage.dart';
+import 'package:qr_attendly/views/shared/PasswordUpdateDialog.dart';
+import 'package:qr_attendly/views/shared/V2Components.dart';
 import 'package:qr_attendly/views/shared/WorkspaceLayout.dart';
 
 const capturePreviews = bool.fromEnvironment('QR_CAPTURE_WORKSPACE_PREVIEWS');
@@ -105,6 +113,7 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
       Get.reset();
       Get.put(LocaleController());
+      Get.put(ThemeController()).isDarkMode.value=dark;
       final base = dark ? darkmode : lightmode;
       await tester.pumpWidget(GetMaterialApp(
         translations: AppTranslations(), locale: const Locale('vi', 'VN'),
@@ -188,6 +197,56 @@ void main() {
         expect(find.byKey(const Key('tt-detail-back')), findsOneWidget);
         if (!compact) await snap('$role-lesson-fixture');
       }
+    }
+
+    // Real detail routes with synthetic input, never an authenticated K46 account.
+    for (final compact in [false,true]) {
+      tester.view.physicalSize=compact?const Size(320,700):const Size(390,844);
+      scale=compact?1.15:1;
+      final suffix=compact?'-compact':'';
+      var qiri=true;
+      await mount(V2QiriSettingsPage(enabled:qiri,onChanged:(v)=>qiri=v,onOpen:noop));
+      await snap('qiri-settings$suffix');
+      await tap(const Key('qiri-enabled'));
+      expect(qiri,isFalse);
+      await mount(const V2IdentityCodePage(uid:'synthetic-review-user'));
+      expect(tester.widget<QrImageView>(find.byKey(const Key('v2-personal-qr'))).data,
+        'qrattendly:user:synthetic-review-user');
+      await snap('personal-qr$suffix');
+      await mount(const V2SupportPage());
+      await snap('support$suffix');
+      await mount(V2AccountManagePage(uid:'synthetic-review-user',onProfile:noop,
+        onSecurity:noop,onDeletion:noop,onSignOut:noop));
+      await snap('manage-account$suffix');
+      await mount(const V2AppearancePage());
+      await snap('appearance$suffix');
+      for(final makeup in [false,true]){
+        await mount(LessonChangePage(uid:'',schoolId:'ui-fixture',timeZone:'Asia/Ho_Chi_Minh',
+          session:fixtureSchedule('lecturer').sessions.last,makeup:makeup));
+        await snap('${makeup?'makeup':'lesson-cancel'}$suffix');
+        final submit=find.byKey(const Key('v2-lesson-change-submit'));
+        await tester.scrollUntilVisible(submit,200,scrollable:find.byType(Scrollable).first);
+        await tap(const Key('v2-lesson-change-submit'));
+        expect(find.byType(AlertDialog),findsNothing); // no reason, no submission
+      }
+      await mount(const SmartTimetableImportPage(uid:'',initialSchool:school));
+      await snap('smart-import$suffix');
+      final sample=find.text('smartExample'.tr);
+      await tester.scrollUntilVisible(sample,150,scrollable:find.byType(Scrollable).first);
+      await tester.tap(sample);
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(find.byType(TextField).first,150,scrollable:find.byType(Scrollable).first);
+      final input=tester.widget<TextField>(find.byType(TextField).first);
+      expect(input.controller!.text.split('\n').length,greaterThan(1));
+      expect(tester.takeException(),isNull);
+      await mount(const CreateIndependentClassPage(uid:'',initialSchool:school));
+      await snap('independent-create$suffix');
+      await mount(const JoinIndependentClassPage(uid:''));
+      await snap('independent-join$suffix');
+      await mount(Scaffold(body:Center(child:PasswordUpdateDialog(title:'Đổi mật khẩu',
+        action:'Lưu',needsCurrent:true,submit:(_,__)async{}))));
+      await snap('password-update$suffix');
+      expect(find.byType(V2Heading),findsWidgets);
     }
 
     tester.view.physicalSize = const Size(390, 844);

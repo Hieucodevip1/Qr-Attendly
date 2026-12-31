@@ -270,15 +270,18 @@ class _AttendanceAnalyticsPageState extends State<AttendanceAnalyticsPage>{
   Widget _directoryCard(AuthPalette p,AnalyticsReport report,AnalyticsGroup group){
     final complete=report.complete&&group.totals.unavailable==0;
     final title=group.title.isEmpty?group.courseCode:group.title;
-    return WorkspaceActionCard(
-      key:ValueKey('v2-class-${group.groupId}'),icon:Icons.school_outlined,title:title,
-      description:[
+    return V2Panel(
+      key:ValueKey('v2-class-${group.groupId}'),
+      child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      V2Heading(title:title,leading:const V2IconBox(icon:Icons.school_outlined),subtitle:[
         _groupLabel(group),
         if(complete)'${group.students.length} ${_localized('sinh viên có dữ liệu','students with records')}',
         if(complete)'${'analyticsLessons'.tr}: ${group.totals.lessons}',
         if(!complete)'analyticsDetailIncomplete'.tr,
-      ].where((part)=>part.isNotEmpty).join(' · '),
-      onTap:busy||!report.complete||report.meta==null?null:()=>_openGroup(group));
+      ].where((part)=>part.isNotEmpty).join(' · ')),
+      const SizedBox(height:10),OutlinedButton.icon(icon:const Icon(Icons.arrow_forward_rounded),
+        label:Text('analyticsClassDetail'.tr),onPressed:busy||!report.complete||report.meta==null?null:()=>_openGroup(group)),
+      ]),onTap:busy||!report.complete||report.meta==null?null:()=>_openGroup(group));
   }
   Widget _group(AuthPalette p,AnalyticsReport r,AnalyticsGroup g){
     final t=g.totals,m=r.meta!;
@@ -431,11 +434,12 @@ class _AnalyticsClassPage extends StatelessWidget{
               Text(complete&&group.totals.unavailable==0?
                 '${students.length} ${_localized('sinh viên có dữ liệu','students with records')}':_localized('Danh sách đã tải','Loaded roster'),
                 style:TextStyle(color:p.ink,fontSize:17,fontWeight:FontWeight.w800)),
-              if(!complete||group.totals.unavailable>0)Text('analyticsDetailIncomplete'.tr),
+              if(!complete||group.totals.unavailable>0)V2Notice(message:'analyticsDetailIncomplete'.tr,tone:V2NoticeTone.warning),
             ]));
           final row=students[index-1],rate=complete&&group.totals.unavailable==0?row.rate:null;
           return Padding(padding:const EdgeInsets.only(bottom:10),child:_box(p,Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
             Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
+              const V2IconBox(icon:Icons.person_outline_rounded,size:36),const SizedBox(width:8),
               Expanded(child:Text(row.name.isEmpty?row.uid:row.name,style:TextStyle(color:p.ink,fontWeight:FontWeight.w800))),
               Text(_rate(rate),style:TextStyle(color:p.accent,fontWeight:FontWeight.w800,fontSize:20)),
             ]),

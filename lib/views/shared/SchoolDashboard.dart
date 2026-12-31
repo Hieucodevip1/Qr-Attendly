@@ -2,6 +2,8 @@ import 'package:qr_attendly/views/shared/PersonalExamPage.dart';
 import 'package:qr_attendly/views/shared/ExamCalendarPage.dart';
 import 'package:qr_attendly/views/shared/QiriBubble.dart';
 import 'package:qr_attendly/views/shared/OnboardingGuide.dart';
+import 'package:qr_attendly/views/shared/V2AccountSettingsPages.dart';
+import 'package:qr_attendly/views/shared/AccountManagementPages.dart';
 import 'package:qr_attendly/services/WorkspaceRefresh.dart';
 import 'package:qr_attendly/views/shared/WorkspaceLayout.dart';
 import 'package:qr_attendly/views/shared/WorkspaceComponents.dart';
@@ -767,8 +769,12 @@ class _SchoolDashboardState extends State<SchoolDashboard> with WidgetsBindingOb
         ])),
       ]),
       SizedBox(height: WorkspaceLayout.compactOf(context)?8:12),
-      if(_hasInbox)OutlinedButton.icon(onPressed:()=>_openProfile(UserProfileMode.profile),
-        icon:const Icon(Icons.person_outline),label:Text(profileText('Xem hồ sơ','View profile'))),
+      if(_hasInbox)Wrap(spacing:8,runSpacing:6,children:[
+        OutlinedButton.icon(onPressed:()=>_openProfile(UserProfileMode.profile),
+          icon:const Icon(Icons.person_outline),label:Text(profileText('Xem hồ sơ','View profile'))),
+        OutlinedButton.icon(key:const Key('profile-personal-qr'),onPressed:()=>_openSettingsPage(V2IdentityCodePage(uid:widget.accountUid)),
+          icon:const Icon(Icons.qr_code_2),label:Text(profileText('QR cá nhân','Personal QR'))),
+      ]),
       const Divider(),
       const SizedBox(height: 8),
       Text(widget.schoolName, style: TextStyle(color: p.ink, fontWeight: FontWeight.w700)),
@@ -778,8 +784,10 @@ class _SchoolDashboardState extends State<SchoolDashboard> with WidgetsBindingOb
     ])),
     SizedBox(height: WorkspaceLayout.compactOf(context)?10:14),
     WorkspaceMenuGroup(title:profileText('Tài khoản','Account'),children:[
-      if(_hasInbox)WorkspaceMenuRow(icon:Icons.person_outline,title:profileText('Thông tin cá nhân','Personal profile'),
-        onTap:()=>_openProfile(UserProfileMode.profile)),
+      if(_hasInbox)WorkspaceMenuRow(icon:Icons.manage_accounts_outlined,title:profileText('Quản lý tài khoản','Manage account'),
+        key:const Key('account-manage-v2'),onTap:()=>_openSettingsPage(V2AccountManagePage(uid:widget.accountUid,
+          onProfile:()=>_openProfile(UserProfileMode.profile),onSecurity:()=>_openProfile(UserProfileMode.security),
+          onDeletion:()=>_openSettingsPage(AccountLifecyclePage(uid:widget.accountUid)),onSignOut:widget.onSignOut))),
       WorkspaceMenuRow(key:const Key('account-switch-school'),icon:Icons.swap_horiz_rounded,
         title:'dashboardSwitchSchool'.tr,onTap:widget.onSwitchSchool),
       if(_hasInbox)WorkspaceMenuRow(icon:Icons.shield_outlined,title:profileText('Bảo mật và khôi phục','Security and recovery'),
@@ -789,17 +797,12 @@ class _SchoolDashboardState extends State<SchoolDashboard> with WidgetsBindingOb
     WorkspaceMenuGroup(title:profileText('Cài đặt','Settings'),children:[
       if(_hasInbox)WorkspaceMenuRow(icon:Icons.notifications_outlined,title:profileText('Thông báo và âm thanh','Notifications and sound'),
         onTap:_openNotificationSettings),
-      if(Get.isRegistered<ThemeController>())Obx(()=>SwitchListTile(
-        secondary:const Icon(Icons.dark_mode_outlined),title:Text(profileText('Giao diện tối','Dark mode')),
-        value:Get.find<ThemeController>().isDarkMode.value,onChanged:(_)=>Get.find<ThemeController>().toggleTheme())),
-      if(Get.isRegistered<LocaleController>())Obx(()=>WorkspaceMenuRow(icon:Icons.language_rounded,
-        title:'language'.tr,subtitle:Get.find<LocaleController>().currentLanguageName,
-        onTap:Get.find<LocaleController>().toggleLocale)),
-      if(_qiriAvailable)ExpansionTile(key:const Key('qiri-settings'),leading:const Icon(Icons.support_agent_rounded),
-        title:Text(profileText('Thiết lập QIRI','QIRI settings')),children:[
-          SwitchListTile(key:const Key('qiri-enabled'),title:Text(profileText('Nút nổi QIRI','QIRI floating shortcut')),
-            value:_qiriEnabled,onChanged:_setQiri),
-        ]),
+      if(Get.isRegistered<ThemeController>()||Get.isRegistered<LocaleController>())
+        WorkspaceMenuRow(icon:Icons.palette_outlined,title:profileText('Giao diện và ngôn ngữ','Appearance and language'),
+          onTap:()=>_openSettingsPage(const V2AppearancePage())),
+      if(_qiriAvailable)WorkspaceMenuRow(key:const Key('qiri-settings'),icon:Icons.support_agent_rounded,
+        title:profileText('Thiết lập QIRI','QIRI settings'),
+        onTap:()=>_openSettingsPage(V2QiriSettingsPage(enabled:_qiriEnabled,onChanged:_setQiri,onOpen:_openQiri))),
     ]),
     SizedBox(height: WorkspaceLayout.compactOf(context)?12:16),
     WorkspaceMenuGroup(title:profileText('Hỗ trợ','Support'),children:[
@@ -807,8 +810,8 @@ class _SchoolDashboardState extends State<SchoolDashboard> with WidgetsBindingOb
         onTap:()=>Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>TimetableReviewPage(
           uid:widget.accountUid,schoolId:widget.membership.schoolId,role:widget.membership.role)))),
       WorkspaceMenuRow(icon:Icons.event_busy_outlined,title:(_lecturer?'attLeaveRequests':'dashboardLeave').tr,onTap:_openLeave),
-      WorkspaceMenuRow(icon:Icons.help_outline,title:'onboardingTitle'.tr,
-        onTap:()=>Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>const OnboardingHelpPage()))),
+      WorkspaceMenuRow(icon:Icons.help_outline,title:profileText('Trợ giúp và hỗ trợ','Help and support'),
+        onTap:()=>_openSettingsPage(const V2SupportPage())),
       if(_hasInbox)WorkspaceMenuRow(icon:Icons.notifications_none,title:'dashboardNotifications'.tr,onTap:_openInbox),
     ]),
     const SizedBox(height:12),
@@ -827,6 +830,8 @@ class _SchoolDashboardState extends State<SchoolDashboard> with WidgetsBindingOb
         key: const Key('dashboard-sign-out')),
     ],
   ];
+
+  void _openSettingsPage(Widget page)=>Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>page));
 
   Widget _panel(AuthPalette p, {required Widget child}) => V2Panel(
     padding: EdgeInsets.all(WorkspaceLayout.compactOf(context)?12:V2Design.cardPadding),

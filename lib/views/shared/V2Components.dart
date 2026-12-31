@@ -176,3 +176,82 @@ class V2InformationRow extends StatelessWidget {
     });
   }
 }
+
+/// Section headings remain outside the surface, as in Design Studio V2.
+/// The caller owns the data, field validation and callbacks.
+class V2Section extends StatelessWidget {
+  final String title;
+  final List<Widget> children;
+  final Widget? trailing;
+  const V2Section({super.key, required this.title, required this.children, this.trailing});
+  @override
+  Widget build(BuildContext context) {
+    final p=V2Design.of(context);
+    return Padding(padding:const EdgeInsets.only(bottom:12),child:Column(
+      crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+        Row(children:[
+          Expanded(child:Semantics(header:true,child:Text(title,
+            style:TextStyle(color:p.ink,fontSize:17,fontWeight:FontWeight.w700)))),
+          if(trailing!=null)trailing!,
+        ]),
+        const SizedBox(height:8),
+        V2Panel(child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:children)),
+      ]));
+  }
+}
+
+enum V2NoticeTone { info, success, warning, danger }
+
+/// Compact real feedback, never an additional success or permission grant.
+class V2Notice extends StatelessWidget {
+  final String message;
+  final V2NoticeTone tone;
+  final String? title;
+  const V2Notice({super.key,required this.message,this.tone=V2NoticeTone.info,this.title});
+  @override
+  Widget build(BuildContext context) {
+    final p=V2Design.of(context);
+    final (color,icon)=switch(tone){
+      V2NoticeTone.info=>(p.accent,Icons.info_outline_rounded),
+      V2NoticeTone.success=>(p.success,Icons.check_circle_outline),
+      V2NoticeTone.warning=>(p.warning,Icons.warning_amber_rounded),
+      V2NoticeTone.danger=>(p.danger,Icons.error_outline_rounded),
+    };
+    return Container(padding:const EdgeInsets.all(12),
+      decoration:BoxDecoration(
+        color:Color.alphaBlend(color.withValues(alpha:.08),p.surface),
+        border:Border.all(color:Color.alphaBlend(color.withValues(alpha:.25),p.surface)),
+        borderRadius:BorderRadius.circular(V2Design.controlRadius)),
+      child:Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        Icon(icon,color:color,size:21),const SizedBox(width:10),
+        Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+          if(title!=null)...[
+            Text(title!,style:TextStyle(color:p.ink,fontWeight:FontWeight.w700,fontSize:14)),
+            const SizedBox(height:4),
+          ],
+          Text(message,style:TextStyle(color:p.ink,fontSize:13,height:1.45)),
+        ])),
+      ]));
+  }
+}
+
+/// Responsive mutually exclusive filters. Labels wrap, never scale down or clip.
+class V2Filters extends StatelessWidget {
+  final List<V2Tab> options;
+  const V2Filters({super.key,required this.options});
+  @override
+  Widget build(BuildContext context) {
+    final p=V2Design.of(context);
+    return Wrap(spacing:6,runSpacing:6,children:[
+      for(final option in options)
+        ChoiceChip(key:option.key,label:Text(option.label),selected:option.selected,
+          showCheckmark:false,
+          labelStyle:TextStyle(fontFamily:V2Design.fontFamily,fontSize:12,
+            color:option.selected?p.accent:p.ink,fontWeight:FontWeight.w600),
+          backgroundColor:p.surface,selectedColor:p.accentSoft,
+          side:BorderSide(color:option.selected?p.accent:p.line),
+          padding:const EdgeInsets.symmetric(horizontal:4,vertical:4),
+          onSelected:option.onTap==null?null:(_)=>option.onTap!()),
+    ]);
+  }
+}

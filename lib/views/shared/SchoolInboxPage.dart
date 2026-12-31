@@ -321,7 +321,7 @@ class _SchoolInboxPageState extends State<SchoolInboxPage> with WidgetsBindingOb
           if(showSettings)...[
           if(data!=null)...[
             const SizedBox(height:10),
-            _panel(p,Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+            V2Section(title:(widget.role=='lecturer'?'inboxReminders':'inboxStudentReminders').tr,children:[
               SwitchListTile(key:const Key('inbox-reminders'),contentPadding:EdgeInsets.zero,
                 title:Text((widget.role=='lecturer'?'inboxReminders':'inboxStudentReminders').tr,
                   style:TextStyle(color:p.ink,fontWeight:FontWeight.w700)),
@@ -344,14 +344,14 @@ class _SchoolInboxPageState extends State<SchoolInboxPage> with WidgetsBindingOb
                   value:data.openReminderEnabled,onChanged:disabled?null:_setOpenReminder),
                 Text('inboxClassReminderHint'.tr,style:TextStyle(color:p.muted,fontSize:13)),
               ],
-            ])),
+            ]),
           ],
           const SizedBox(height:10),
           if(WorkspacePush.supported)
-            _panel(p,SwitchListTile(contentPadding:EdgeInsets.zero,
+            V2Section(title:'inboxPush'.tr,children:[SwitchListTile(contentPadding:EdgeInsets.zero,
               title:Text('inboxPush'.tr,style:TextStyle(color:p.ink,fontWeight:FontWeight.w700)),
               subtitle:Text('inboxPushHint'.tr,style:TextStyle(color:p.muted)),
-              value:WorkspacePush.optedIn(widget.uid),onChanged:disabled?null:_setPush))
+              value:WorkspacePush.optedIn(widget.uid),onChanged:disabled?null:_setPush)])
           else if(!RestApiConfig.localDemo)_panel(p,Text('inboxMobileOnly'.tr,style:TextStyle(color:p.muted))),
           if(WorkspacePush.soundSettingsAvailable)...[
             const SizedBox(height:10),_soundPanel(p,disabled),

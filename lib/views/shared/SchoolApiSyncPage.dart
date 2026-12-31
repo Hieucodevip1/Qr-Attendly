@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:qr_attendly/views/shared/V2Components.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
 import 'package:qr_attendly/services/AttendanceContext.dart';
@@ -35,12 +36,7 @@ class _SchoolApiSyncPageState extends State<SchoolApiSyncPage>{
     final parsed=value is String?DateTime.tryParse(value):null;
     return parsed==null?'—':DateFormat('dd/MM/yyyy HH:mm').format(parsed.toLocal());
   }
-  Widget _row(String label,Object? value)=>Padding(padding:const EdgeInsets.symmetric(vertical:6),
-    child:Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
-      Expanded(child:Text(label.tr)),
-      const SizedBox(width:12),
-      Flexible(child:Text('${value??'—'}',textAlign:TextAlign.end,style:const TextStyle(fontWeight:FontWeight.w600))),
-    ]));
+  Widget _row(String label,Object? value)=>V2InformationRow(label:label.tr,value:'${value??'—'}');
   String _state(Object? s)=>({
     'unconfigured':'schoolApiUnconfigured','running':'schoolApiRunning','success':'schoolApiSuccess','error':'schoolApiError'
   }[s]??'schoolApiUnconfigured').tr;
@@ -61,7 +57,7 @@ class _SchoolApiSyncPageState extends State<SchoolApiSyncPage>{
         WorkspaceScopeHeader(icon:Icons.cloud_sync_outlined,title:widget.schoolName,scope:'schoolApiTitle'.tr),
         const SizedBox(height:8),Text('schoolApiIntro'.tr),
         if(_busy)const Padding(padding:EdgeInsets.symmetric(vertical:16),child:LinearProgressIndicator()),
-        if(_error!=null)Text(_error!,style:TextStyle(color:colors.error)),
+        if(_error!=null)V2DataState(icon:Icons.cloud_off_outlined,title:_error!,error:true,actionLabel:'workspaceRefresh'.tr,onAction:_busy?null:()=>_load()),
         if(status!=null)...[
           const SizedBox(height:16),
           if(configured)...[
@@ -76,9 +72,9 @@ class _SchoolApiSyncPageState extends State<SchoolApiSyncPage>{
             ]),
             const SizedBox(height:12),
           ],
-          Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-            Row(children:[Icon(configured?Icons.cloud_done_outlined:Icons.cloud_off_outlined,color:colors.primary),
-              const SizedBox(width:8),Expanded(child:Text(_state(status['status']),style:Theme.of(context).textTheme.titleMedium))]),
+          V2Panel(child:Padding(padding:const EdgeInsets.all(4),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+            V2Heading(title:'schoolApiTitle'.tr,leading:V2IconBox(icon:configured?Icons.cloud_done_outlined:Icons.cloud_off_outlined),
+              subtitle:_state(status['status'])),
             if(configured)...[
               const Divider(),
               _row('schoolApiLastSuccess',_date(status['lastSuccessAt'])),
@@ -96,8 +92,8 @@ class _SchoolApiSyncPageState extends State<SchoolApiSyncPage>{
             ]else Padding(padding:const EdgeInsets.only(top:12),child:Text('schoolApiSetupHint'.tr)),
           ]))),
           if(delivery is Map)...[
-            Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-              Text('schoolApiAttendanceDelivery'.tr,style:Theme.of(context).textTheme.titleMedium),
+            V2Panel(child:Padding(padding:const EdgeInsets.all(4),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+              V2Heading(title:'schoolApiAttendanceDelivery'.tr,leading:const V2IconBox(icon:Icons.assignment_turned_in_outlined)),
               if(delivery['enabled']!=true)Text('schoolApiAttendancePaused'.tr),
               _row('schoolApiAttendanceLastSuccess',_date(delivery['lastSuccessAt'])),
               if(delivery['pending']==true)Text('schoolApiAttendancePending'.tr),
@@ -108,7 +104,7 @@ class _SchoolApiSyncPageState extends State<SchoolApiSyncPage>{
           ],
           if(configured)FilledButton.icon(onPressed:_busy||status['requestPending']==true?null:()=>_load(request:true),
             icon:const Icon(Icons.sync_rounded),label:Text('schoolApiRequest'.tr)),
-          const SizedBox(height:12),Text('schoolApiCredentialHint'.tr,style:Theme.of(context).textTheme.bodySmall),
+          const SizedBox(height:12),V2Notice(message:'schoolApiCredentialHint'.tr),
         ]
       ])))));
   }

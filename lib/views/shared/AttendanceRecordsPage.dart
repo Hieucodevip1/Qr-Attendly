@@ -1,6 +1,8 @@
 import 'package:qr_attendly/services/WorkspaceRefresh.dart';
 import 'package:qr_attendly/models/IndependentTerm.dart';
 import 'package:flutter/material.dart';
+import 'package:qr_attendly/views/shared/V2Components.dart';
+import 'package:qr_attendly/config/v2_design.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
 import 'package:timezone/data/latest.dart' as tzdata;
@@ -27,9 +29,7 @@ String _date(DateTime value,String zone) {
   try{return DateFormat('dd/MM HH:mm').format(tz.TZDateTime.from(value,tz.getLocation(zone)));}
   catch(_){return DateFormat('dd/MM HH:mm').format(value.toUtc());}
 }
-Widget _panel(AuthPalette p,Widget child)=>Container(
-  padding:const EdgeInsets.all(15),decoration:BoxDecoration(color:p.panel,
-    border:Border.all(color:p.border),borderRadius:BorderRadius.circular(18)),child:child);
+Widget _panel(AuthPalette p,Widget child)=>V2Panel(child:child);
 Widget _chip(String status) => Builder(builder:(context){
   final tone=switch(status){
     'present'=>WorkspaceTone.green,'late'=>WorkspaceTone.amber,
@@ -37,9 +37,7 @@ Widget _chip(String status) => Builder(builder:(context){
     _=>WorkspaceTone.neutral,
   };
   final color=workspaceToneColor(context,tone);
-  return Container(padding:const EdgeInsets.symmetric(horizontal:9,vertical:5),
-    decoration:BoxDecoration(color:color.withValues(alpha:.12),borderRadius:BorderRadius.circular(12)),
-    child:Text(_status(status),style:TextStyle(color:color,fontWeight:FontWeight.w700,fontSize:12)));
+  return V2Badge(label:_status(status),color:color);
 });
 Widget _counts(AuthPalette p,Map<String,int> counts)=>Wrap(spacing:9,runSpacing:9,children:[
   for(final status in AttendanceRecord.statuses)
@@ -61,7 +59,7 @@ Widget _summary(AuthPalette p,AttendanceWeek data) {
   final student=data.role=='student',counts=data.counts,rate=attendanceRate(counts);
   final total=counts['present']!+counts['late']!+counts['absent']!;
   return Container(padding:const EdgeInsets.all(20),decoration:BoxDecoration(
-    color:p.button,borderRadius:BorderRadius.circular(22)),child:Column(
+    color:p.button,borderRadius:BorderRadius.circular(V2Design.cardRadius)),child:Column(
     crossAxisAlignment:CrossAxisAlignment.start,children:[
       Text((student?'recWeekRate':'recWeekLessons').tr,style:const TextStyle(color:Colors.white)),
       const SizedBox(height:8),
@@ -326,16 +324,16 @@ class _AttendanceLessonRecordsPageState extends State<AttendanceLessonRecordsPag
                   decoration:InputDecoration(prefixIcon:const Icon(Icons.search),
                     labelText:attendanceUiText('Tìm sinh viên','Find student'),border:const OutlineInputBorder())),
                 const SizedBox(height:10),
-                Wrap(spacing:8,runSpacing:4,children:[
+                V2Filters(options:[
                   for(final status in ['all',...AttendanceRecord.statuses])
-                    ChoiceChip(key:ValueKey('v2-roster-filter-$status'),
-                      label:Text(status=='all'?'recAll'.tr:_status(status)),selected:_filter==status,
-                      onSelected:(_)=>setState(()=>_filter=status)),
+                    V2Tab(key:ValueKey('v2-roster-filter-$status'),
+                      label:status=='all'?'recAll'.tr:_status(status),selected:_filter==status,
+                      onTap:_saving?null:()=>setState(()=>_filter=status)),
                 ]),
                 Align(alignment:Alignment.centerRight,child:TextButton.icon(onPressed:_saving?null:_refresh,
                   icon:const Icon(Icons.refresh),label:Text('workspaceRefresh'.tr))),
-                if(rows.isEmpty)_panel(p,Text(_query.isEmpty?'recEmptyRoster'.tr:
-                  attendanceUiText('Không tìm thấy sinh viên phù hợp','No matching students'))),
+                if(rows.isEmpty)V2DataState(icon:Icons.groups_outlined,title:_query.isEmpty?'recEmptyRoster'.tr:
+                  attendanceUiText('Không tìm thấy sinh viên phù hợp','No matching students')),
               ]))),
               SliverPadding(padding:const EdgeInsets.fromLTRB(18,0,18,18),sliver:SliverList(delegate:SliverChildBuilderDelegate(
                 (context,index){
@@ -343,11 +341,10 @@ class _AttendanceLessonRecordsPageState extends State<AttendanceLessonRecordsPag
                   return Padding(padding:const EdgeInsets.only(bottom:9),
                     child:_panel(p,Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
                       Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
-                        CircleAvatar(backgroundColor:p.accentSoft,foregroundColor:p.accent,
-                          child:const Icon(Icons.person_outline)),
+                        const V2IconBox(icon:Icons.person_outline,size:42),
                         const SizedBox(width:10),
                         Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-                          Text(display,style:TextStyle(color:p.ink,fontWeight:FontWeight.w800)),
+                          Text(display,style:TextStyle(color:p.ink,fontWeight:FontWeight.w700,fontSize:15)),
                           const SizedBox(height:6),
                           Wrap(spacing:8,runSpacing:5,crossAxisAlignment:WrapCrossAlignment.center,children:[
                             _chip(row.record.status),

@@ -1,5 +1,6 @@
 import 'dart:math';
 import 'package:flutter/material.dart';
+import 'package:qr_attendly/views/shared/V2Components.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
@@ -102,7 +103,8 @@ class _CreateIndependentClassPageState extends State<CreateIndependentClassPage>
     appBar:AppBar(title:Text('independentCreate'.tr)),
     body:SafeArea(child:Center(child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:620),
       child:Form(key:_form,child:ListView(padding:const EdgeInsets.all(20),children:[
-        Text('independentDisclaimer'.tr),const SizedBox(height:16),
+        V2Notice(message:'independentDisclaimer'.tr),const SizedBox(height:16),
+        V2Section(title:'independentTitle'.tr,children:[
         _field(_school,'independentSchool',120,optional:true),
         _field(_title,'independentTitle',180),_field(_course,'ttCourseCode',80),
         _field(_section,'ttSectionCode',80),
@@ -118,8 +120,10 @@ class _CreateIndependentClassPageState extends State<CreateIndependentClassPage>
         _field(_weeks,'independentWeeks',2,numeric:true,validate:(v){
           final n=int.tryParse(v);return n!=null&&n>=1&&n<=24?null:'independentWeeksHint'.tr;
         }),
-        Text('independentMeetingHint'.tr),const SizedBox(height:10),
-        for(final m in _meetings) Card(key:ObjectKey(m),child:Padding(padding:const EdgeInsets.all(12),child:Column(
+         ]),
+        V2Heading(title:'independentMeeting'.tr,leading:const V2IconBox(icon:Icons.calendar_month_outlined)),
+        const SizedBox(height:8),Text('independentMeetingHint'.tr),const SizedBox(height:10),
+        for(final m in _meetings) V2Panel(key:ObjectKey(m),child:Padding(padding:const EdgeInsets.all(4),child:Column(
           crossAxisAlignment:CrossAxisAlignment.stretch,children:[
             Row(children:[
               Expanded(child:Text('${'independentMeeting'.tr} ${_meetings.indexOf(m)+1}',
@@ -143,7 +147,7 @@ class _CreateIndependentClassPageState extends State<CreateIndependentClassPage>
           ]))),
         if(_meetings.length<3)TextButton.icon(onPressed:_busy?null:()=>setState(()=>
           _meetings.add(_Meeting(_meetings.first.date))),icon:const Icon(Icons.add),label:Text('independentAddMeeting'.tr)),
-        if(_message!=null)Text(_message!,style:TextStyle(color:Theme.of(context).colorScheme.error)),
+        if(_message!=null)V2Notice(message:_message!,tone:V2NoticeTone.danger),
         const SizedBox(height:12),
         FilledButton(onPressed:_busy?null:_save,child:Text(_busy?'independentWorking'.tr:'independentCreate'.tr)),
       ])))))));
@@ -189,15 +193,17 @@ class _JoinIndependentClassPageState extends State<JoinIndependentClassPage>{
   Widget build(BuildContext context)=>PopScope(canPop:!_busy,child:Scaffold(
     appBar:AppBar(title:Text('independentJoin'.tr)),body:SafeArea(child:ListView(
       padding:const EdgeInsets.all(20),children:[
-        Text('independentJoinHint'.tr),const SizedBox(height:16),
+        V2Notice(message:'independentJoinHint'.tr),const SizedBox(height:16),
+        V2Section(title:'independentCode'.tr,children:[
         TextField(controller:_code,enabled:!_busy,autocorrect:false,enableSuggestions:false,
           onChanged:(_)=>setState((){_preview=null;_previewCode=null;_errorMessage=null;}),
           decoration:InputDecoration(labelText:'independentCode'.tr,border:const OutlineInputBorder())),
         const SizedBox(height:12),
         OutlinedButton.icon(onPressed:_busy?null:_scan,icon:const Icon(Icons.qr_code_scanner),label:Text('independentScan'.tr)),
-        if(_errorMessage!=null)Text(_errorMessage!,style:TextStyle(color:Theme.of(context).colorScheme.error)),
+         ]),
+        if(_errorMessage!=null)V2Notice(message:_errorMessage!,tone:V2NoticeTone.danger),
         const SizedBox(height:12),
-        if(_preview!=null)Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(
+        if(_preview!=null)V2Panel(child:Padding(padding:const EdgeInsets.all(4),child:Column(
           crossAxisAlignment:CrossAxisAlignment.start,children:[
             Text('smartConfirmClass'.tr,style:Theme.of(context).textTheme.titleLarge),
             Text(_preview!['title'].toString()),
@@ -265,20 +271,17 @@ class _IndependentInvitePageState extends State<IndependentInvitePage>{
     body:SafeArea(child:FutureBuilder<Map<String,dynamic>>(future:_future,builder:(context,snapshot){
       if(snapshot.connectionState!=ConnectionState.done)return const Center(child:CircularProgressIndicator());
       final d=snapshot.data;
-      if(snapshot.hasError||d==null)return Center(child:Column(mainAxisSize:MainAxisSize.min,children:[
-        Text(_error(snapshot.error??const FormatException())),
-        TextButton(onPressed:()=>_refresh('invite'),child:Text('workspaceRefresh'.tr))
-      ]));
+      if(snapshot.hasError||d==null)return Center(child:V2DataState(icon:Icons.cloud_off_outlined,title:_error(snapshot.error??const FormatException()),error:true,actionLabel:'workspaceRefresh'.tr,onAction:()=>_refresh('invite')));
       final code=d['code'] as String?,archived=d['archived']==true;
       final expiry=DateTime.tryParse(d['expiresAt']?.toString()??'');
       return ListView(padding:const EdgeInsets.all(20),children:[
-        Text(d['title']?.toString()??'',style:Theme.of(context).textTheme.titleLarge),
-        Text('${'independentEnrollment'.tr}: ${d['studentCount']} / 120'),
+        V2Panel(child:V2Heading(title:d['title']?.toString()??'',leading:const V2IconBox(icon:Icons.groups_outlined),
+          subtitle:'${'independentEnrollment'.tr}: ${d['studentCount']} / 120')),
         const SizedBox(height:16),
-        if(archived)Text('independentArchived'.tr)
+        if(archived)V2Notice(message:'independentArchived'.tr,tone:V2NoticeTone.warning)
         else ...[
           if(code!=null)...[
-            Center(child:QrImageView(data:code,size:220,backgroundColor:Colors.white)),
+            V2Panel(child:Center(child:QrImageView(data:code,size:200,backgroundColor:Colors.white))),
             const SizedBox(height:12),SelectableText(code,textAlign:TextAlign.center),
             TextButton.icon(onPressed:() async{
               await Clipboard.setData(ClipboardData(text:code));

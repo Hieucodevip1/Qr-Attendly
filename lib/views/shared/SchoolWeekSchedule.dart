@@ -734,8 +734,8 @@ class _SchoolSessionDetailState extends State<SchoolSessionDetail> {
       ],
     ]);
     return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(color: p.button, borderRadius: BorderRadius.circular(23)),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(color: p.button, borderRadius: BorderRadius.circular(V2Design.cardRadius)),
       child: LayoutBuilder(builder: (context, constraints) {
         final action=widget.archived?Text('independentArchived'.tr,style:const TextStyle(color:Colors.white70)):_session.cancelled?Text('lessonNoAttendance'.tr,style:const TextStyle(color:Colors.white70)):
           _lecturer?_lecturerAction(p):_studentAction(p);
@@ -760,13 +760,7 @@ class _SchoolSessionDetailState extends State<SchoolSessionDetail> {
     if(mounted&&changed==true)Navigator.of(context).pop();
   }
 
-  Widget _field(AuthPalette p, String label, String value) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 7),
-    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text(label, style: TextStyle(color: p.muted, fontSize: 12)),
-      const SizedBox(height: 4), SelectableText(value.isEmpty ? '—' : value,
-        style: TextStyle(color: p.ink, fontSize: 15, fontWeight: FontWeight.w600)),
-    ]));
+  Widget _field(AuthPalette p,String label,String value)=>V2InformationRow(label:label,value:value);
 
   @override
   Widget build(BuildContext context) {
@@ -805,9 +799,7 @@ class _SchoolSessionDetailState extends State<SchoolSessionDetail> {
               lessonId:_session.id,service:SchoolInboxService(uid:widget.accountUid,schoolId:widget.schoolId,role:widget.role)),
           ],
           const SizedBox(height: 12),
-          Container(padding: const EdgeInsets.all(17), decoration: BoxDecoration(color: p.panel,
-            border: Border.all(color: p.border), borderRadius: BorderRadius.circular(18)),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          V2Section(title:'ttDetail'.tr,children:[
               _field(p, 'ttTime'.tr, '${full.format(widget.start)} – ${full.format(widget.end)}'),
               Text(widget.timeLabel, style: TextStyle(color: p.muted, fontSize: 12)),
               _field(p, 'ttRoom'.tr, _session.room),
@@ -822,7 +814,7 @@ class _SchoolSessionDetailState extends State<SchoolSessionDetail> {
               _field(p, 'ttAcademicYear'.tr, _session.academicYear),
               _field(p, 'ttSemester'.tr, _session.semester),
               _field(p, 'ttAcademicWeek'.tr, _session.academicWeek?.toString() ?? ''),
-            ])),
+            ]),
           if (!_session.cancelled && _lecturer && _connected) ...[
             const SizedBox(height:12),
             FilledButton.icon(key:const Key('rec-from-lesson'),
