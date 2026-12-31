@@ -14,6 +14,7 @@ class FakeScanPermissions extends AttendanceScanPermissions{
   final bool android;
   FakeScanPermissions({this.cameraError,this.locationError,this.android=true});
   @override bool get supportsCamera=>true;
+  @override Future<bool> alreadyGranted()async=>false;
   @override bool get nativeCameraPermission=>android;
   @override Future<void> camera()async{
     calls.add('camera');
@@ -29,10 +30,13 @@ Widget app(AttendanceStudentPage page)=>GetMaterialApp(translations:AppTranslati
   home:Scaffold(body:Builder(builder:(context)=>TextButton(
     onPressed:()=>Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>page)),
     child:const Text('Open scan')))));
+final permissionDialog=find.byKey(const Key('v2-scan-permission-allow'));
 Future<void> open(WidgetTester tester,AttendanceStudentPage page)async{
   await tester.pumpWidget(app(page));
   await tester.tap(find.text('Open scan'));
   await tester.pumpAndSettle();
+  expect(permissionDialog,findsOneWidget);
+  await tester.tap(permissionDialog);await tester.pumpAndSettle();
 }
 AttendanceCheckIn receipt()=>AttendanceCheckIn(lessonId:'lesson',lessonTitle:'Synthetic lesson',sessionId:'session',
   status:'present',recordedAt:DateTime.utc(2026,12,30),alreadyRecorded:false);
@@ -42,6 +46,17 @@ void main(){
     for(final bad in ['qra1.test',qr+'\n',qr.replaceFirst('a','A'),qr.replaceFirst('.123.','.nan.'),'']){
       expect(validAttendanceQr(bad),isFalse);
     }
+  });
+  testWidgets('declining the V2 permission explanation calls no device permission or API',(tester)async{
+    final perms=FakeScanPermissions();
+    await tester.pumpWidget(app(AttendanceStudentPage(uid:'fixture',schoolId:'fixture',permissions:perms,
+      previewBuilder:(_,__,___)=>throw StateError('No preview before consent'),
+      submitForTest:(_,__,___)async=>throw StateError('No check-in before consent'))));
+    await tester.tap(find.text('Open scan'));await tester.pumpAndSettle();
+    expect(perms.calls,isEmpty);
+    await tester.tap(find.byKey(const Key('v2-scan-permission-deny')));await tester.pumpAndSettle();
+    expect(find.text('Open scan'),findsOneWidget);expect(perms.calls,isEmpty);
+    await tester.pumpWidget(const SizedBox.shrink());await tester.pumpAndSettle();Get.reset();
   });
   for(final failure in ['CAMERA_DENIED','CAMERA_PERMANENTLY_DENIED','LOCATION_DENIED','LOCATION_PERMANENTLY_DENIED']){
     testWidgets('permission refusal returns to previous action: $failure',(tester)async{
@@ -83,7 +98,8 @@ void main(){
     await tester.pumpWidget(app(AttendanceStudentPage(uid:'fixture',schoolId:'fixture',permissions:perms,
       previewBuilder:(code,error,onReady){capture=code;ready=onReady;return const SizedBox();},
       submitForTest:(_,__,___)async{submissions++;return receipt();})));
-    await tester.tap(find.text('Open scan'));await tester.pump();await tester.pump(const Duration(milliseconds:500));await tester.pump();
+    await tester.tap(find.text('Open scan'));await tester.pumpAndSettle();
+    await tester.tap(permissionDialog);await tester.pump();await tester.pump(const Duration(milliseconds:500));await tester.pump();
     expect(perms.calls,['camera']);expect(capture,isNotNull);
     capture!(qr);await tester.pump();expect(submissions,0);
     ready!();await tester.pumpAndSettle();expect(perms.calls,['camera','location']);

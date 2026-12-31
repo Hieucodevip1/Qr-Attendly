@@ -12,6 +12,17 @@ class AttendanceScanPermissions {
   bool get supportsCamera=>kIsWeb||[TargetPlatform.android,TargetPlatform.iOS,
     TargetPlatform.macOS].contains(defaultTargetPlatform);
 
+  /// Unknown browser/plugin state is deliberately treated as needing explanation.
+  Future<bool> alreadyGranted() async {
+    if(!nativeCameraPermission)return false;
+    try{
+      final camera=await Permission.camera.status;
+      final location=await Geolocator.checkPermission();
+      return camera.isGranted&&await Geolocator.isLocationServiceEnabled()&&
+        (location==LocationPermission.whileInUse||location==LocationPermission.always);
+    }catch(_){return false;}
+  }
+
   Future<void> camera() async {
     if(!supportsCamera)throw const QrApiException('CAMERA_UNAVAILABLE');
     // Browser/iOS/macOS camera permission is managed by MobileScanner itself.

@@ -19,29 +19,34 @@ import 'package:qr_attendly/views/shared/AuthSchoolPicker.dart';
 import 'package:qr_attendly/views/shared/PhoneAccountRecovery.dart';
 import 'package:qr_attendly/views/shared/InitialDemoPasswordPage.dart';
 import 'package:qr_attendly/views/shared/SchoolAccountSignIn.dart';
+import 'package:qr_attendly/views/shared/V2HomeComponents.dart';
+import 'package:qr_attendly/views/shared/RecoverPasswordPage.dart';
 
 Map<String,dynamic> _map(dynamic v)=>v is Map?Map<String,dynamic>.from(v):{};
 List<Map<String,dynamic>> _maps(dynamic v)=>v is List?v.whereType<Map>().map((m)=>Map<String,dynamic>.from(m)).toList():[];
 String _label(String key)=>({
  'displayName':profileText('Họ và tên','Full name'),'memberCode':profileText('Mã sinh viên / giảng viên','Member ID'),
- 'contactEmail':profileText('Email liên hệ (tự khai)','Contact email (self-reported)'),
- 'contactPhone':profileText('Số điện thoại liên hệ (tự khai)','Contact phone (self-reported)'),
+ 'contactEmail':profileText('Email cá nhân','Personal email'),
+ 'contactPhone':profileText('Số điện thoại','Phone number'),
  'faculty':profileText('Khoa / bộ môn','Faculty / department'),'major':profileText('Ngành','Major'),
  'classCode':profileText('Lớp','Class'),'cohort':profileText('Khóa','Cohort'),'trainingMode':profileText('Hình thức đào tạo','Training mode'),
  'degree':profileText('Học vị','Degree'),'academicRank':profileText('Học hàm','Academic rank'),
  'employmentType':profileText('Hình thức công tác','Employment type'),
 })[key]??key;
 
-enum UserProfileMode { combined, profile, security }
+enum UserProfileMode { combined, profile, security, password, recovery, affiliations }
 
 class UserProfilePage extends StatefulWidget{
  final String uid;
  final UserProfileMode mode;
- const UserProfilePage({super.key,required this.uid,this.mode=UserProfileMode.combined});
+ final String? schoolId,role;
+ final Widget? bottomNavigationBar;
+ final ValueChanged<String>? onDisplayNameChanged;
+ const UserProfilePage({super.key,required this.uid,this.mode=UserProfileMode.combined,this.schoolId,this.role,this.bottomNavigationBar,this.onDisplayNameChanged});
  @override State<UserProfilePage> createState()=>_UserProfilePageState();
 }
 class _UserProfilePageState extends State<UserProfilePage>{
- Map<String,dynamic>? _data;bool _busy=false,_messageSuccess=false;String _error='';
+ Map<String,dynamic>? _data;bool _busy=false,_messageSuccess=false,_passwordOpened=false;String _error='';
  final _name=TextEditingController(),_email=TextEditingController(),_phone=TextEditingController();
  List<Map<String,dynamic>> _affiliations=[];
  @override void initState(){super.initState();_load();}
@@ -62,6 +67,14 @@ class _UserProfilePageState extends State<UserProfilePage>{
      });
    }catch(_){_message(profileText('Không tải được hồ sơ.','Unable to load profile.'));}
    finally{client?.close();if(mounted)setState(()=>_busy=false);}
+   if(mounted&&widget.mode==UserProfileMode.password&&_data!=null&&!_passwordOpened){
+     _passwordOpened=true;
+     WidgetsBinding.instance.addPostFrameCallback((_)async{
+       if(!mounted||ModalRoute.of(context)?.isCurrent!=true)return;
+       await _password();
+       if(mounted&&ModalRoute.of(context)?.isCurrent==true&&_error.isEmpty)Navigator.of(context).pop();
+     });
+   }
  }
  Future<bool> _save()async{
    if(_busy)return false;
@@ -72,7 +85,7 @@ class _UserProfilePageState extends State<UserProfilePage>{
      final result=await client.profile(changes:{'displayName':_name.text.trim(),'contactEmail':_email.text.trim(),'contactPhone':_phone.text.trim(),
        'affiliations':_affiliations,'onboardingComplete':true});
      requireAttendanceAccount(widget.uid);
-     if(mounted)setState((){_data=result;_messageSuccess=true;_error=profileText('Đã lưu hồ sơ.','Profile saved.');});
+     if(mounted){setState((){_data=result;_messageSuccess=true;_error=profileText('Đã lưu hồ sơ.','Profile saved.');});widget.onDisplayNameChanged?.call(_name.text.trim());}
      return true;
    }catch(_){_message(profileText('Không lưu được. Kiểm tra thông tin.','Unable to save. Check the fields.'));return false;}
    finally{client?.close();if(mounted)setState(()=>_busy=false);}
@@ -82,7 +95,7 @@ class _UserProfilePageState extends State<UserProfilePage>{
    final edited=await showModalBottomSheet<Map<String,String>>(context:context,
      isScrollControlled:true,showDragHandle:true,useSafeArea:true,
      builder:(_)=>_ContactSheet(initial:{
-       'displayName':_name.text,'contactEmail':_email.text,'contactPhone':_phone.text,
+       'displayName':_name.text,'contactPhone':_phone.text,'contactEmail':_email.text,
      }));
    if(!mounted||edited==null)return;
    final previous=[_name.text,_email.text,_phone.text];
@@ -137,9 +150,8 @@ class _UserProfilePageState extends State<UserProfilePage>{
    if(current==null||current.uid!=widget.uid||!current.providerData.any((p)=>p.providerId=='password')||current.email==null){
      _message('authPasswordUnavailable'.tr);return;
    }
-   final changed=await showDialog<bool>(context:context,barrierDismissible:false,
-     builder:(_)=>PasswordUpdateDialog(
-       title:'authChangePassword'.tr,action:'authChangePassword'.tr,needsCurrent:true,
+   final changed=await Navigator.of(context).push<bool>(MaterialPageRoute(builder:(_)=>PasswordUpdateDialog(
+       title:profileText('Đổi mật khẩu','Change password'),action:profileText('Lưu thay đổi','Save changes'),needsCurrent:true,fullPage:true,bottomNavigationBar:widget.bottomNavigationBar,
        submit:(old,next)async{
          requireAttendanceAccount(widget.uid);
          final result=await current.reauthenticateWithCredential(
@@ -149,7 +161,7 @@ class _UserProfilePageState extends State<UserProfilePage>{
          await current.updatePassword(next);
          requireAttendanceAccount(widget.uid);
        },
-     ));
+     )));
    if(mounted&&changed==true)_message('authPasswordChanged'.tr,success:true);
  }
  Future<void> _linkGoogle()async{
@@ -189,121 +201,159 @@ class _UserProfilePageState extends State<UserProfilePage>{
    final result=await Navigator.of(context).push<bool>(MaterialPageRoute(builder:(_)=>PhoneAccountRecovery(linkUid:widget.uid)));
    if(result==true&&mounted)await _load();
  }
+ String _value(Object? value){
+   final text=(value??'').toString().trim();
+   return text.isEmpty?profileText('Chưa cung cấp','Not provided'):text;
+ }
+ String _personalLabel(String key)=>key=='displayName'?profileText('Tên hiển thị','Display name'):_label(key);
+ Future<void> _password()async{
+   final data=_data;
+   if(data==null||_busy)return;
+   if(data['initialPasswordPending']==true&&RestApiConfig.localDemo){
+     await Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>InitialDemoPasswordPage(uid:widget.uid,
+       minimumLength:demoInitialPasswordMinimum(data['initialPasswordMinLength'],localDemo:RestApiConfig.localDemo),
+       canDefer:data['canDeferPassword']==true,bottomNavigationBar:widget.bottomNavigationBar)));
+   }else{await _changePassword();}
+ }
+ void _recover(){
+   Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>const RecoverPasswordPage()));
+ }
+ void _openMode(UserProfileMode mode)=>Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>UserProfilePage(
+   uid:widget.uid,mode:mode,schoolId:widget.schoolId,role:widget.role,bottomNavigationBar:widget.bottomNavigationBar)));
+ Widget _rows(Map<String,String> values)=>V2Panel(child:Column(children:[
+   for(final entry in values.entries)...[
+     V2InformationRow(label:entry.key,value:entry.value),
+     if(entry.key!=values.keys.last)const Divider(height:1),
+   ],
+ ]));
+ List<Widget> _official(Map<String,dynamic> data){
+   final rows=_maps(data['official']).where((r)=>
+     (widget.schoolId==null||r['schoolId']==widget.schoolId)&&(widget.role==null||r['role']==widget.role)).toList();
+   return [
+     V2HomeSectionTitle(title:profileText('Thông tin từ trường','School information')),
+     const SizedBox(height:10),
+     if(rows.isEmpty)V2DataState(icon:Icons.school_outlined,title:profileText('Chưa có hồ sơ do trường xác thực.','No verified school profile yet.')),
+     for(final row in rows)...[
+       if(rows.length>1)Text(_value(row['schoolName'])),
+       _rows({
+         profileText('Họ và tên','Full name'):_value(_map(row['profile'])['displayName']),
+         profileText('Mã sinh viên / giảng viên','Member ID'):_value(_map(row['profile'])['memberCode']),
+         profileText('Lớp sinh hoạt','Class'):_value(_map(row['profile'])['classCode']),
+         profileText('Nhóm lịch chuyên ngành','Schedule group'):_value(_map(row['profile'])['groupCode']),
+         profileText('Khoa','Faculty'):_value(_map(row['profile'])['faculty']),
+         profileText('Khóa học','Cohort'):_value(_map(row['profile'])['cohort']),
+         profileText('Email trường','School email'):_value(_map(row['profile'])['schoolEmail']??_map(row['profile'])['email']),
+         for(final f in _map(row['profile']).entries)
+           if(!const ['displayName','memberCode','classCode','groupCode','faculty','cohort','schoolEmail','email'].contains(f.key))_label(f.key):_value(f.value),
+       }),
+       const SizedBox(height:10),
+     ],
+   ];
+ }
  @override Widget build(BuildContext context){
    final data=_data,identity=_map(data?['identity']),recovery=_map(data?['recovery']);
-   final p=V2Design.of(context);
-   return Scaffold(appBar:AppBar(title:Text(widget.mode==UserProfileMode.security?profileText('Bảo mật và khôi phục','Security and recovery'):profileText('Thông tin cá nhân','Personal profile'))),body:
-     data==null&&_busy?const Center(child:CircularProgressIndicator()):WorkspaceDetailList(children:[
-       if(data==null)...[V2DataState(icon:Icons.cloud_off_outlined,title:_error,error:true,
-         actionLabel:profileText('Thử lại','Retry'),onAction:_busy?null:_load)]else...[
-       if(data['mustChangePassword']==true)...[
-         Text(profileText('Đổi mật khẩu ban đầu trước.','Change the initial password first.')),
-         FilledButton(onPressed:_busy?null:()=>Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>InitialDemoPasswordPage(uid:widget.uid,minimumLength:demoInitialPasswordMinimum(data['initialPasswordMinLength'],localDemo:RestApiConfig.localDemo)))),
-           child:Text(profileText('Đổi mật khẩu','Change password'))),
+   final p=V2Design.of(context), mode=widget.mode;
+   final name=_name.text.trim().isEmpty?_value(identity['displayName']):_name.text.trim();
+   final title=switch(mode){
+     UserProfileMode.security=>profileText('Tài khoản và bảo mật','Account and security'),
+     UserProfileMode.password=>profileText('Đổi mật khẩu','Change password'),
+     UserProfileMode.recovery=>profileText('Phương thức khôi phục','Recovery methods'),
+     UserProfileMode.affiliations=>profileText('Trường tự khai','Self-reported affiliations'),
+     _=>profileText('Thông tin cá nhân','Personal profile'),
+   };
+   return Scaffold(appBar:AppBar(title:Text(title)),bottomNavigationBar:_busy?null:widget.bottomNavigationBar,
+     body:data==null&&_busy?const Center(child:CircularProgressIndicator()):WorkspaceDetailList(maxWidth:620,children:[
+       if(data==null)V2DataState(icon:Icons.cloud_off_outlined,title:_error,error:true,
+         actionLabel:profileText('Thử lại','Retry'),onAction:_busy?null:_load)
+       else if(data['mustChangePassword']==true)...[
+         V2Notice(message:profileText('Cần đổi mật khẩu ban đầu trước khi tiếp tục.','Change the initial password before continuing.')),
+         FilledButton(onPressed:_busy?null:_password,child:Text(title)),
        ]else...[
-       V2Panel(child:Row(children:[
-         CircleAvatar(radius:27,backgroundColor:p.accentSoft,
-           backgroundImage:widget.mode!=UserProfileMode.security&&(identity['photoUrl']??'').toString().isNotEmpty?
-             NetworkImage(identity['photoUrl'].toString()):null,
-           child:widget.mode==UserProfileMode.security?Icon(Icons.shield_outlined,color:p.accent):
-             (identity['photoUrl']??'').toString().isEmpty?Icon(Icons.person_outline,color:p.accent):null),
-         const SizedBox(width:12),
-         Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-           Text((identity['displayName']??'').toString().trim().isNotEmpty?
-             identity['displayName'].toString():profileText('Tài khoản của bạn','Your account'),
-             style:TextStyle(color:p.ink,fontSize:18,fontWeight:FontWeight.w700)),
-           if((identity['email']??'').toString().isNotEmpty)...[
-             const SizedBox(height:4),Text(identity['email'].toString(),
-               style:TextStyle(color:p.muted,fontSize:12)),
-           ],
-           if(recovery['emailVerified']==true)...[
-             const SizedBox(height:6),V2Badge(label:profileText('Đã xác thực','Verified'),color:p.success,
-               icon:Icons.verified_outlined),
-           ],
-         ])),
-       ])),
-       const SizedBox(height:16),
-       if(widget.mode!=UserProfileMode.security)...[
-       WorkspaceDetailSection(title:profileText('Hồ sơ trường chính thức','Official school profiles'),children:[
-         if(_maps(data['official']).isEmpty)V2DataState(icon:Icons.school_outlined,
-           title:profileText('Chưa có hồ sơ do trường xác thực.','No verified school profile yet.')),
-         for(final row in _maps(data['official']))...[
-           V2Heading(title:(row['schoolName']??'').toString(),subtitle:row['role'].toString().tr,
-             leading:const V2IconBox(icon:Icons.school_outlined)),
-           const SizedBox(height:8),
-           Align(alignment:Alignment.centerLeft,child:V2Badge(
-             label:row['demo']==true?profileText('Đã xác thực trong demo','Demo verified'):profileText('Đã xác thực','Verified'),
-             icon:Icons.lock_outline,color:p.success)),
-           const SizedBox(height:8),
-           for(final f in _map(row['profile']).entries)if(f.value.toString().isNotEmpty)...[
-             V2InformationRow(label:_label(f.key),value:f.value.toString()),const Divider(),
-           ],
-           for(final c in _maps(row['courses']))ListTile(contentPadding:EdgeInsets.zero,
-             leading:const Icon(Icons.book_outlined),title:Text(c['title'].toString()),
-             subtitle:Text(c['scheduleStatus']=='not_scheduled'?profileText('Chưa xếp lịch','Not scheduled'):
-               c['scheduleStatus']=='pending_review'?profileText('Trùng lịch — chờ kiểm tra','Conflict — pending review'):
-               profileText('Đã xếp lịch','Scheduled'))),
+         if(mode==UserProfileMode.profile||mode==UserProfileMode.combined)...[
+           const SizedBox(height:16),
+           Center(child:CircleAvatar(radius:33,backgroundColor:p.accentSoft,child:Text(homeInitials(name),
+             style:TextStyle(color:p.accent,fontSize:24,fontWeight:FontWeight.w900)))),
            const SizedBox(height:12),
+           Text(name,textAlign:TextAlign.center,style:TextStyle(color:p.ink,fontSize:22,fontWeight:FontWeight.w800)),
+           if(widget.role!=null)Text(widget.role!.tr,textAlign:TextAlign.center,style:TextStyle(color:p.muted)),
+           const SizedBox(height:30),
+           ..._official(data),
+           const SizedBox(height:14),
+           V2HomeSectionTitle(title:profileText('Thông tin bổ sung','Additional information')),
+           const SizedBox(height:10),
+           _rows({for(final f in {'displayName':_name,'contactPhone':_phone,'contactEmail':_email}.entries)
+             _personalLabel(f.key):_value(f.value.text)}),
+           const SizedBox(height:12),
+           OutlinedButton.icon(key:const Key('profile-edit-contact'),onPressed:_busy?null:_editContact,
+             icon:const Icon(Icons.edit_outlined),label:Text(profileText('Chỉnh sửa thông tin bổ sung','Edit additional information'))),
+           if(mode==UserProfileMode.combined)TextButton(onPressed:()=>_openMode(UserProfileMode.affiliations),
+             child:Text(profileText('Trường tự khai','Self-reported affiliations'))),
          ],
-         Text(profileText('Dữ liệu do trường cung cấp, chỉ xem.','School-provided records are read-only.'),
-           style:TextStyle(color:p.muted,fontSize:12)),
-       ]),
-       WorkspaceDetailSection(title:profileText('Thông tin cá nhân bổ sung','Additional personal information'),children:[
-         for(final f in {'displayName':_name,'contactEmail':_email,'contactPhone':_phone}.entries)...[
-           V2InformationRow(label:_label(f.key),value:f.value.text),const Divider(),
+         if(mode==UserProfileMode.affiliations)...[
+           V2Notice(message:profileText('Thông tin tự khai không cấp quyền sử dụng dữ liệu trường.','Self-reported information does not grant access to school data.')),
+           for(var i=0;i<_affiliations.length;i++)ListTile(title:Text(_affiliations[i]['schoolName'].toString()),
+             subtitle:Text(profileText('Chưa xác thực','Unverified')),onTap:_busy?null:()=>_affiliation(i),
+             trailing:IconButton(onPressed:_busy?null:()=>setState(()=>_affiliations.removeAt(i)),icon:const Icon(Icons.delete_outline))),
+           OutlinedButton.icon(onPressed:_busy||_affiliations.length>=10?null:()=>_affiliation(),icon:const Icon(Icons.add),label:Text(profileText('Thêm trường / hồ sơ tự khai','Add affiliation'))),
+           FilledButton.icon(onPressed:_busy?null:_save,icon:const Icon(Icons.save_outlined),label:Text(profileText('Lưu thông tin','Save profile'))),
+           if(!StagingConfig.enabled&&!RestApiConfig.localDemo)OutlinedButton.icon(onPressed:_busy?null:_linkSchool,icon:const Icon(Icons.link),label:Text(profileText('Liên kết tài khoản trường','Link school account'))),
          ],
-         const SizedBox(height:10),
-         OutlinedButton.icon(key:const Key('profile-edit-contact'),onPressed:_busy?null:_editContact,
-           icon:const Icon(Icons.edit_outlined),label:Text(profileText('Chỉnh sửa thông tin','Edit information'))),
-       ]),
-       WorkspaceDetailSection(title: profileText('Trường tự khai','Self-reported affiliations'), children: [
-       Text(profileText('Thông tin tự khai không cấp quyền sử dụng dữ liệu trường.','Self-reported information does not grant access to school data.')),
-       const SizedBox(height: 8),
-       for(var i=0;i<_affiliations.length;i++)ListTile(title:Text(_affiliations[i]['schoolName'].toString()),
-         subtitle:Text(profileText('Chưa xác thực','Unverified')),onTap:_busy?null:()=>_affiliation(i),
-         trailing:IconButton(onPressed:_busy?null:()=>setState(()=>_affiliations.removeAt(i)),icon:const Icon(Icons.delete_outline))),
-       OutlinedButton.icon(onPressed:_busy||_affiliations.length>=10?null:()=>_affiliation(),icon:const Icon(Icons.add),label:Text(profileText('Thêm trường / hồ sơ tự khai','Add affiliation'))),
-       ]),
-       FilledButton.icon(onPressed:_busy?null:_save,icon:const Icon(Icons.save_outlined),
-         label:Text(profileText('Lưu thông tin','Save profile'))),
-       const SizedBox(height: 10),
-       if(!StagingConfig.enabled&&!RestApiConfig.localDemo)OutlinedButton.icon(onPressed:_busy?null:_linkSchool,icon:const Icon(Icons.link),label:Text(profileText('Liên kết tài khoản trường','Link school account'))),
-       const SizedBox(height: 16),
+         if(mode==UserProfileMode.security||mode==UserProfileMode.combined)...[
+           WorkspaceMenuGroup(title:profileText('Bảo mật','Security'),children:[
+             WorkspaceMenuRow(icon:Icons.lock_outline,title:profileText('Đổi mật khẩu','Change password'),
+               subtitle:profileText('Đổi thông tin đăng nhập','Change sign-in credentials'),onTap:_busy?null:_password),
+             WorkspaceMenuRow(icon:Icons.mail_outline,title:profileText('Phương thức khôi phục','Recovery methods'),
+               subtitle:profileText('Email hoặc số điện thoại xác minh','Verified email or phone'),onTap:()=>_openMode(UserProfileMode.recovery)),
+             WorkspaceMenuRow(icon:Icons.shield_outlined,title:profileText('Phiên đăng nhập','Sign-in session'),
+               subtitle:profileText('Thông tin thiết bị hiện tại','Current device information'),onTap:()=>showDialog<void>(context:context,builder:(ctx)=>AlertDialog(
+                 title:Text(profileText('Phiên đăng nhập','Sign-in session')),content:Text(profileText('Bạn đang đăng nhập trên thiết bị này. Chưa có danh sách phiên từ máy chủ.','You are signed in on this device. Server session listing is unavailable.')),
+                 actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:Text('ok'.tr))]))),
+           ]),
+           const SizedBox(height:12),
+           V2Notice(title:profileText('Bảo vệ tài khoản','Account protection'),message:profileText('Mật khẩu mặc định chỉ dùng trong dữ liệu kiểm thử.','Initial demo passwords are only for test data.')),
+           const SizedBox(height:16),
+           V2HomeSectionTitle(title:profileText('Khóa ứng dụng','App lock')),
+           const SizedBox(height:10),
+           V2Panel(child:Column(children:[
+             SwitchListTile(contentPadding:EdgeInsets.zero,value:false,onChanged:null,title:Text(profileText('Mã khóa ứng dụng','App PIN')),
+               subtitle:Text(profileText('Chưa hỗ trợ khóa cục bộ','Local app lock unavailable'))),
+             const Divider(height:1),
+             SwitchListTile(contentPadding:EdgeInsets.zero,value:false,onChanged:null,title:Text(profileText('Vân tay / Face ID','Fingerprint / Face ID')),
+               subtitle:Text(profileText('Cần khóa ứng dụng và thiết bị hỗ trợ','Requires app lock and a supported device'))),
+           ])),
+           const SizedBox(height:12),
+           V2Notice(title:profileText('Bảo mật thiết bị','Device security'),message:profileText('Chưa tích hợp PIN hoặc sinh trắc học. Không thu thập dữ liệu này.','PIN and biometrics are not integrated. No such data is collected.')),
+         ],
+         if(mode==UserProfileMode.password)...[
+           V2Notice(title:profileText('Xác minh bảo mật','Security verification'),message:profileText('Bạn cần xác minh tài khoản trước khi đổi mật khẩu.','Verify your account before changing the password.')),
+           FilledButton.icon(onPressed:_busy?null:_password,icon:const Icon(Icons.lock_outline),label:Text(profileText('Đổi mật khẩu','Change password'))),
+           OutlinedButton(onPressed:_recover,child:Text(profileText('Quên mật khẩu?','Forgot password?'))),
+         ],
+         if(mode==UserProfileMode.recovery||mode==UserProfileMode.combined)...[
+           _rows({
+             profileText('Email đăng nhập','Sign-in email'):_value(identity['email']),
+             profileText('Xác thực email','Email verification'):recovery['emailVerified']==true?profileText('Đã xác thực','Verified'):profileText('Chưa xác thực','Not verified'),
+             profileText('Điện thoại khôi phục','Recovery phone'):recovery['phoneVerified']==true?profileText('Đã xác thực','Verified'):profileText('Chưa xác thực','Not verified'),
+           }),
+           const SizedBox(height:12),
+           OutlinedButton(onPressed:_recover,child:Text(profileText('Quên mật khẩu','Forgot password'))),
+           if(!StagingConfig.enabled&&!RestApiConfig.localDemo&&recovery['googleLinked']!=true)OutlinedButton(onPressed:_busy?null:_linkGoogle,child:Text(profileText('Liên kết Gmail / Google','Link Google account'))),
+           if(!StagingConfig.enabled&&!RestApiConfig.localDemo&&recovery['googleLinked']==true&&recovery['passwordProvider']==true)OutlinedButton(onPressed:_busy?null:_resetWithGoogle,child:Text(profileText('Đặt lại mật khẩu bằng Google','Reset password using Google'))),
+           if(!StagingConfig.enabled&&recovery['phoneVerified']!=true&&recovery['passwordProvider']==true)OutlinedButton(onPressed:_busy?null:_linkPhone,child:Text(profileText('Xác minh điện thoại','Verify recovery phone'))),
+           if(data['initialPasswordPending']==true&&RestApiConfig.localDemo&&data['canDeferPassword']==true)SwitchListTile(
+             value:GetStorage().read(passwordReminderKey(widget.uid))!=false,title:Text('authOptionalReminder'.tr),
+             subtitle:Text('authReminderLimit'.tr),onChanged:_busy?null:(value)async{
+               if(FirebaseAuth.instance.currentUser?.uid!=widget.uid)return;
+               try{await GetStorage().write(passwordReminderKey(widget.uid),value);if(mounted)setState((){});}
+               catch(_){_message('workspaceActionFailed'.tr);}
+             }),
+         ],
        ],
-       if(widget.mode!=UserProfileMode.profile)WorkspaceDetailSection(title: profileText('Bảo mật và khôi phục','Security and recovery'), children: [
-       V2InformationRow(label:profileText('Email đăng nhập','Sign-in email'),
-         value:recovery['emailVerified']==true?profileText('Đã xác thực','Verified'):profileText('Chưa xác thực','Not verified')),
-       const Divider(),
-       if(recovery['passwordProvider']==false)Text(profileText('Mật khẩu trường do nhà trường quản lý; dùng cổng khôi phục của trường.','School passwords are managed by the school identity provider.')),
-       V2InformationRow(label:profileText('Điện thoại khôi phục','Recovery phone'),
-         value:recovery['phoneVerified']==true?profileText('Đã xác thực','Verified'):profileText('Chưa xác thực','Not verified')),
-       const Divider(),const SizedBox(height:10),
-       if(data['initialPasswordPending']==true&&RestApiConfig.localDemo)...[
-         if(GetStorage().read(passwordReminderKey(widget.uid))!=false)
-           Text(profileText('Bạn vẫn đang dùng mật khẩu mặc định của demo.','You still have the initial demo password.')),
-         if(data['canDeferPassword']==true) SwitchListTile(
-           contentPadding:EdgeInsets.zero,
-           value:GetStorage().read(passwordReminderKey(widget.uid))!=false,
-           title:Text('authOptionalReminder'.tr),subtitle:Text('authReminderLimit'.tr),
-           onChanged:_busy?null:(value)async{
-             if(FirebaseAuth.instance.currentUser?.uid!=widget.uid)return;
-             try{await GetStorage().write(passwordReminderKey(widget.uid),value);if(mounted)setState((){});}
-             catch(_){_message('workspaceActionFailed'.tr);}
-           },
-         ),
-         OutlinedButton(onPressed:_busy?null:()=>Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>InitialDemoPasswordPage(uid:widget.uid,minimumLength:demoInitialPasswordMinimum(data['initialPasswordMinLength'],localDemo:RestApiConfig.localDemo)))),
-           child:Text(profileText('Đổi mật khẩu mặc định','Change initial password'))),
-       ]else if(recovery['passwordProvider']==true)OutlinedButton(onPressed:_busy?null:_changePassword,child:Text(profileText('Đổi mật khẩu','Change password'))),
-       if(!StagingConfig.enabled&&!RestApiConfig.localDemo&&recovery['googleLinked']!=true)OutlinedButton(onPressed:_busy?null:_linkGoogle,child:Text(profileText('Liên kết Gmail / Google','Link Google account'))),
-       if(!StagingConfig.enabled&&!RestApiConfig.localDemo&&recovery['googleLinked']==true&&recovery['passwordProvider']==true)
-         OutlinedButton(onPressed:_busy?null:_resetWithGoogle,child:Text(profileText('Đặt lại mật khẩu bằng Google','Reset password using Google'))),
-       if(!StagingConfig.enabled&&recovery['phoneVerified']!=true&&recovery['passwordProvider']==true)OutlinedButton(onPressed:_busy?null:_linkPhone,child:Text(profileText('Xác minh điện thoại','Verify recovery phone'))),
-       ]),
-       ],if(_error.isNotEmpty)AuthInlineFeedback(message:_error,success:_messageSuccess,
-         onDismiss:()=>setState(()=>_error='')),if(_busy)const LinearProgressIndicator(),
-       ]
+       if(_error.isNotEmpty)AuthInlineFeedback(message:_error,success:_messageSuccess,onDismiss:()=>setState(()=>_error='')),
+       if(_busy)const LinearProgressIndicator(),
      ]));
  }
+
 }
 
 /// Editing uses a separate draft; closing the sheet never mutates saved or
@@ -325,17 +375,18 @@ class _ContactSheetState extends State<_ContactSheet>{
         V2Heading(title:profileText('Chỉnh sửa thông tin','Edit information'),
           trailing:IconButton(tooltip:MaterialLocalizations.of(context).closeButtonTooltip,
             onPressed:()=>Navigator.pop(context),icon:const Icon(Icons.close))),
+        Text(profileText('Thông tin do trường cấp vẫn ở chế độ chỉ đọc.','School-provided information remains read-only.'),style:TextStyle(color:p.muted)),
         const SizedBox(height:16),
         for(final entry in fields.entries)...[
-          Text(_label(entry.key),style:TextStyle(color:p.ink,fontSize:12,fontWeight:FontWeight.w700)),
+          Text(entry.key=='displayName'?profileText('Tên hiển thị','Display name'):_label(entry.key),style:TextStyle(color:p.ink,fontSize:12,fontWeight:FontWeight.w700)),
           const SizedBox(height:7),
           TextField(controller:entry.value,keyboardType:entry.key=='contactEmail'?TextInputType.emailAddress:
             entry.key=='contactPhone'?TextInputType.phone:TextInputType.name,
             decoration:const InputDecoration()),
           const SizedBox(height:13),
         ],
-        FilledButton(onPressed:()=>Navigator.pop(context,{for(final entry in fields.entries)entry.key:entry.value.text.trim()}),
-          child:Text(profileText('Lưu thông tin','Save profile'))),
+        FilledButton.icon(onPressed:()=>Navigator.pop(context,{for(final entry in fields.entries)entry.key:entry.value.text.trim()}),
+          icon:const Icon(Icons.check),label:Text(profileText('Lưu','Save'))),
       ]),
     ));
   }

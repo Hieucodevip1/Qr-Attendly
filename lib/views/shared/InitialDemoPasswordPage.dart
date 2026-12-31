@@ -10,13 +10,18 @@ import 'package:qr_attendly/utils/auth_password_policy.dart';
 import 'package:qr_attendly/utils/auth_feedback.dart';
 import 'package:qr_attendly/views/shared/AuthShell.dart';
 import 'package:qr_attendly/views/shared/AuthComponents.dart';
+import 'package:qr_attendly/views/shared/V2Components.dart';
+import 'package:qr_attendly/views/shared/WorkspaceLayout.dart';
+import 'package:qr_attendly/views/shared/SchoolAccountSignIn.dart' show profileText;
 
 /// Account-bound production adapter for the isolated initial-password flow.
 class InitialDemoPasswordPage extends StatelessWidget {
   final String uid;
   final int minimumLength;
+  final bool canDefer;
+  final Widget? bottomNavigationBar;
   const InitialDemoPasswordPage({super.key, required this.uid,
-    this.minimumLength = ordinaryPasswordMinimum});
+    this.minimumLength = ordinaryPasswordMinimum,this.canDefer=false,this.bottomNavigationBar});
 
   Future<void> _change(String password, String? currentPassword) async {
     if (!RestApiConfig.localDemo) throw const QrApiException('PASSWORD_CHANGE_UNAVAILABLE');
@@ -59,6 +64,7 @@ class InitialDemoPasswordPage extends StatelessWidget {
   Widget build(BuildContext context) => InitialPasswordForm(
     minimum: demoInitialPasswordMinimum(minimumLength, localDemo: RestApiConfig.localDemo),
     change: _change, returnToSignIn: _returnToSignIn,
+    requireCurrent:true,canDefer:canDefer,bottomNavigationBar:canDefer?bottomNavigationBar:null,
   );
 }
 
@@ -66,10 +72,12 @@ class InitialDemoPasswordPage extends StatelessWidget {
 /// without a real authentication provider or a stored password.
 class InitialPasswordForm extends StatefulWidget {
   final int minimum;
+  final bool requireCurrent,canDefer;
+  final Widget? bottomNavigationBar;
   final Future<void> Function(String password, String? currentPassword) change;
   final Future<void> Function() returnToSignIn;
   const InitialPasswordForm({super.key, required this.minimum, required this.change,
-    required this.returnToSignIn});
+    required this.returnToSignIn,this.requireCurrent=false,this.canDefer=false,this.bottomNavigationBar});
   @override
   State<InitialPasswordForm> createState() => _InitialPasswordFormState();
 }
@@ -78,7 +86,8 @@ class _InitialPasswordFormState extends State<InitialPasswordForm> {
   final _form = GlobalKey<FormState>();
   final _password = TextEditingController(), _confirm = TextEditingController(),
       _current = TextEditingController();
-  bool _busy = false, _needsReauth = false, _changed = false;
+  bool _busy = false, _changed = false;
+  late bool _needsReauth=widget.requireCurrent;
   String? _messageKey;
 
   @override
@@ -90,6 +99,7 @@ class _InitialPasswordFormState extends State<InitialPasswordForm> {
   }
 
   String? _validate(String value) {
+    if(_needsReauth&&_current.text.isNotEmpty&&value==_current.text)return 'authPasswordSame'.tr;
     final key = passwordValidationKey(value, minimum: widget.minimum, demoInitial: true);
     if (key == 'authPasswordPolicyLength') return 'authPasswordPolicyLength'.trArgs(['${widget.minimum}']);
     return key?.tr;
@@ -138,8 +148,9 @@ class _InitialPasswordFormState extends State<InitialPasswordForm> {
   Widget build(BuildContext context) => PopScope(
     canPop: !_busy && !_changed,
     child: Scaffold(
-      appBar: AppBar(title: Text('authInitialPasswordTitle'.tr), automaticallyImplyLeading: !_changed),
-      body: AuthFormBody(children: [
+      appBar: AppBar(title: Text(profileText('Đổi mật khẩu','Change password')), automaticallyImplyLeading: !_changed),
+      bottomNavigationBar:_busy||_changed?null:widget.bottomNavigationBar,
+      body: WorkspaceDetailList(maxWidth:620,children: [
         if (_changed) ...[
           AuthInlineFeedback(key: const Key('password-change-success'), success: true,
             message: 'authPasswordChangedSignIn'.tr),
@@ -147,22 +158,23 @@ class _InitialPasswordFormState extends State<InitialPasswordForm> {
           if (_messageKey != null) AuthInlineFeedback(message: _messageKey!.tr),
           FilledButton(onPressed: _busy ? null : _finish, child: Text('signIn'.tr)),
         ] else ...[
-          Text('authInitialPasswordHint'.tr),
+          V2Notice(title:profileText('Xác minh bảo mật','Security verification'),
+            message:profileText('Bạn có thể được yêu cầu xác thực lại trước khi đổi mật khẩu.','You may need to verify your identity before changing your password.')),
           const SizedBox(height: 20),
           Form(key: _form, child: AutofillGroup(child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               if (_needsReauth) ...[
                 AuthPasswordField(key: const Key('initial-current-password'),
-                  controller: _current, label: 'authCurrentPassword'.tr, enabled: !_busy,
-                  helper: 'authRecentLoginHint'.tr),
+                  v2Label:true,controller: _current, label: 'authCurrentPassword'.tr,hint:profileText('Nhập mật khẩu hiện tại','Enter current password'), enabled: !_busy,
+                  helper: widget.requireCurrent?null:'authRecentLoginHint'.tr),
                 const SizedBox(height: 16),
               ],
-              AuthPasswordField(key: const Key('initial-new-password'), controller: _password,
-                label: 'authNewPassword'.tr, isNew: true, enabled: !_busy,
+              AuthPasswordField(key: const Key('initial-new-password'), v2Label:true,controller: _password,
+                label: 'authNewPassword'.tr,hint:profileText('Nhập mật khẩu mới','Enter new password'), isNew: true, enabled: !_busy,
                 helper: 'authDemoPasswordPolicy'.trArgs(['${widget.minimum}']), validate: _validate),
               const SizedBox(height: 16),
-              AuthPasswordField(key: const Key('initial-confirm-password'), controller: _confirm,
-                label: 'authConfirmPassword'.tr, isNew: true, enabled: !_busy,
+              AuthPasswordField(key: const Key('initial-confirm-password'), v2Label:true,controller: _confirm,
+                label: 'authConfirmPassword'.tr,hint:profileText('Nhập lại mật khẩu mới','Repeat new password'), isNew: true, enabled: !_busy,
                 validate: (value) => value == _password.text ? null : 'authPasswordMismatch'.tr),
               if (_messageKey != null) ...[
                 const SizedBox(height: 12),
@@ -170,8 +182,9 @@ class _InitialPasswordFormState extends State<InitialPasswordForm> {
                   onDismiss: _busy ? null : () => setState(() => _messageKey = null)),
               ],
               const SizedBox(height: 16),
-              FilledButton(key: const Key('initial-change-submit'),
-                onPressed: _busy ? null : _submit, child: Text('authChangePassword'.tr)),
+              FilledButton.icon(key: const Key('initial-change-submit'),
+                onPressed: _busy ? null : _submit,icon:const Icon(Icons.lock_outline),label:Text(profileText('Lưu thay đổi','Save changes'))),
+              if(widget.canDefer)OutlinedButton(onPressed:_busy?null:()=>Navigator.of(context).pop(),child:Text(profileText('Thiết lập sau','Set up later'))),
             ],
           ))),
         ],

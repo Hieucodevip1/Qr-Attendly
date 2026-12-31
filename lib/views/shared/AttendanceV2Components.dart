@@ -127,40 +127,36 @@ class AttendanceSnapshotCard extends StatelessWidget{
 /// This frame is decorative and never intercepts camera or permission events.
 class AttendanceScanFrame extends StatelessWidget{
   final Widget preview;
-  final bool ready;
-  const AttendanceScanFrame({super.key,required this.preview,required this.ready});
+  final bool ready,waiting;
+  const AttendanceScanFrame({super.key,required this.preview,required this.ready,this.waiting=true});
   @override Widget build(BuildContext context){
     return LayoutBuilder(builder:(context,bounds){
       final height=(bounds.maxWidth*.98).clamp(210.0,360.0).toDouble();
-      final target=(bounds.maxWidth*.68).clamp(96.0,228.0).toDouble();
+      final target=(bounds.maxWidth*.76).clamp(96.0,280.0).toDouble();
       return ClipRRect(borderRadius:BorderRadius.circular(V2Design.cardRadius),child:SizedBox(
         key:const Key('v2-scan-frame'),height:height,child:Stack(fit:StackFit.expand,children:[
           preview,
-          if(!ready)const ColoredBox(color:Colors.black,child:Center(child:CircularProgressIndicator())),
-          if(ready)IgnorePointer(child:Center(child:SizedBox(
+          if(!ready&&waiting)const ColoredBox(color:Color(0xFF111D2B),child:Center(child:CircularProgressIndicator())),
+          if(!ready&&!waiting)const ColoredBox(color:Color(0xFF111D2B),child:Center(child:Icon(Icons.qr_code_2,color:Color(0xFF4B6179),size:90))),
+          if(ready||!waiting)IgnorePointer(child:Center(child:SizedBox(
             width:target,height:target,child:CustomPaint(painter:_ScanCorners())))),
-          if(ready)Positioned(left:12,right:12,bottom:10,child:IgnorePointer(child:Center(
+          if(ready)Positioned(left:12,right:12,top:10,child:IgnorePointer(child:Center(
             child:Container(padding:const EdgeInsets.symmetric(horizontal:10,vertical:5),
               decoration:BoxDecoration(color:Colors.black87,borderRadius:BorderRadius.circular(16)),
               child:Text(attendanceUiText('Camera sẵn sàng','Camera ready'),textAlign:TextAlign.center,
                 style:const TextStyle(color:Colors.white,fontSize:12,fontWeight:FontWeight.w600)))))),
+          Positioned(bottom:10,left:8,right:8,child:Text(attendanceUiText('Đưa mã QR vào vùng quét','Place the QR code inside the frame'),
+            textAlign:TextAlign.center,style:const TextStyle(color:Colors.white70,fontSize:12))),
         ])));
     });
   }
 }
 class _ScanCorners extends CustomPainter{
   @override void paint(Canvas canvas,Size size){
-    final paint=Paint()..color=const Color(0xFF8EF2CD)..strokeWidth=4..strokeCap=StrokeCap.round..style=PaintingStyle.stroke;
-    final length=size.shortestSide*.2,edge=3.0,w=size.width-edge,h=size.height-edge;
-    for(final points in [
-      [Offset(edge+length,edge),Offset(edge,edge),Offset(edge,edge+length)],
-      [Offset(w-length,edge),Offset(w,edge),Offset(w,edge+length)],
-      [Offset(edge,h-length),Offset(edge,h),Offset(edge+length,h)],
-      [Offset(w,h-length),Offset(w,h),Offset(w-length,h)],
-    ]){
-      final path=Path()..moveTo(points[0].dx,points[0].dy)..lineTo(points[1].dx,points[1].dy)..lineTo(points[2].dx,points[2].dy);
-      canvas.drawPath(path,paint);
-    }
+    final frame=Paint()..color=const Color(0xFFA8C5FE)..strokeWidth=2..style=PaintingStyle.stroke;
+    canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(2,2,size.width-4,size.height-4),const Radius.circular(18)),frame);
+    final line=Paint()..color=const Color(0xFF78E8D3)..strokeWidth=2.5..strokeCap=StrokeCap.round;
+    canvas.drawLine(Offset(24,size.height/2),Offset(size.width-24,size.height/2),line);
   }
   @override bool shouldRepaint(covariant _ScanCorners oldDelegate)=>false;
 }
@@ -168,32 +164,29 @@ class _ScanCorners extends CustomPainter{
 class AttendanceReceiptCard extends StatelessWidget{
   final AttendanceCheckIn receipt;
   final VoidCallback onDone,onAgain;
-  const AttendanceReceiptCard({super.key,required this.receipt,required this.onDone,required this.onAgain});
+  final bool compact;
+  const AttendanceReceiptCard({super.key,required this.receipt,required this.onDone,required this.onAgain,this.compact=false});
   @override Widget build(BuildContext context){
     final p=AuthPalette.of(context),isLate=receipt.status=='late';
     final tone=isLate?WorkspaceTone.amber:WorkspaceTone.green,color=workspaceToneColor(context,tone);
-    return V2Panel(key:const Key('v2-confirmed-receipt'),padding:const EdgeInsets.all(18),
-      child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-        Align(alignment:Alignment.center,child:CircleAvatar(radius:33,backgroundColor:color.withValues(alpha:.13),
-          child:Icon(isLate?Icons.schedule:Icons.check_circle_outline,color:color,size:42))),
-        const SizedBox(height:12),
+    final body=Column(key:const Key('v2-confirmed-receipt'),crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      if(!compact)...[
         Text((receipt.kind=='supplemental'?'attSupplementalReceipt':isLate?'attLate':'attPresent').tr,
-          textAlign:TextAlign.center,style:TextStyle(color:p.ink,fontWeight:FontWeight.w800,fontSize:23)),
+          style:TextStyle(color:p.ink,fontWeight:FontWeight.w800,fontSize:22)),
         const SizedBox(height:8),
-        Text(attendanceUiText('Máy chủ đã ghi nhận điểm danh','Attendance confirmed by server'),
-          textAlign:TextAlign.center,style:TextStyle(color:color,fontWeight:FontWeight.w600)),
-        const SizedBox(height:14),
-        WorkspaceScopeHeader(icon:Icons.menu_book_outlined,title:receipt.lessonTitle,
-          scope:DateFormat('dd/MM/yyyy HH:mm:ss').format(receipt.recordedAt.toLocal())),
-        if(receipt.kind=='supplemental')...[
-          const SizedBox(height:10),
-          Center(child:AttendanceStatusPill(label:(isLate?'attLate':'attPresent').tr,tone:tone,icon:isLate?Icons.schedule:Icons.check_circle_outline)),
-          Padding(padding:const EdgeInsets.only(top:10),child:Text('attSupplementalReceiptHint'.tr,textAlign:TextAlign.center)),
-        ],
-        if(receipt.alreadyRecorded)Padding(padding:const EdgeInsets.only(top:10),child:Text('attAlreadyRecorded'.tr,textAlign:TextAlign.center)),
-        const SizedBox(height:16),
-        FilledButton(onPressed:onDone,child:Text('attDone'.tr)),
-        TextButton(onPressed:onAgain,child:Text('attScanAgain'.tr)),
-      ]));
+        Text(attendanceUiText('Máy chủ đã ghi nhận điểm danh','Attendance confirmed by server'),style:TextStyle(color:p.muted)),
+        const SizedBox(height:12),
+      ],
+      V2Panel(shadow:false,child:V2Heading(title:receipt.lessonTitle,
+        subtitle:DateFormat('dd/MM/yyyy · HH:mm').format(receipt.recordedAt.toLocal()),
+        leading:V2IconBox(icon:isLate?Icons.schedule:Icons.check_circle_outline,color:color,size:42),
+        trailing:V2Badge(label:(isLate?'recStatus_late':'recStatus_present').tr,color:color))),
+      if(receipt.kind=='supplemental')Padding(padding:const EdgeInsets.only(top:10),child:Text('attSupplementalReceiptHint'.tr)),
+      if(receipt.alreadyRecorded)Padding(padding:const EdgeInsets.only(top:10),child:Text('attAlreadyRecorded'.tr)),
+      const SizedBox(height:12),
+      FilledButton.icon(onPressed:onDone,icon:const Icon(Icons.home_outlined),label:Text(attendanceUiText('Về trang chủ','Back to home'))),
+      if(!compact)TextButton(onPressed:onAgain,child:Text('attScanAgain'.tr)),
+    ]);
+    return compact?body:V2Panel(child:body);
   }
 }

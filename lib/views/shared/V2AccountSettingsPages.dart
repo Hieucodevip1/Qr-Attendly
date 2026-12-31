@@ -14,6 +14,8 @@ import 'package:qr_attendly/views/shared/TermsConidtion.dart';
 import 'package:qr_attendly/views/shared/V2Components.dart';
 import 'package:qr_attendly/views/shared/WorkspaceComponents.dart';
 import 'package:qr_attendly/views/shared/WorkspaceLayout.dart';
+import 'package:qr_attendly/views/shared/V2ActionDialog.dart';
+import 'package:qr_attendly/views/shared/V2HomeComponents.dart';
 
 String _t(String vi,String en)=>Get.locale?.languageCode=='vi'?vi:en;
 
@@ -144,12 +146,16 @@ class _V2QiriSettingsPageState extends State<V2QiriSettingsPage>{
 /// school credential, check-in QR or invitation. No server authorization is changed.
 class V2IdentityCodePage extends StatelessWidget {
   final String uid;
-  const V2IdentityCodePage({super.key,required this.uid});
+  final Widget? bottomNavigationBar;
+  const V2IdentityCodePage({super.key,required this.uid,this.bottomNavigationBar});
   String get payload=>'qrattendly:user:$uid';
   @override Widget build(BuildContext context){
     final p=V2Design.of(context);
-    return Scaffold(appBar:AppBar(title:Text(_t('QR cá nhân','Personal QR'))),
+    return Scaffold(appBar:AppBar(title:Text(_t('QR cá nhân','Personal QR'))),bottomNavigationBar:bottomNavigationBar,
       body:WorkspaceDetailList(maxWidth:520,children:[
+        Text(_t('QR cá nhân','Personal QR'),style:TextStyle(color:p.ink,fontSize:25,fontWeight:FontWeight.w800)),
+        Text(_t('Mã định danh / kết nối tài khoản','Account identifier / connection'),style:TextStyle(color:p.muted)),
+        const SizedBox(height:16),
         if(uid.isEmpty)V2DataState(icon:Icons.person_off_outlined,title:_t('Không có mã tài khoản','Account ID unavailable'))
         else ...[
           V2Panel(child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
@@ -162,7 +168,7 @@ class V2IdentityCodePage extends StatelessWidget {
             Text(_t('Mã định danh tài khoản','Account identifier'),textAlign:TextAlign.center,
               style:TextStyle(color:p.muted,fontSize:13)),
             const SizedBox(height:8),
-            SelectableText(uid,textAlign:TextAlign.center,style:TextStyle(color:p.accent,fontSize:16,fontWeight:FontWeight.w700)),
+            SelectableText(uid,textAlign:TextAlign.center,style:TextStyle(color:p.ink,fontSize:20,fontWeight:FontWeight.w800)),
             const SizedBox(height:14),
             Wrap(spacing:8,runSpacing:8,alignment:WrapAlignment.center,children:[
               OutlinedButton.icon(key:const Key('v2-copy-uid'),onPressed:()=>_copy(context,uid),
@@ -170,57 +176,133 @@ class V2IdentityCodePage extends StatelessWidget {
               OutlinedButton.icon(onPressed:()async{
                 try{await Share.share(uid);}
                 catch(_){if(context.mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(_t('Không thể chia sẻ trên thiết bị này','Sharing unavailable on this device'))));}
-              },icon:const Icon(Icons.ios_share_outlined),label:Text(_t('Chia sẻ mã','Share ID'))),
+              },icon:const Icon(Icons.ios_share_outlined),label:Text(_t('Chia sẻ','Share'))),
             ]),
           ])),
           const SizedBox(height:12),
           V2Notice(tone:V2NoticeTone.warning,title:_t('Không dùng để điểm danh','Not an attendance QR'),
-            message:_t('Đây là mã định danh tài khoản, không cấp quyền truy cập hoặc mời vào lớp. Chỉ chia sẻ khi cần.','This identifier gives no account access or class invitation. Share only when needed.')),
+            message:_t('Mã định danh khác mã điểm danh động. Lời mời vào lớp hiện dùng mã mời riêng; mã người dùng chưa cấp quyền tham gia lớp.','Personal identifiers are not dynamic attendance codes. Class invitations currently use separate invite codes; a user ID grants no class access.')),
         ],
       ]));
   }
 }
+Future<bool> confirmV2SignOut(BuildContext context)async{
+  final answer=await showDialog<bool>(context:context,barrierColor:const Color(0x80081224),
+    builder:(ctx)=>V2ActionDialog(title:_t('Đăng xuất?','Sign out?'),
+      description:_t('Bạn sẽ trở về màn hình chọn tài khoản.','You will return to account selection.'),children:[
+        OutlinedButton.icon(style:OutlinedButton.styleFrom(foregroundColor:V2Design.of(ctx).danger),
+          onPressed:()=>Navigator.pop(ctx,true),icon:const Icon(Icons.logout),label:Text('signOut'.tr)),
+        OutlinedButton(onPressed:()=>Navigator.pop(ctx,false),child:Text('cancel'.tr)),
+      ]));
+  return answer==true;
+}
 class V2AccountManagePage extends StatelessWidget{
   final String uid;
   final VoidCallback onProfile,onSecurity,onDeletion;
-  final VoidCallback? onSignOut;
+  final VoidCallback? onPassword,onSignOut;
+  final Widget? bottomNavigationBar;
   const V2AccountManagePage({super.key,required this.uid,required this.onProfile,required this.onSecurity,
-    required this.onDeletion,this.onSignOut});
+    required this.onDeletion,this.onPassword,this.onSignOut,this.bottomNavigationBar});
+  Future<void> _deletion(BuildContext context)async{
+    final review=await showDialog<bool>(context:context,barrierColor:const Color(0x80081224),
+      builder:(ctx)=>V2ActionDialog(title:_t('Yêu cầu xóa tài khoản','Request account deletion'),
+        description:_t('Cần xác minh danh tính, phân biệt tài khoản cá nhân và hồ sơ do trường quản lý. Chỉ xem quy trình, chưa xóa dữ liệu.','Identity verification and school record retention are required. Reviewing the process does not delete data.'),children:[
+          FilledButton.icon(onPressed:()=>Navigator.pop(ctx,true),icon:const Icon(Icons.info_outline),label:Text(_t('Xem quy trình','View process'))),
+          OutlinedButton(onPressed:()=>Navigator.pop(ctx,false),child:Text('cancel'.tr)),
+        ]));
+    if(context.mounted&&review==true)_open(context,V2SupportPage(onDeletion:onDeletion,bottomNavigationBar:bottomNavigationBar));
+  }
   @override Widget build(BuildContext context)=>Scaffold(
-    appBar:AppBar(title:Text(_t('Quản lý tài khoản','Manage account'))),
+    appBar:AppBar(title:Text(_t('Quản lý tài khoản','Manage account'))),bottomNavigationBar:bottomNavigationBar,
     body:WorkspaceDetailList(maxWidth:620,children:[
+      Text(_t('Quản lý tài khoản','Manage account'),style:TextStyle(fontSize:25,fontWeight:FontWeight.w800,color:V2Design.of(context).ink)),
+      const SizedBox(height:4),
+      Text(_t('Quản lý thông tin và bảo mật tài khoản','Manage your information and account security')),
+      const SizedBox(height:20),
       WorkspaceMenuGroup(title:_t('Thông tin','Information'),children:[
-        WorkspaceMenuRow(icon:Icons.edit_outlined,title:_t('Chỉnh sửa thông tin','Edit information'),onTap:onProfile),
-        WorkspaceMenuRow(icon:Icons.shield_outlined,title:_t('Bảo mật và mật khẩu','Security and password'),onTap:onSecurity),
-        WorkspaceMenuRow(icon:Icons.qr_code_2,title:_t('Mã người dùng','Account ID'),onTap:()=>_open(context,V2IdentityCodePage(uid:uid))),
-        if(uid.isNotEmpty)WorkspaceMenuRow(icon:Icons.copy_outlined,title:_t('Sao chép mã người dùng','Copy account ID'),onTap:()=>_copy(context,uid)),
+        WorkspaceMenuRow(icon:Icons.edit_outlined,title:_t('Chỉnh sửa thông tin','Edit information'),subtitle:_t('Hồ sơ và thông tin bổ sung','Profile and additional information'),onTap:onProfile),
+        WorkspaceMenuRow(icon:Icons.lock_outline,title:_t('Đổi mật khẩu','Change password'),subtitle:_t('Bảo vệ tài khoản','Protect account'),onTap:onPassword??onSecurity),
+        WorkspaceMenuRow(icon:Icons.qr_code_2,title:_t('Mã người dùng','Account ID'),subtitle:_t('QR cá nhân, sao chép mã','Personal QR, copy ID'),
+          onTap:()=>_open(context,V2IdentityCodePage(uid:uid,bottomNavigationBar:bottomNavigationBar))),
       ]),
-      const SizedBox(height:16),
+      const SizedBox(height:22),
       WorkspaceMenuGroup(title:_t('Tài khoản','Account'),children:[
-        if(onSignOut!=null)WorkspaceMenuRow(icon:Icons.logout_rounded,title:'signOut'.tr,onTap:(){
-          Navigator.of(context).pop(); // return to the actual dashboard first
-          onSignOut!();
+        if(onSignOut!=null)WorkspaceMenuRow(icon:Icons.logout_rounded,title:'signOut'.tr,subtitle:_t('Kết thúc phiên đăng nhập','End sign-in session'),onTap:()async{
+          if(await confirmV2SignOut(context)&&context.mounted){
+            Navigator.of(context).pop();onSignOut!();
+          }
         }),
-        WorkspaceMenuRow(icon:Icons.delete_outline,title:_t('Yêu cầu xóa tài khoản','Request account deletion'),onTap:onDeletion,destructive:true),
+        WorkspaceMenuRow(icon:Icons.warning_amber_rounded,title:_t('Yêu cầu xóa tài khoản','Request account deletion'),
+          subtitle:_t('Xác minh và giữ dữ liệu học vụ theo quy định','Identity verification and school record retention'),onTap:()=>_deletion(context)),
       ]),
     ]));
 }
-class V2SupportPage extends StatelessWidget{
-  const V2SupportPage({super.key});
+class V2SupportPage extends StatefulWidget{
+  const V2SupportPage({super.key,this.onDeletion,this.bottomNavigationBar});
+  final VoidCallback? onDeletion;
+  final Widget? bottomNavigationBar;
+  @override State<V2SupportPage> createState()=>_V2SupportPageState();
+}
+class _V2SupportPageState extends State<V2SupportPage>{
+  final _description=TextEditingController();
+  String _type='ui';
+  bool _busy=false;
+  @override void dispose(){_description.dispose();super.dispose();}
+  Future<void> _send()async{
+    if(_description.text.trim().isEmpty||_busy)return;
+    setState(()=>_busy=true);
+    try{
+      // Use an explicit share draft; no backend feedback endpoint exists.
+      final types={'ui':_t('Giao diện','Interface'),'function':_t('Chức năng','Function'),'other':_t('Khác','Other')};
+      await Share.share('QR Attendly · ${types[_type]}\n${AppContact.email}\n\n${_description.text.trim()}');
+    }catch(_){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(_t('Không mở được chia sẻ. Hãy gửi tới ${AppContact.email}.','Sharing unavailable. Send to ${AppContact.email}.'))));}
+    finally{if(mounted)setState(()=>_busy=false);}
+  }
   @override Widget build(BuildContext context)=>Scaffold(
-    appBar:AppBar(title:Text(_t('Trợ giúp và hỗ trợ','Help and support'))),
+    appBar:AppBar(title:Text(_t('Trợ giúp & phản hồi','Help & feedback'))),bottomNavigationBar:widget.bottomNavigationBar,
     body:WorkspaceDetailList(maxWidth:620,children:[
-      WorkspaceMenuGroup(title:_t('Hỗ trợ','Support'),children:[
-        WorkspaceMenuRow(icon:Icons.menu_book_outlined,title:'onboardingTitle'.tr,
+      V2Panel(padding:EdgeInsets.zero,child:Column(children:[
+        WorkspaceMenuRow(icon:Icons.help_outline,title:_t('Câu hỏi thường gặp','Frequently asked questions'),subtitle:_t('Hướng dẫn sử dụng','User guide'),
           onTap:()=>_open(context,const OnboardingHelpPage())),
-        WorkspaceMenuRow(icon:Icons.mail_outline,title:'developerContactTitle'.tr,subtitle:AppContact.email,
-          onTap:()=>_copy(context,AppContact.email)),
-      ]),
-      const SizedBox(height:16),
-      WorkspaceMenuGroup(title:_t('Thông tin ứng dụng','App information'),children:[
+        const Divider(height:1),
+        WorkspaceMenuRow(icon:Icons.description_outlined,title:'termsConditions'.tr,
+          subtitle:_t('Điều khoản sử dụng','Terms of use'),onTap:()=>_open(context,const TermsCondition())),
+      ])),
+      if(widget.onDeletion!=null)...[
+        const SizedBox(height:14),
+        V2Notice(title:_t('Quy trình xóa tài khoản','Account deletion process'),
+          message:_t('Xác minh tài khoản, gửi yêu cầu và chờ kiểm tra. Hồ sơ học vụ do trường quản lý không bị xóa tự động.','Verify the account, submit a request, and await review. School-managed academic records are not automatically deleted.')),
+        OutlinedButton(onPressed:widget.onDeletion,child:Text(_t('Xem trạng thái / gửi yêu cầu','View status / submit request'))),
+      ],
+      const SizedBox(height:22),
+      V2HomeSectionTitle(title:_t('Báo cáo lỗi','Report an issue')),
+      const SizedBox(height:10),Text(_t('Loại vấn đề','Issue type')),
+      const SizedBox(height:7),
+      DropdownButtonFormField<String>(value:_type,items:[
+        DropdownMenuItem(value:'ui',child:Text(_t('Giao diện','Interface'))),
+        DropdownMenuItem(value:'function',child:Text(_t('Chức năng','Function'))),
+        DropdownMenuItem(value:'other',child:Text(_t('Khác','Other'))),
+      ],onChanged:_busy?null:(v)=>setState(()=>_type=v??'ui')),
+      const SizedBox(height:14),Text(_t('Mô tả','Description')),
+      const SizedBox(height:7),
+      TextField(controller:_description,maxLines:4,maxLength:1200,onChanged:(_)=>setState((){}),
+        decoration:InputDecoration(hintText:_t('Kể lại các thao tác bạn gặp lỗi…','Describe the steps leading to the issue…'))),
+      Text(_t('Mở bản chia sẻ để gửi tới ${AppContact.email}. Không nhập mật khẩu hoặc dữ liệu học vụ riêng tư.','Opens a share draft for ${AppContact.email}. Do not enter credentials or private academic data.')),
+      const SizedBox(height:12),
+      FilledButton.icon(onPressed:_busy||_description.text.trim().isEmpty?null:_send,icon:const Icon(Icons.send_outlined),
+        label:Text(_t('Gửi phản hồi','Send feedback'))),
+    ]));
+}
+
+class V2OtherSettingsPage extends StatelessWidget{
+  const V2OtherSettingsPage({super.key,this.bottomNavigationBar});
+  final Widget? bottomNavigationBar;
+  @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:Text(_t('Cài đặt khác','Other settings'))),bottomNavigationBar:bottomNavigationBar,
+    body:WorkspaceDetailList(maxWidth:620,children:[
+      WorkspaceMenuGroup(title:_t('Quyền riêng tư và phiên bản','Privacy and version'),children:[
         WorkspaceMenuRow(icon:Icons.privacy_tip_outlined,title:'privacyPolicy'.tr,onTap:()=>_open(context,const PrivacyPolicy())),
-        WorkspaceMenuRow(icon:Icons.description_outlined,title:'termsConditions'.tr,onTap:()=>_open(context,const TermsCondition())),
         WorkspaceMenuRow(icon:Icons.info_outline,title:'about'.tr,onTap:()=>_open(context,const AboutAppPage())),
+        WorkspaceMenuRow(icon:Icons.mail_outline,title:'developerContactTitle'.tr,subtitle:AppContact.email,onTap:()=>_copy(context,AppContact.email)),
       ]),
     ]));
 }

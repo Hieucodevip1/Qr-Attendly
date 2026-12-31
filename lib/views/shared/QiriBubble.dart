@@ -53,10 +53,6 @@ class _QiriBubbleState extends State<QiriBubble> {
     final height=(limits.maxHeight-size-16).clamp(1.0,double.infinity).toDouble();
     return Stack(children:[
       widget.child,
-      if(_dragging)Positioned(bottom:6,left:0,right:0,child:Center(
-        child:Material(color:Theme.of(context).colorScheme.errorContainer,borderRadius:BorderRadius.circular(30),
-          child:Padding(padding:const EdgeInsets.symmetric(horizontal:18,vertical:10),
-            child:Text(_t('Kéo xuống để ẩn QIRI','Drag down to hide QIRI')))))),
       Positioned(left:8+_position.dx*width,top:8+_position.dy*height,
         child:GestureDetector(
           key:const Key('qiri-bubble'),
@@ -66,7 +62,7 @@ class _QiriBubbleState extends State<QiriBubble> {
             (_position.dy+event.delta.dy/height).clamp(0,1).toDouble())),
           onPanCancel:()=>setState(()=>_dragging=false),
           onPanEnd:(_){
-            if(_position.dy>.91){widget.hide();return;}
+            if(_position.dy>.88&&(_position.dx-.5).abs()*width<58){setState(()=>_dragging=false);widget.hide();return;}
             setState((){_dragging=false;_position=Offset(_position.dx<.5?0:1,_position.dy);});
             QiriPreferences.savePosition(_position);
           },
@@ -76,6 +72,10 @@ class _QiriBubbleState extends State<QiriBubble> {
             foregroundColor:Colors.white,shape:const CircleBorder(),elevation:3,
             onPressed:widget.open,child:const QiriFace(size:40))),
         )),
+      if(_dragging)Positioned(bottom:6,left:0,right:0,child:Center(
+        child:Semantics(label:_t('Kéo vào dấu X để ẩn QIRI','Drag onto X to hide QIRI'),
+          child:const Material(key:Key('qiri-hide-target'),color:Color(0xFFC4384D),shape:CircleBorder(),
+            elevation:3,child:SizedBox(width:48,height:48,child:Icon(Icons.close,color:Colors.white,size:25)))))),
     ]);
   });
 }

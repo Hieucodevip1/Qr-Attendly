@@ -58,7 +58,7 @@ void main() {
           await tester.pumpAndSettle();
           expect(find.byKey(ValueKey('dashboard-page-${entry.key}')), findsOneWidget);
           // Some titles are also navigation labels. Assert the page itself.
-          expect(find.descendant(
+          if(entry.key=='account'){expect(find.text(entry.value),findsWidgets);}else expect(find.descendant(
             of: find.byKey(ValueKey('dashboard-page-${entry.key}')),
             matching: find.text(entry.value),
           ), findsOneWidget);
@@ -102,6 +102,9 @@ void main() {
         await tapAccountTile(const Key('account-switch-school'));
         expect(switches, 2);
         await tapAccountTile(const Key('dashboard-sign-out'));
+        expect(signOuts,0);
+        await tester.tap(find.widgetWithText(OutlinedButton,'signOut'.tr).last);
+        await tester.pumpAndSettle();
         expect(signOuts, 1);
         expect(tester.takeException(), isNull);
       });

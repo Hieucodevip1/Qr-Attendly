@@ -386,8 +386,8 @@ class WorkspaceMenuRow extends StatelessWidget {
     final color = destructive ? workspaceToneColor(context, WorkspaceTone.red) : p.ink;
     return ListTile(
       contentPadding: EdgeInsets.symmetric(horizontal: 14, vertical: WorkspaceLayout.compactOf(context)?0:2),
-      minTileHeight: 48,
-      leading: Icon(icon, color: destructive ? color : p.accent),
+      minTileHeight: 60,
+      leading: V2IconBox(icon:icon,size:38,color:destructive?color:null),
       title: Text(title, style: TextStyle(color: color, fontWeight: FontWeight.w600)),
       subtitle: subtitle == null ? null : Text(subtitle!, style: TextStyle(color: p.muted, fontSize: 12)),
       trailing: onTap == null ? null : Icon(Icons.chevron_right_rounded, color: p.muted),

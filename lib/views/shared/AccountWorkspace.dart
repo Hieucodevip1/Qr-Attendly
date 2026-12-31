@@ -60,6 +60,7 @@ class _AccountWorkspaceState extends State<AccountWorkspace> {
   bool _hideOptionalReminder=false;
   String? _passwordFeedbackKey,_verificationFeedbackKey;
   bool _verificationSuccess=false;
+  String _personalDisplayName='';
   bool _needsPasswordChange=false,_initialPasswordPending=false,_canDeferPassword=false,_profileGateUnavailable=false,_onboardingComplete=false;
   bool _loading = true, _busy = false, _profileError = false, _requestError = false;
   bool _membershipError = false, _schoolApiWarning = false;
@@ -125,7 +126,7 @@ class _AccountWorkspaceState extends State<AccountWorkspace> {
       _legacy = null;
       _requests = [];
       _schools = [];
-      _user = null;
+      _user = null;_personalDisplayName='';
     });
     final auth = FirebaseAuth.instance;
     final uid = auth.currentUser?.uid;
@@ -135,6 +136,7 @@ class _AccountWorkspaceState extends State<AccountWorkspace> {
     String accountStatus='active';
     var memberships = <SchoolMembership>[];
     var initialPasswordMinLength=ordinaryPasswordMinimum;
+    var personalDisplayName='';
     var needsPasswordChange=false,initialPasswordPending=false,canDeferPassword=false,profileGateUnavailable=false,onboardingComplete=false;
     try {
       if (uid != null) {
@@ -188,6 +190,7 @@ class _AccountWorkspaceState extends State<AccountWorkspace> {
               canDeferPassword=RestApiConfig.localDemo&&profile['canDeferPassword']==true;
               final personal=profile['personal'];
               onboardingComplete=personal is Map&&personal['onboardingComplete']==true;
+              if(personal is Map&&personal['displayName'] is String)personalDisplayName=(personal['displayName'] as String).trim();
             }catch(_){
               // A K46 account must not bypass its initial password gate when
               // the API is unavailable. Existing non-demo users stay usable.
@@ -236,7 +239,7 @@ class _AccountWorkspaceState extends State<AccountWorkspace> {
             _hideOptionalReminder=uid!=null&&GetStorage().read(passwordReminderKey(uid))==false;
             _needsPasswordChange=needsPasswordChange;_initialPasswordPending=initialPasswordPending;_canDeferPassword=canDeferPassword;_profileGateUnavailable=profileGateUnavailable;_onboardingComplete=onboardingComplete;
             _profileError = profileError;
-            _identityReady = identityReady;
+            _identityReady = identityReady;_personalDisplayName=personalDisplayName;
             _loading = false;
           });
           if (uid != null && identityReady && !needsPasswordChange &&
@@ -344,7 +347,13 @@ class _AccountWorkspaceState extends State<AccountWorkspace> {
       } else if (_entry.mode==WorkspaceEntryMode.school) {
         setState(() { _showSchoolManagement=true; _entrySchoolUnavailable=!_memberships.any((m)=>!m.independent && m.schoolId==_entry.schoolId); });
       } else if (_entry.mode==WorkspaceEntryMode.personal) {
-        await _remember(uid, WorkspaceEntryPolicy.personalPreference);
+        if(signOut is SchoolMembership){
+        setState((){_busy=false;_autoOpening=false;});
+        // Recheck the selected grant before opening any different scope.
+        await _openMembership(signOut);
+        return;
+      }
+      await _remember(uid, WorkspaceEntryPolicy.personalPreference);
       }
     } catch (_) {
       if (mounted && _entry.mode==WorkspaceEntryMode.school)
@@ -401,12 +410,14 @@ class _AccountWorkspaceState extends State<AccountWorkspace> {
       if (!grant.independent) await _remember(uid, grant.id);
       if (!mounted || FirebaseAuth.instance.currentUser?.uid != uid) return;
       final user = FirebaseAuth.instance.currentUser;
-      final signOut = await Navigator.of(context).push<bool>(MaterialPageRoute(builder: (routeContext) =>
+      final signOut = await Navigator.of(context).push<Object>(MaterialPageRoute(builder: (routeContext) =>
         SchoolDashboard(membership: grant, schoolName: verified.schoolName, accountUid: uid,
-          displayName: user?.displayName ?? '', email: user?.email ?? '',
+          displayName: _personalDisplayName.isNotEmpty?_personalDisplayName:user?.displayName ?? '', email: user?.email ?? '',
           initialPasswordNotice: showPasswordNotice,
           initialPasswordMinLength: _initialPasswordMinLength,
           onSwitchSchool: () { Navigator.of(routeContext).pop(false); },
+          onSelectMembership:(member){Navigator.of(routeContext).pop(member);},
+          onDisplayNameChanged:(name){if(mounted&&FirebaseAuth.instance.currentUser?.uid==uid)_personalDisplayName=name;},
           onSignOut: () { Navigator.of(routeContext).pop(true); })));
       if (!mounted || FirebaseAuth.instance.currentUser?.uid != uid) return;
       if (signOut == true) {

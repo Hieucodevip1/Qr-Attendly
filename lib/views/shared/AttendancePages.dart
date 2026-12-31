@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:qr_attendly/config/v2_design.dart';
 import 'package:qr_attendly/views/shared/V2Components.dart';
 import 'package:qr_attendly/views/shared/WorkspaceLayout.dart';
+import 'package:qr_attendly/views/shared/V2ActionDialog.dart';
 import 'package:get/get.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:qr_attendly/config/rest_api.dart';
@@ -27,7 +28,7 @@ Widget _page(BuildContext context,String title,List<Widget> children,{Future<voi
   final list=ListView(padding:EdgeInsets.fromLTRB(WorkspaceLayout.pageInset(MediaQuery.sizeOf(context).width),14,WorkspaceLayout.pageInset(MediaQuery.sizeOf(context).width),24),
     physics:onRefresh==null?null:const AlwaysScrollableScrollPhysics(),children:children);
   return Scaffold(backgroundColor:p.background,
-    appBar:AppBar(backgroundColor:p.background,foregroundColor:p.ink,title:Text(title)),
+    appBar:AppBar(backgroundColor:p.panel,foregroundColor:p.ink,title:Text(title)),
     body:SafeArea(child:Center(child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:620),
       child:onRefresh==null?list:RefreshIndicator(color:p.accent,onRefresh:onRefresh,child:list)))));
 }
@@ -303,9 +304,10 @@ class AttendanceStudentPage extends StatefulWidget {
   final AttendanceScanPermissions permissions;
   final AttendancePreviewBuilder? previewBuilder;
   final AttendanceSubmit? submitForTest;
+  final VoidCallback? onHome;
   const AttendanceStudentPage({super.key,required this.uid,required this.schoolId,
     this.lessonId,this.lessonTitle,this.lessonContext='',this.permissions=const AttendanceScanPermissions(),
-    this.previewBuilder,this.submitForTest});
+    this.previewBuilder,this.submitForTest,this.onHome});
   @override State<AttendanceStudentPage> createState()=>_AttendanceStudentPageState();
 }
 
@@ -315,6 +317,7 @@ class _AttendanceStudentPageState extends State<AttendanceStudentPage> with Widg
   final pasted=TextEditingController();
   bool busy=false,scanning=false,demo=false,_preparing=false,_ready=false,_cameraFailed=false,_foreground=true;
   String? message;
+  bool _disclosing=false,_explained=false;
   int _generation=0;
   bool get _routeCurrent=>mounted&&ModalRoute.of(context)?.isCurrent==true;
   bool get _desktopTest=>RestApiConfig.localDemo&&!widget.permissions.supportsCamera;
@@ -345,7 +348,34 @@ class _AttendanceStudentPageState extends State<AttendanceStudentPage> with Widg
   }
 
   Future<void> startCamera() async {
-    if(busy||_preparing||_cameraFailed||!_routeCurrent||!_foreground)return;
+    if(busy||_preparing||_disclosing||_cameraFailed||!_routeCurrent||!_foreground)return;
+    if(!_explained){
+      _disclosing=true;
+      final granted=await widget.permissions.alreadyGranted();
+      if(!_routeCurrent){_disclosing=false;return;}
+      if(!granted){
+        final allowed=await showDialog<bool>(context:context,barrierColor:const Color(0x80081224),
+          builder:(ctx)=>V2ActionDialog(title:attendanceUiText('Cho phép quyền để quét QR','Allow permissions to scan QR'),
+            description:attendanceUiText('Camera đọc mã QR. Vị trí chỉ được lấy khi gửi điểm danh; thiết bị sẽ yêu cầu quyền cần thiết.','Camera reads QR codes. Location is acquired only on submission; your device will request the required permissions.'),children:[
+              V2Panel(shadow:false,child:Column(children:[
+                V2Heading(title:'Camera',subtitle:attendanceUiText('Đọc mã QR của buổi học','Read the lesson QR code'),leading:const V2IconBox(icon:Icons.camera_alt_outlined,size:38)),
+                const Divider(height:24),
+                V2Heading(title:attendanceUiText('Vị trí','Location'),subtitle:attendanceUiText('Kiểm tra phạm vi điểm danh','Check attendance range'),leading:const V2IconBox(icon:Icons.location_on_outlined,size:38)),
+              ])),
+              const SizedBox(height:12),
+              FilledButton.icon(key:const Key('v2-scan-permission-allow'),onPressed:()=>Navigator.pop(ctx,true),
+                icon:const Icon(Icons.check),label:Text(attendanceUiText('Cho phép trong khi sử dụng','Allow while using'))),
+              const SizedBox(height:7),
+              OutlinedButton(key:const Key('v2-scan-permission-deny'),onPressed:()=>Navigator.pop(ctx,false),
+                child:Text(attendanceUiText('Không cho phép','Do not allow'))),
+            ]));
+        if(!mounted)return;
+        _disclosing=false;
+        if(allowed!=true){if(_routeCurrent)Navigator.maybePop(context);return;}
+      }
+      _disclosing=false;_explained=true;
+    }
+    if(!_routeCurrent||!_foreground)return;
     final generation=++_generation;
     setState((){_preparing=true;scanning=false;_ready=false;message=null;result=null;});
     try{
@@ -413,7 +443,14 @@ class _AttendanceStudentPageState extends State<AttendanceStudentPage> with Widg
     setState((){busy=true;scanning=false;_ready=false;message=null;result=null;});
     try{
       final checkIn=await (widget.submitForTest??_send)(qr,demo,active);
-      if(_routeCurrent&&generation==_generation)setState((){result=checkIn;pasted.clear();});
+      if(_routeCurrent&&generation==_generation){
+        setState((){result=checkIn;pasted.clear();busy=false;});
+        final home=await showDialog<bool>(context:context,barrierColor:const Color(0x80081224),
+          builder:(ctx)=>V2ActionDialog(title:attendanceUiText('Điểm danh thành công','Attendance confirmed'),
+            description:attendanceUiText('Máy chủ đã ghi nhận điểm danh.','Attendance confirmed by server.'),
+            children:[AttendanceReceiptCard(receipt:checkIn,compact:true,onDone:()=>Navigator.pop(ctx,true),onAgain:()=>Navigator.pop(ctx,false))]));
+        if(mounted&&home==true&&_routeCurrent)_goHome();
+      }
     }on QrApiException catch(e){
       if(_routeCurrent&&generation==_generation){
         if(['LOCATION_DENIED','LOCATION_PERMANENTLY_DENIED','LOCATION_DISABLED'].contains(e.code)&&!_desktopTest)
@@ -422,6 +459,10 @@ class _AttendanceStudentPageState extends State<AttendanceStudentPage> with Widg
       }
     }catch(e){if(_routeCurrent&&generation==_generation)setState(()=>message=attendanceError(e));}
     finally{if(mounted&&generation==_generation)setState(()=>busy=false);}
+  }
+
+  void _goHome(){
+    Navigator.of(context).pop();widget.onHome?.call();
   }
 
   void _cancel(){
@@ -437,73 +478,43 @@ class _AttendanceStudentPageState extends State<AttendanceStudentPage> with Widg
     final p=AuthPalette.of(context),receipt=result;
     final showCamera=scanning&&ModalRoute.of(context)?.isCurrent==true;
     return _page(context,'attStudentTitle'.tr,[
-      if(receipt==null)...[
-        if(widget.lessonTitle!=null)WorkspaceScopeHeader(icon:Icons.menu_book_outlined,
-          title:widget.lessonTitle!,scope:widget.lessonContext.isNotEmpty?widget.lessonContext:'attStudentTitle'.tr)
-        else Text(attendanceUiText('Điểm danh bằng QR','QR attendance'),
-          style:TextStyle(color:p.ink,fontSize:23,fontWeight:FontWeight.w800)),
+      V2Heading(title:attendanceUiText('Điểm danh bằng QR','QR attendance'),
+        trailing:RestApiConfig.localDemo?V2Badge(label:'Demo',color:p.muted):null),
+      const SizedBox(height:6),
+      Text(widget.lessonTitle??attendanceUiText('Kiểm tra mã trong phiên học hiện tại.','Verify the QR code in the current session.'),style:TextStyle(color:p.muted,fontSize:13)),
+      const SizedBox(height:14),
+      AttendanceScanFrame(ready:showCamera&&_ready,waiting:busy||_preparing,preview:showCamera?
+        (widget.previewBuilder??(onCode,onError,onReady)=>AttendanceCameraPreview(
+          onCode:onCode,onError:onError,onReady:onReady))((value)=>unawaited(submit(value)),_cameraError,()=>unawaited(_cameraReady())):
+          const ColoredBox(color:Color(0xFF111D2B))),
+      const SizedBox(height:12),
+      V2Panel(child:V2Heading(title:attendanceUiText('Vị trí điểm danh','Attendance location'),
+        subtitle:demo?attendanceUiText('Tọa độ mô phỏng · Chỉ demo','Synthetic coordinates · Demo only'):
+          attendanceUiText('Kiểm tra khi gửi điểm danh','Checked upon submission'),
+        leading:const V2IconBox(icon:Icons.location_on_outlined,size:40),
+        trailing:V2Badge(key:const Key('v2-location-status'),label:showCamera&&_ready?attendanceUiText('Sẵn sàng','Ready'):attendanceUiText('Chờ kiểm tra','Pending'),
+          color:showCamera&&_ready?V2Design.of(context).success:p.muted))),
+      if(RestApiConfig.localDemo)CheckboxListTile(contentPadding:EdgeInsets.zero,value:demo,
+        onChanged:busy||_preparing?null:(v)=>setState(()=>demo=v??false),title:Text('attDemoPosition'.tr)),
+      if(_desktopTest)...[
         const SizedBox(height:8),
-        Text('attStudentIntro'.tr,style:TextStyle(color:p.muted,fontSize:13)),
-        const SizedBox(height:14),
-        if(showCamera)...[
-          AttendanceScanFrame(ready:_ready,preview:
-            (widget.previewBuilder??(onCode,onError,onReady)=>AttendanceCameraPreview(
-              onCode:onCode,onError:onError,onReady:onReady))(
-                (value)=>unawaited(submit(value)),_cameraError,()=>unawaited(_cameraReady()))),
-          const SizedBox(height:8),
-          Text((_ready?'attScanHint':'attScanPreparing').tr,textAlign:TextAlign.center,style:TextStyle(color:p.muted)),
-        ]else if(busy||_preparing)...[
-          _panel(p,Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-            const LinearProgressIndicator(),
-            const SizedBox(height:14),
-            Text(busy?attendanceUiText('Đang xác minh điểm danh…','Verifying attendance…'):'attScanPreparing'.tr,
-              textAlign:TextAlign.center,style:TextStyle(color:p.ink,fontWeight:FontWeight.w700)),
-          ])),
-        ]else if(!_desktopTest&&!_cameraFailed)...[
-          _panel(p,Column(children:[
-            Icon(Icons.qr_code_scanner_rounded,color:p.accent,size:48),
-            const SizedBox(height:8),
-            Text('attScanHint'.tr,textAlign:TextAlign.center,style:TextStyle(color:p.muted)),
-          ])),
-          const SizedBox(height:12),
-          FilledButton.icon(onPressed:startCamera,icon:const Icon(Icons.qr_code_scanner),label:Text('attStartCamera'.tr)),
-        ],
-        if(message!=null)Padding(padding:const EdgeInsets.only(top:12),child:AuthInlineFeedback(message:message!)),
-        const SizedBox(height:14),
-        _panel(p,Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-          Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
-            const V2IconBox(icon:Icons.location_on_outlined),const SizedBox(width:10),
-            Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-              Text(attendanceUiText('Vị trí điểm danh','Attendance location'),
-                style:TextStyle(color:p.ink,fontWeight:FontWeight.w700)),
-              const SizedBox(height:4),
-              Text('attScanPermissionHint'.tr,style:TextStyle(color:p.muted,fontSize:12)),
-            ])),
-          ]),
-          const SizedBox(height:9),
-          AttendanceStatusPill(
-            key:const Key('v2-location-status'),
-            label:demo?attendanceUiText('Tọa độ mô phỏng — chỉ demo','Synthetic coordinates — demo only'):
-              showCamera&&_ready?attendanceUiText('Đã cấp quyền · Chưa xác minh vị trí','Permission granted · Location not verified'):
-              attendanceUiText('Vị trí sẽ được kiểm tra khi gửi','Location checked on submission'),
-            tone:demo?WorkspaceTone.amber:showCamera&&_ready?WorkspaceTone.green:WorkspaceTone.neutral,
-            icon:demo?Icons.science_outlined:Icons.location_on_outlined),
-          if(RestApiConfig.localDemo)CheckboxListTile(contentPadding:EdgeInsets.zero,value:demo,
-            onChanged:busy||_preparing?null:(v)=>setState(()=>demo=v??false),title:Text('attDemoPosition'.tr)),
-        ])),
-        if(_desktopTest)...[
-          const SizedBox(height:12),
-          _panel(p,Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-            Text('attDesktopDemoOnly'.tr,style:TextStyle(color:p.muted)),
-            const SizedBox(height:8),
-            TextField(controller:pasted,enabled:!busy,decoration:InputDecoration(labelText:'attPasteDemoQr'.tr)),
-            OutlinedButton(onPressed:busy?null:()=>submit(pasted.text.trim(),pastedDemo:true),child:Text('attSubmitDemoQr'.tr)),
-          ])),
-        ],
-        if(showCamera||_preparing)Padding(padding:const EdgeInsets.only(top:12),
-          child:OutlinedButton(onPressed:_cancel,child:Text('cancel'.tr))),
-      ]else AttendanceReceiptCard(receipt:receipt,onDone:()=>Navigator.maybePop(context),
-        onAgain:_desktopTest?()=>setState(()=>result=null):startCamera),
+        ExpansionTile(title:Text(attendanceUiText('Nhập mã QR thử nghiệm','Enter demo QR token')),children:[
+          Text(attendanceUiText('Dùng mã phiên hợp lệ từ giảng viên trong emulator; không tạo điểm danh mẫu.','Use a valid lecturer session token in the emulator; no simulated check-in.')),
+          TextField(controller:pasted,enabled:!busy,decoration:InputDecoration(labelText:'attPasteDemoQr'.tr)),
+          OutlinedButton(onPressed:busy?null:()=>submit(pasted.text.trim(),pastedDemo:true),
+            child:Text(attendanceUiText('Quét mã','Scan code'))),
+        ]),
+      ],
+      const SizedBox(height:12),
+      if(receipt!=null&&!busy)FilledButton.icon(onPressed:_goHome,icon:const Icon(Icons.home_outlined),label:Text(attendanceUiText('Về trang chủ','Back to home')))
+      else FilledButton.icon(onPressed:busy||_preparing||_cameraFailed?null:_desktopTest?()=>submit(pasted.text.trim(),pastedDemo:true):showCamera?null:startCamera,
+        icon:const Icon(Icons.qr_code_scanner),label:Text(busy?attendanceUiText('Đang xác minh…','Verifying…'):
+          showCamera&&_ready?attendanceUiText('Đang quét mã','Scanning code'):attendanceUiText('Quét mã','Scan code'))),
+      if(showCamera||_preparing)Padding(padding:const EdgeInsets.only(top:8),
+        child:OutlinedButton(onPressed:_cancel,child:Text('cancel'.tr))),
+      if(message!=null)Padding(padding:const EdgeInsets.only(top:12),child:AuthInlineFeedback(message:message!)),
+      const SizedBox(height:10),
+      Text(attendanceUiText('Mã QR và vị trí được xác minh bởi máy chủ.','The QR code and location are verified by the server.'),textAlign:TextAlign.center,style:TextStyle(color:p.muted,fontSize:12)),
     ]);
   }
 }

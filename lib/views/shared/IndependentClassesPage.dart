@@ -9,6 +9,9 @@ import 'package:qr_flutter/qr_flutter.dart';
 import 'package:qr_attendly/services/AttendanceContext.dart';
 import 'package:qr_attendly/services/QrApiClient.dart';
 import 'package:qr_attendly/views/shared/CameraPermissionFeedback.dart';
+import 'package:qr_attendly/views/shared/V2HomeComponents.dart';
+import 'package:qr_attendly/config/v2_design.dart';
+import 'package:qr_attendly/views/shared/WorkspaceLayout.dart';
 
 Future<Map<String,dynamic>> _call(String uid,String action,Map<String,dynamic> data)async{
   requireAttendanceAccount(uid);
@@ -38,7 +41,8 @@ class _Meeting {
 
 class CreateIndependentClassPage extends StatefulWidget {
   final String uid,initialSchool;
-  const CreateIndependentClassPage({super.key,required this.uid,this.initialSchool=''});
+  final Widget? bottomNavigationBar;
+  const CreateIndependentClassPage({super.key,required this.uid,this.initialSchool='',this.bottomNavigationBar});
   @override
   State<CreateIndependentClassPage> createState()=>_CreateIndependentClassPageState();
 }
@@ -104,11 +108,12 @@ class _CreateIndependentClassPageState extends State<CreateIndependentClassPage>
   }
   @override
   Widget build(BuildContext context)=>PopScope(canPop:!_busy,child:Scaffold(
-    appBar:AppBar(title:Text('independentCreate'.tr)),
+    appBar:AppBar(title:Text('independentCreate'.tr)),bottomNavigationBar:_busy?null:widget.bottomNavigationBar,
     body:SafeArea(child:Center(child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:620),
-      child:Form(key:_form,child:ListView(padding:const EdgeInsets.all(20),children:[
-        V2Notice(message:'independentDisclaimer'.tr),const SizedBox(height:16),
-        V2Section(title:'independentTitle'.tr,children:[
+      child:Form(key:_form,child:ListView(padding:EdgeInsets.all(WorkspaceLayout.pageInset(MediaQuery.sizeOf(context).width)),children:[
+        Text(homeText('Tạo lớp tự quản','Create a class'),style:TextStyle(color:V2Design.of(context).ink,fontSize:25,fontWeight:FontWeight.w800)),
+        const SizedBox(height:8),V2Notice(message:'independentDisclaimer'.tr),const SizedBox(height:16),
+        V2Section(title:homeText('Thông tin lớp','Class information'),children:[
         _field(_school,'independentSchool',120,optional:true),
         _field(_title,'independentTitle',180),_field(_course,'ttCourseCode',80),
         _field(_section,'ttSectionCode',80),
@@ -159,7 +164,8 @@ class _CreateIndependentClassPageState extends State<CreateIndependentClassPage>
 
 class JoinIndependentClassPage extends StatefulWidget {
   final String uid;
-  const JoinIndependentClassPage({super.key,required this.uid});
+  final Widget? bottomNavigationBar;
+  const JoinIndependentClassPage({super.key,required this.uid,this.bottomNavigationBar});
   @override
   State<JoinIndependentClassPage> createState()=>_JoinIndependentClassPageState();
 }
@@ -195,8 +201,8 @@ class _JoinIndependentClassPageState extends State<JoinIndependentClassPage>{
   }
   @override
   Widget build(BuildContext context)=>PopScope(canPop:!_busy,child:Scaffold(
-    appBar:AppBar(title:Text('independentJoin'.tr)),body:SafeArea(child:ListView(
-      padding:const EdgeInsets.all(20),children:[
+    appBar:AppBar(title:Text('independentJoin'.tr)),bottomNavigationBar:_busy?null:widget.bottomNavigationBar,body:WorkspaceDetailList(maxWidth:620,children:[
+        Text(homeText('Tham gia lớp tự quản','Join a class'),style:TextStyle(color:V2Design.of(context).ink,fontSize:25,fontWeight:FontWeight.w800)),const SizedBox(height:8),
         V2Notice(message:'independentJoinHint'.tr),const SizedBox(height:16),
         V2Section(title:'independentCode'.tr,children:[
         TextField(controller:_code,enabled:!_busy,autocorrect:false,enableSuggestions:false,
@@ -224,7 +230,7 @@ class _JoinIndependentClassPageState extends State<JoinIndependentClassPage>{
           ]))),
         FilledButton(onPressed:_busy?null:_join,child:Text(_busy?'independentWorking'.tr:
           (_preview==null?'smartCheckInvite':'smartConfirmJoin').tr)),
-      ]))));
+      ])));
 }
 
 class _ClassInviteScanner extends StatefulWidget{

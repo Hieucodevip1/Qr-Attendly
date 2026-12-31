@@ -43,7 +43,7 @@ void main(){
     final bubble=find.byKey(const Key('qiri-bubble'));
     await tester.tap(bubble);await tester.pump();
     expect(opens,1);
-    await tester.drag(bubble,const Offset(0,470));await tester.pump();
+    await tester.drag(bubble,const Offset(-370,470));await tester.pump();
     expect(hides,1);
     await tester.pumpWidget(const SizedBox.shrink());
   });
