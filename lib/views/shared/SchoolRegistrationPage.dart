@@ -8,7 +8,7 @@ import 'package:qr_attendly/services/SchoolRegistrationService.dart';
 import 'package:qr_attendly/services/ReviewDecisionResult.dart';
 import 'package:qr_attendly/views/shared/AuthSchoolPicker.dart';
 import 'package:qr_attendly/views/shared/AuthShell.dart';
-import 'package:qr_attendly/views/shared/AuthSignupForm.dart';
+import 'package:qr_attendly/views/shared/AuthComponents.dart';
 
 class SchoolRegistrationPage extends StatefulWidget {
   final String uid, email;

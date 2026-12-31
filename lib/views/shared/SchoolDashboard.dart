@@ -13,6 +13,10 @@ import 'package:qr_attendly/views/shared/AcademicAssistantPage.dart';
 import 'package:qr_attendly/services/AcademicAssistantService.dart';
 import 'package:qr_attendly/views/shared/TimetableReviewPage.dart';
 import 'package:qr_attendly/views/shared/SchoolAccountSignIn.dart';
+import 'package:qr_attendly/views/shared/InitialPasswordNoticeSheet.dart';
+import 'package:qr_attendly/views/shared/InitialDemoPasswordPage.dart';
+import 'package:qr_attendly/utils/auth_password_policy.dart';
+import 'package:get_storage/get_storage.dart';
 import 'package:qr_attendly/views/shared/SmartTimetableImportPage.dart';
 import 'package:qr_attendly/views/shared/TeachingSchedulePage.dart';
 import 'package:qr_attendly/views/shared/IndependentClassesPage.dart';
@@ -53,6 +57,11 @@ class SchoolDashboard extends StatefulWidget {
   final VoidCallback onSwitchSchool;
   final VoidCallback? onSignOut;
 
+  /// Shows the "Bảo vệ tài khoản" notice over the home for demo accounts that
+  /// signed in with the initial password.
+  final bool initialPasswordNotice;
+  final int initialPasswordMinLength;
+
   const SchoolDashboard({
     super.key,
     required this.membership,
@@ -62,6 +71,8 @@ class SchoolDashboard extends StatefulWidget {
     this.email = '',
     required this.onSwitchSchool,
     this.onSignOut,
+    this.initialPasswordNotice = false,
+    this.initialPasswordMinLength = ordinaryPasswordMinimum,
   });
 
   @override
@@ -98,6 +109,10 @@ class _SchoolDashboardState extends State<SchoolDashboard> with WidgetsBindingOb
   void initState(){
     super.initState();
     _refresh.add(_refreshInbox);
+    if (widget.initialPasswordNotice && widget.accountUid.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => unawaited(_showInitialPasswordNotice()));
+    }
     if(!_hasInbox)return;
     WidgetsBinding.instance.addObserver(this);
     unawaited(_refreshInbox());
@@ -115,6 +130,24 @@ class _SchoolDashboardState extends State<SchoolDashboard> with WidgetsBindingOb
       });
     }
   }
+  Future<void> _showInitialPasswordNotice() async {
+    if (!mounted) return;
+    final action = await InitialPasswordNoticeSheet.show(context);
+    if (!mounted || action == null) return;
+    if (action == InitialPasswordNoticeAction.never) {
+      try {
+        await GetStorage().write(passwordReminderKey(widget.accountUid), false);
+      } catch (_) {
+        // Local preference only; the notice stays optional.
+      }
+    }
+    if (action == InitialPasswordNoticeAction.change && mounted) {
+      await Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) =>
+        InitialDemoPasswordPage(uid: widget.accountUid,
+          minimumLength: widget.initialPasswordMinLength)));
+    }
+  }
+
   @override
   void didUpdateWidget(covariant SchoolDashboard oldWidget){
     super.didUpdateWidget(oldWidget);

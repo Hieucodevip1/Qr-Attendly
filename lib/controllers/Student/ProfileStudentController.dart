@@ -154,7 +154,7 @@ class ProfileStudentController extends GetxController {
         backgroundColor: Colors.red,
         colorText: Colors.white,
       );
-      Get.offAllNamed('/');
+      Get.offAllNamed('/AccountType');
     } catch (e) {
       _hideDialog();
       Get.snackbar(

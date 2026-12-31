@@ -7,7 +7,7 @@ import 'package:qr_attendly/services/QrApiClient.dart';
 import 'package:qr_attendly/utils/auth_feedback.dart';
 import 'package:qr_attendly/utils/auth_password_policy.dart';
 import 'package:qr_attendly/views/shared/AuthShell.dart';
-import 'package:qr_attendly/views/shared/AuthSignupForm.dart';
+import 'package:qr_attendly/views/shared/AuthComponents.dart';
 import 'package:qr_attendly/views/shared/SchoolAccountSignIn.dart';
 
 /// An entered phone number is never a recovery grant. Only an SMS credential

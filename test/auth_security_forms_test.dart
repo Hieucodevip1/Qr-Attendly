@@ -7,7 +7,7 @@ import 'package:qr_attendly/services/QrApiClient.dart';
 import 'package:qr_attendly/translations/AppTranslations.dart';
 import 'package:qr_attendly/utils/auth_feedback.dart';
 import 'package:qr_attendly/utils/auth_password_policy.dart';
-import 'package:qr_attendly/views/shared/AuthSignupForm.dart';
+import 'package:qr_attendly/views/shared/AuthComponents.dart';
 import 'package:qr_attendly/views/shared/InitialDemoPasswordPage.dart';
 import 'package:qr_attendly/views/shared/PasswordUpdateDialog.dart';
 

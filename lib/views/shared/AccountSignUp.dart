@@ -1,16 +1,16 @@
 import 'package:qr_attendly/models/WorkspaceEntryIntent.dart';
-import 'package:qr_attendly/config/account_v2.dart';
-import 'package:qr_attendly/views/shared/SchoolAccountSignIn.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:get_storage/get_storage.dart';
+import 'package:qr_attendly/config/account_v2.dart';
 import 'package:qr_attendly/controllers/Shared/UserSessionController.dart';
 import 'package:qr_attendly/utils/auth_feedback.dart';
+import 'package:qr_attendly/views/shared/AuthComponents.dart';
 import 'package:qr_attendly/views/shared/AuthShell.dart';
-import 'package:qr_attendly/views/shared/AuthSignupForm.dart';
 
-/// Creates a Firebase identity only; no school profile or permission is granted.
+/// Design Studio V2 "Tạo tài khoản": creates a personal Firebase identity
+/// (name, email, password). No school profile or permission is granted.
 class AccountSignUp extends StatefulWidget {
   const AccountSignUp({super.key});
   @override
@@ -23,7 +23,7 @@ class _AccountSignUpState extends State<AccountSignUp> {
   final _email = TextEditingController();
   final _password = TextEditingController();
   final _confirmation = TextEditingController();
-  bool _busy = false, _obscure = true, _obscureConfirmation = true;
+  bool _busy = false;
   String? _feedbackKey;
 
   void _clearFeedback() {
@@ -54,16 +54,24 @@ class _AccountSignUpState extends State<AccountSignUp> {
       );
       final user = result.user;
       if (user == null) throw StateError('No authenticated account.');
-      if(AccountV2.enabled&&_name.text.trim().isNotEmpty){
-        try{await user.updateDisplayName(_name.text.trim());}catch(_){
-          // Account creation has already succeeded; the personal profile
-          // remains editable in the authenticated workspace.
-        }
+      final displayName = _name.text.trim();
+      try {
+        await user.updateDisplayName(displayName);
+      } catch (_) {
+        // The identity is still usable; the workspace lets the user set a name.
       }
       if (!mounted) return;
-      // Verification is sent from the workspace. This keeps a failed email
-      // delivery from being mistaken for a failed account creation.
-      Get.offAllNamed('/AccountWorkspace', arguments: const WorkspaceEntryIntent.personal());
+      if (AccountV2.enabled) {
+        // Verification is sent from the workspace. This keeps a failed email
+        // delivery from being mistaken for a failed account creation.
+        Get.offAllNamed('/AccountWorkspace', arguments: const WorkspaceEntryIntent.personal());
+        return;
+      }
+      // Without the account-v2 workspace there is no membership screen yet;
+      // return to personal sign-in with a confirmation instead of a dead end.
+      try { await FirebaseAuth.instance.signOut(); } catch (_) {}
+      if (!mounted) return;
+      Get.offAllNamed('/AccountSignIn', arguments: const AccountCreatedNotice());
     } on FirebaseAuthException catch (error) {
       if (mounted) setState(() => _feedbackKey =
         error.code == 'email-already-in-use' ? 'authEmailRegisteredHint' :
@@ -80,52 +88,74 @@ class _AccountSignUpState extends State<AccountSignUp> {
   @override
   Widget build(BuildContext context) {
     final p = AuthPalette.of(context);
-    return PopScope(canPop: !_busy, child: AuthEntryShell(
-      backEnabled:!_busy,title:'createAccount'.tr,subtitle:AccountV2.enabled?profileText('Bắt đầu quản lý việc học và giảng dạy.','Start managing learning and teaching.'):'authV2SignUpHint'.tr,
-      child: Form(key: _form, child: AutofillGroup(child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          if(AccountV2.enabled)...[
-            AuthTextField(controller:_name,enabled:!_busy,onChanged:(_)=>_clearFeedback(),label:'fullName'.tr,
-              icon:Icons.person_outline,hint:profileText('Nhập họ và tên','Enter full name'),
-              autofill:const [AutofillHints.name],keyboard:TextInputType.name,
-              validate:(value)=>value.trim().length>100?profileText('Tối đa 100 ký tự','At most 100 characters'):null),
-            const SizedBox(height:13),
-          ],
-          AuthTextField(controller: _email, enabled: !_busy, onChanged: (_) => _clearFeedback(), label: 'email'.tr,
-            icon: Icons.email_outlined,hint:'email@example.com', keyboard: TextInputType.emailAddress,
-            autofill: const [AutofillHints.email],
-            validate: (value) => value.contains('@') ? null : 'authInvalidEmail'.tr),
-          const SizedBox(height: 14),
-          AuthTextField(controller: _password, enabled: !_busy, onChanged: (_) => _clearFeedback(), label: 'password'.tr,
-            icon: Icons.lock_outline, obscure: _obscure,hint:profileText('Nhập mật khẩu','Enter password'),
-            toggle: () => setState(() => _obscure = !_obscure),
-            autofill: const [AutofillHints.newPassword],
-            validate: (value) => value.length >= 6 ? null : 'authPasswordLength'.tr),
-          const SizedBox(height: 14),
-          AuthTextField(controller: _confirmation, enabled: !_busy, onChanged: (_) => _clearFeedback(), label: 'authConfirmPassword'.tr,
-            icon: Icons.lock_outline, obscure: _obscureConfirmation,hint:profileText('Nhập lại mật khẩu','Re-enter password'),
-            toggle: () => setState(() => _obscureConfirmation = !_obscureConfirmation),
-            validate: (value) => value == _password.text ? null : 'authPasswordMismatch'.tr),
-          if (_feedbackKey != null) ...[
-            const SizedBox(height: 12),
-            AuthInlineFeedback(message: _feedbackKey!.tr, onDismiss: _clearFeedback),
-          ],
-          const SizedBox(height: 24),
-          FilledButton(
-            onPressed: _busy ? null : _register,
-            style: FilledButton.styleFrom(backgroundColor: p.button, foregroundColor: Colors.white,
-              minimumSize: const Size.fromHeight(46)),
-            child: _busy ? const SizedBox(width: 20, height: 20,
-              child: CircularProgressIndicator(strokeWidth: 2)) : Text('createAccount'.tr),
-          ),
-          const SizedBox(height: 12),
-          Wrap(alignment:WrapAlignment.center,crossAxisAlignment:WrapCrossAlignment.center,children:[
-            Text('alreadyHaveAccount'.tr,style:TextStyle(color:p.muted,fontSize:12)),
-            TextButton(onPressed: _busy ? null : () => Get.offNamed('/AccountSignIn'),
-              style: TextButton.styleFrom(foregroundColor: p.accent), child: Text('signIn'.tr)),
-          ]),
-        ],
-      ))),
-    ));
+    return PopScope(
+      canPop: !_busy,
+      child: AuthShell(
+        child: Form(
+          key: _form,
+          child: AutofillGroup(child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Align(alignment: Alignment.centerLeft, child: AuthBrandMark(size: 48)),
+              const SizedBox(height: 12),
+              Text('registerTitle'.tr, style: TextStyle(color: p.ink, fontSize: 25,
+                height: 1.2, fontWeight: FontWeight.w800, letterSpacing: -.8)),
+              const SizedBox(height: 8),
+              Text('registerSubtitle'.tr, style: TextStyle(color: p.muted, fontSize: 13.5, height: 1.5)),
+              const SizedBox(height: 22),
+              AuthTextField(
+                controller: _name, enabled: !_busy, onChanged: (_) => _clearFeedback(),
+                label: 'fullName'.tr, hint: 'registerNameHint'.tr,
+                autofill: const [AutofillHints.name]),
+              const SizedBox(height: 14),
+              AuthTextField(
+                controller: _email, enabled: !_busy, onChanged: (_) => _clearFeedback(),
+                label: 'email'.tr, hint: 'emailHint'.tr,
+                keyboard: TextInputType.emailAddress,
+                autofill: const [AutofillHints.email],
+                validate: (value) => value.contains('@') ? null : 'authInvalidEmail'.tr),
+              const SizedBox(height: 14),
+              AuthPasswordField(
+                controller: _password, enabled: !_busy, onChanged: (_) => _clearFeedback(),
+                label: 'password'.tr, hint: 'passwordHint'.tr, isNew: true,
+                validate: (value) => value.length >= 6 ? null : 'authPasswordLength'.tr),
+              const SizedBox(height: 14),
+              AuthPasswordField(
+                controller: _confirmation, enabled: !_busy, onChanged: (_) => _clearFeedback(),
+                label: 'authConfirmPassword'.tr, hint: 'registerConfirmHint'.tr, isNew: true,
+                textInputAction: TextInputAction.done,
+                onSubmitted: (_) { if (!_busy) _register(); },
+                validate: (value) => value == _password.text ? null : 'authPasswordMismatch'.tr),
+              if (_feedbackKey != null) ...[
+                const SizedBox(height: 14),
+                AuthInlineFeedback(key: const Key('account-sign-up-feedback'),
+                  message: _feedbackKey!.tr, onDismiss: _clearFeedback),
+              ],
+              const SizedBox(height: 22),
+              FilledButton(
+                key: const Key('account-sign-up-submit'),
+                onPressed: _busy ? null : _register,
+                style: FilledButton.styleFrom(
+                  backgroundColor: p.button, foregroundColor: Colors.white,
+                  minimumSize: const Size.fromHeight(54),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13))),
+                child: _busy
+                    ? const SizedBox(width: 20, height: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2))
+                    : Text('createAccount'.tr, style: const TextStyle(
+                        fontWeight: FontWeight.w700, fontSize: 16)),
+              ),
+              AuthFooterPrompt(
+                prompt: 'registerHasAccount'.tr,
+                action: 'signIn'.tr,
+                actionKey: const Key('register-to-sign-in'),
+                onPressed: _busy ? null : () => Get.offNamed('/AccountSignIn'),
+              ),
+            ],
+          )),
+        ),
+      ),
+    );
   }
 }

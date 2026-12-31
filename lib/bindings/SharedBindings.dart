@@ -1,6 +1,5 @@
 import 'package:get/get.dart';
 import 'package:qr_attendly/controllers/Shared/NotificationController%20.dart';
-import 'package:qr_attendly/controllers/Shared/RoleController.dart';
 
 import 'package:qr_attendly/controllers/Shared/StudentAttendance.dart';
 
@@ -15,12 +14,5 @@ class StudentAttendanceBinding extends Bindings {
   @override
   void dependencies() {
     Get.lazyPut<AttendanceController>(() => AttendanceController());
-  }
-}
-
-class RoleBinding extends Bindings {
-  @override
-  void dependencies() {
-    Get.lazyPut<RoleController>(() => RoleController());
   }
 }

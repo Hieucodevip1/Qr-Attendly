@@ -35,7 +35,11 @@ import 'package:qr_attendly/views/shared/Welcome.dart';
 import 'package:qr_attendly/views/shared/AccountSignIn.dart';
 import 'package:qr_attendly/views/shared/AccountSignUp.dart';
 import 'package:qr_attendly/views/shared/AccountWorkspace.dart';
-import 'package:qr_attendly/views/shared/Role.dart';
+import 'package:qr_attendly/views/shared/AccountTypePage.dart';
+import 'package:qr_attendly/views/shared/RecoverPasswordPage.dart';
+import 'package:qr_attendly/views/shared/SchoolAccountSignIn.dart';
+import 'package:qr_attendly/views/shared/OnboardingGuide.dart';
+import 'package:qr_attendly/models/WorkspaceEntryIntent.dart';
 import 'package:qr_attendly/views/shared/Settings.dart';
 import 'package:qr_attendly/views/shared/ImportSchedule.dart';
 import 'package:qr_attendly/views/shared/TimetableAdmin.dart';
@@ -51,16 +55,12 @@ import 'package:qr_attendly/views/students/Profile.dart';
 import 'package:qr_attendly/views/students/Scanqr.dart';
 import 'package:qr_attendly/views/students/Schedule.dart';
 import 'package:qr_attendly/views/students/SignHistory.dart';
-import 'package:qr_attendly/views/students/SigninStudent.dart';
-import 'package:qr_attendly/views/students/SignupStudent.dart';
 
 // Lecture Views
 import 'package:qr_attendly/views/lecturers/Dashboard.dart';
 import 'package:qr_attendly/views/lecturers/Announcement.dart';
 import 'package:qr_attendly/views/lecturers/GenerateQr.dart';
 import 'package:qr_attendly/views/lecturers/Profile.dart';
-import 'package:qr_attendly/views/lecturers/SigninLecture.dart';
-import 'package:qr_attendly/views/lecturers/SignupLecture.dart';
 import 'package:qr_attendly/views/lecturers/StudentList.dart';
 import 'package:qr_attendly/views/lecturers/SessionQr.dart';
 import 'package:qr_attendly/views/lecturers/attendance.dart';
@@ -222,20 +222,34 @@ void main() async {
       user = null;
     }
   }
-  final role = box.read('role');
-  // The isolated Android QA app must exercise the same V2 entry flow as the normal app.
-  String initialRoute = StagingConfig.enabled ? '/AccountSignIn' : '/';
-  if (user != null && AccountV2.enabled) {
-    // Restore identity, not a cached authorization scope.
-    await box.remove('role');
-    await box.remove('schoolId');
-    initialRoute = '/AccountWorkspace';
-  } else if (user != null && role != null) {
-    if (role == 'student') {
-      initialRoute = '/StudentNavigation';
-    } else if (role == 'lecture') {
-      initialRoute = '/LectureNavigation';
+  // The QIRI welcome screen is shown once on first install. Later launches:
+  // signed in -> home directly; otherwise -> login/registration chooser.
+  final onboardingDone = !needsOnboarding(box.read(onboardingGuideKey));
+  String initialRoute;
+  if (!onboardingDone) {
+    initialRoute = '/';
+  } else if (user != null) {
+    if (AccountV2.enabled) {
+      // Never restore a cached authorization scope; /Home resolves the
+      // verified membership and opens its dashboard directly.
+      await box.remove('role');
+      await box.remove('schoolId');
+      if (Get.isRegistered<UserSessionController>()) {
+        Get.find<UserSessionController>().clearSession();
+      }
+      initialRoute = '/Home';
+    } else {
+      final role = box.read('role');
+      if (role == 'student') {
+        initialRoute = '/StudentNavigation';
+      } else if (role == 'lecture') {
+        initialRoute = '/LectureNavigation';
+      } else {
+        initialRoute = '/AccountType';
+      }
     }
+  } else {
+    initialRoute = '/AccountType';
   }
 
   runApp(MyApp(initialRoute: initialRoute)); //
@@ -274,11 +288,17 @@ class MyApp extends StatelessWidget {
             themeController.isDarkMode.value ? ThemeMode.dark : ThemeMode.light,
         getPages: [
           // Shared
-          GetPage(name: '/', page: () => StagingConfig.enabled ? const AccountSignIn() : WelcomePage()),
+          GetPage(name: '/', page: () => const WelcomePage()),
+          GetPage(name: '/AccountType', page: () => const AccountTypePage()),
+          GetPage(name: '/SchoolLogin', page: () => const SchoolAccountSignIn()),
           GetPage(name: '/AccountSignIn', page: () => const AccountSignIn()),
+          GetPage(name: '/AccountSignUp', page: () => const AccountSignUp()),
+          GetPage(name: '/RecoverPassword', page: () => const RecoverPasswordPage()),
           if (AccountV2.enabled) ...[
-            GetPage(name: '/AccountSignUp', page: () => StagingConfig.enabled ? const AccountSignIn() : const AccountSignUp()),
             GetPage(name: '/AccountWorkspace', page: () => const AccountWorkspace()),
+            GetPage(name: '/Home', page: () => const AccountWorkspace(
+              entry: WorkspaceEntryIntent.personal(),
+            )),
           ],
           GetPage(name: '/Settings', page: () => Settings()),
           GetPage(name: '/ImportSchedule', page: () => const ImportSchedule()),
@@ -292,18 +312,10 @@ class MyApp extends StatelessWidget {
           GetPage(name: '/About', page: () => AboutAppPage()),
           GetPage(name: '/PrivacyPolicy', page: () => PrivacyPolicy()),
           GetPage(name: '/TermsConditions', page: () => TermsCondition()),
-          GetPage(
-            name: '/Role',
-            page: () => Role(),
-            binding: RoleBinding(),
-            transition: Transition.cupertino,
-          ),
 
           // Students
           GetPage(name: '/StudentDashboard', page: () => StudentDashboard()),
           GetPage(name: '/StudentNavigation', page: () => StudentNavigation()),
-          GetPage(name: '/Signin_student', page: () => StagingConfig.enabled ? const AccountSignIn() : SigninStudent()),
-          GetPage(name: '/Signup_student', page: () => StagingConfig.enabled ? const AccountSignIn() : AccountV2.enabled ? const AccountSignUp() : SignupStudent()),
           GetPage(name: '/Student_Profile', page: () => ProfileStudent()),
           GetPage(
             name: '/Modules',
@@ -335,8 +347,6 @@ class MyApp extends StatelessWidget {
           // Lectures
           GetPage(name: '/LectureDashboard', page: () => LectureDashboard()),
           GetPage(name: '/LectureNavigation', page: () => LectureNavigation()),
-          GetPage(name: '/Signin_lecture', page: () => StagingConfig.enabled ? const AccountSignIn() : SigninLecture()),
-          GetPage(name: '/Signup_lecture', page: () => StagingConfig.enabled ? const AccountSignIn() : AccountV2.enabled ? const AccountSignUp() : SignupLecture()),
           GetPage(name: '/Lecture_Profile', page: () => ProfileLecture()),
           GetPage(name: '/GenerateQr', page: () => GenerateQr()),
           GetPage(name: '/Announcement', page: () => Announcement()),

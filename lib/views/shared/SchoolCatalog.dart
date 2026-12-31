@@ -7,7 +7,7 @@ import 'package:qr_attendly/views/shared/AuthSchoolPicker.dart';
 import 'package:qr_attendly/services/OrgService.dart';
 import 'package:qr_attendly/utils/showAlert.dart';
 import 'package:qr_attendly/views/shared/AuthShell.dart';
-import 'package:qr_attendly/views/shared/AuthSignupForm.dart';
+import 'package:qr_attendly/views/shared/AuthComponents.dart';
 
 class SchoolCatalog extends StatefulWidget {
   const SchoolCatalog({super.key});

@@ -30,7 +30,7 @@ class Signoutcontroller extends GetxController {
       await box.remove('role');
       await box.remove('schoolId');
 
-      Get.offAllNamed('/');
+      Get.offAllNamed('/AccountType');
     } catch (e) {
       _hideDialog();
       showAlert('errorTitle'.tr, 'errSomethingWrong'.tr, Colors.red);

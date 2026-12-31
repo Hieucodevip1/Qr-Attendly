@@ -15,6 +15,7 @@ import 'package:qr_attendly/views/shared/AccountSignIn.dart';
 import 'package:qr_attendly/views/shared/AccountSignUp.dart';
 import 'package:qr_attendly/views/shared/SchoolAccountSignIn.dart';
 import 'package:qr_attendly/views/shared/Welcome.dart';
+import 'package:qr_attendly/views/shared/RecoverPasswordPage.dart';
 
 const _capture=bool.fromEnvironment('QR_CAPTURE_AUTH_PREVIEWS');
 
@@ -109,9 +110,9 @@ void main(){
       await tester.pumpAndSettle();
     }
 
-    await mount(WelcomePage(readGuideVersion:()=>null,markGuideComplete:()async{}));
+    await mount(const WelcomePage());
     await capture('01-qiri-welcome');
-    await tester.tap(find.byKey(const Key('qiri-intro-continue')));
+    await tester.tap(find.byKey(const Key('welcome-continue')));
     await capture('02-account-choice');
 
     await mount(const AccountSignIn());
@@ -125,7 +126,7 @@ void main(){
     await mount(const AccountSignUp());
     await capture('05-register');
 
-    await mount(const AccountRecoveryPage());
+    await mount(const RecoverPasswordPage());
     await capture('06-recovery');
     await tester.pumpWidget(const SizedBox.shrink());
     Get.reset();

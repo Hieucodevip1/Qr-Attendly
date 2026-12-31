@@ -1,9 +1,26 @@
 import 'package:flutter/material.dart';
-import 'package:qr_attendly/config/v2_design.dart';
 import 'package:get/get.dart';
 import 'package:qr_attendly/controllers/Shared/LocaleController.dart';
+import 'package:qr_attendly/config/v2_design.dart';
 
-/// Compatibility adapter to the single approved V2 design palette.
+/// Design tokens shared by the authentication flow and the workspace shell.
+/// Values follow the QR Attendly Design Studio V2 prototype.
+class AppDesign {
+  static const Color brand = Color(0xFF2858DF);
+  static const Color brandSoft = Color(0xFFE9EFFF);
+  static const Color ink = Color(0xFF0D1B2E);
+  static const Color muted = Color(0xFF65758B);
+  static const Color line = Color(0xFFE5EAF1);
+  static const Color surface = Color(0xFFFFFFFF);
+  static const Color background = Color(0xFFF4F7FB);
+  static const Color success = Color(0xFF16845D);
+  static const Color warning = Color(0xFFA16A17);
+  static const Color danger = Color(0xFFBE3C46);
+  static const double radius = 16;
+}
+
+/// Local design system for authentication. It deliberately does not replace
+/// the global theme (older screens still depend on its color semantics).
 class AuthPalette {
   final Color background;
   final Color panel;
@@ -14,109 +31,241 @@ class AuthPalette {
   final Color accent;
   final Color accentSoft;
   final Color button;
+  final Color success;
+  final Color warning;
+  final Color danger;
   const AuthPalette({
     required this.background, required this.panel, required this.ink,
     required this.muted, required this.border, required this.field,
     required this.accent, required this.accentSoft, required this.button,
+    this.success = AppDesign.success, this.warning = AppDesign.warning,
+    this.danger = AppDesign.danger,
   });
 
   factory AuthPalette.of(BuildContext context) {
-    final p = V2Design.of(context);
-    return AuthPalette(background: p.background, panel: p.surface, ink: p.ink,
-      muted: p.muted, border: p.line, field: p.background, accent: p.accent,
-      accentSoft: p.accentSoft, button: V2Design.brand);
+    final colors = V2Design.of(context);
+    return AuthPalette(
+      background: colors.background, panel: colors.surface,
+      ink: colors.ink, muted: colors.muted,
+      border: colors.line, field: colors.background,
+      accent: colors.accent, accentSoft: colors.accentSoft,
+      button: V2Design.brand,
+      success: colors.success, warning: colors.warning,
+      danger: colors.danger,
+    );
   }
 }
 
+/// Full-bleed auth scaffold: back button + language toggle on top, content on
+/// the page background (no card panel), matching Design Studio V2.
 class AuthShell extends StatelessWidget {
   final Widget child;
   final bool showBack;
   final bool workspace;
+  final bool centerVertically;
   final bool flatWorkspace;
   final Widget? trailing;
   final Future<void> Function()? onRefresh;
-  const AuthShell({super.key, required this.child, this.showBack = true, this.trailing,this.workspace=false,this.flatWorkspace=false,this.onRefresh});
+  const AuthShell({super.key, required this.child, this.showBack = true,
+    this.trailing, this.workspace = false, this.centerVertically = false,
+    this.flatWorkspace = false, this.onRefresh});
 
   @override
   Widget build(BuildContext context) {
     final p = AuthPalette.of(context);
-    if(flatWorkspace){
-      final content=Center(child:ConstrainedBox(
-        constraints:const BoxConstraints(maxWidth:900),
-        child:ListView(physics:onRefresh==null?null:const AlwaysScrollableScrollPhysics(),
-          padding:const EdgeInsets.fromLTRB(17,16,17,24),children:[child])));
-      return Scaffold(backgroundColor:p.background,
-        appBar:AppBar(backgroundColor:p.panel,automaticallyImplyLeading:showBack,
-          title:Row(children:[const AuthBrandMark(size:34),const SizedBox(width:10),
-            const Expanded(child:Text('QR Attendly'))]),
-          actions:[if(trailing!=null)trailing!]),
-        body:SafeArea(child:onRefresh==null?content:
-          RefreshIndicator(onRefresh:onRefresh!,color:p.accent,child:content)));
+    if (flatWorkspace) {
+      final content = Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 900),
+          child: ListView(
+            physics: onRefresh == null ? null : const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.fromLTRB(17, 16, 17, 24),
+            children: [child],
+          ),
+        ),
+      );
+      return Scaffold(
+        backgroundColor: p.background,
+        appBar: AppBar(
+          backgroundColor: p.panel, automaticallyImplyLeading: showBack,
+          title: Row(children: [
+            const AuthBrandMark(size: 34), const SizedBox(width: 10),
+            const Expanded(child: Text('QR Attendly')),
+          ]),
+          actions: [if (trailing != null) trailing!],
+        ),
+        body: SafeArea(child: onRefresh == null ? content
+            : RefreshIndicator(onRefresh: onRefresh!, color: p.accent, child: content)),
+      );
     }
     return Scaffold(
       backgroundColor: p.background,
       body: SafeArea(
         child: LayoutBuilder(builder: (context, constraints) {
-          final content=SingleChildScrollView(
-            physics:onRefresh==null?null:const AlwaysScrollableScrollPhysics(),
-            padding: EdgeInsets.fromLTRB(constraints.maxWidth<380?12:24, 12, constraints.maxWidth<380?12:24, 24),
+          final horizontal = constraints.maxWidth < 380 ? 18.0 : 24.0;
+          final content = SingleChildScrollView(
+            physics: onRefresh == null ? null : const AlwaysScrollableScrollPhysics(),
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            padding: EdgeInsets.fromLTRB(horizontal, 6, horizontal, 28),
             child: ConstrainedBox(
               constraints: BoxConstraints(
-                minHeight: (constraints.maxHeight - 36).clamp(0.0, double.infinity).toDouble(),
+                minHeight: (constraints.maxHeight - 34).clamp(0.0, double.infinity).toDouble(),
               ),
-              child: Center(
+              child: Align(
+                alignment: centerVertically
+                    ? Alignment.center : Alignment.topCenter,
                 child: ConstrainedBox(
-                  constraints: BoxConstraints(maxWidth: workspace?1040:480),
+                  constraints: BoxConstraints(maxWidth: workspace ? 1040 : 480),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      if (showBack) Align(
-                        alignment: Alignment.centerLeft,
-                        child: IconButton(
-                          tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-                          onPressed: () { Navigator.maybePop(context); },
-                          icon: Icon(Icons.arrow_back_rounded, color: p.ink),
-                        ),
-                      ),
-                      const SizedBox(height: 8),
                       Row(children: [
-                        const AuthBrandMark(),
-                        const SizedBox(width: 12),
-                        Expanded(child: Text('QR Attendly',
-                          style: TextStyle(color: p.ink, fontSize: 21,
-                            fontWeight: FontWeight.w800, letterSpacing: -.5))),
-                        if (trailing != null) trailing!,
+                        if (showBack)
+                          AuthBackButton(color: p.ink)
+                        else
+                          const SizedBox(width: 40, height: 40),
+                        const Spacer(),
+                        if (trailing != null) trailing! else const AuthLanguageToggle(),
                       ]),
-                      const SizedBox(height: 28),
-                      Container(
-                        padding: EdgeInsets.all(constraints.maxWidth<380?16:workspace&&constraints.maxWidth>=768?28:24),
-                        decoration: BoxDecoration(
-                          color: p.panel,
-                          border: Border.all(color: p.border),
-                          borderRadius: BorderRadius.circular(24),
-                          boxShadow: [BoxShadow(
-                            color: Colors.black.withValues(alpha: .035),
-                            blurRadius: 24, offset: const Offset(0, 10),
-                          )],
-                        ),
-                        child: child,
-                      ),
+                      const SizedBox(height: 10),
+                      child,
                     ],
                   ),
                 ),
               ),
             ),
           );
-          return onRefresh==null?content:RefreshIndicator(onRefresh:onRefresh!,color:p.accent,child:content);
+          return onRefresh == null
+              ? content
+              : RefreshIndicator(onRefresh: onRefresh!, color: p.accent, child: content);
         }),
       ),
     );
   }
 }
 
-/// The approved V2 entry layout is a flat surface, not the legacy card shell.
-/// Keep AuthShell for the signed-in/legacy workspace screens.
+class AuthBackButton extends StatelessWidget {
+  final Color color;
+  const AuthBackButton({super.key, required this.color});
+
+  @override
+  Widget build(BuildContext context) => IconButton(
+        tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+        onPressed: () { Navigator.maybePop(context); },
+        icon: Icon(Icons.arrow_back_rounded, color: color, size: 22),
+        visualDensity: VisualDensity.compact,
+      );
+}
+
+/// Compact VI | EN segmented toggle used in the top-right corner.
+class AuthLanguageToggle extends StatelessWidget {
+  const AuthLanguageToggle({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    if (!Get.isRegistered<LocaleController>()) return const SizedBox.shrink();
+    final p = AuthPalette.of(context);
+    final locale = Get.find<LocaleController>();
+    return Obx(() {
+      final vi = locale.currentLocale.value.languageCode == 'vi';
+      return Container(
+        padding: const EdgeInsets.all(2),
+        decoration: BoxDecoration(
+          color: p.background,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: p.border),
+        ),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          _button(p, 'VI', vi, () => locale.setLocale(LocaleController.vietnameseLocale)),
+          _button(p, 'EN', !vi, () => locale.setLocale(LocaleController.englishLocale)),
+        ]),
+      );
+    });
+  }
+
+  Widget _button(AuthPalette p, String label, bool active, VoidCallback onTap) =>
+      Material(
+        color: active ? p.panel : Colors.transparent,
+        borderRadius: BorderRadius.circular(6),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(6),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+            child: Text(label, style: TextStyle(fontSize: 11,
+              fontWeight: FontWeight.w700, color: active ? p.accent : p.muted)),
+          ),
+        ),
+      );
+}
+
+/// Shared brand mark for all auth screens, matching the approved V2 app logo.
+class AuthBrandMark extends StatelessWidget {
+  final double size;
+  const AuthBrandMark({super.key, this.size = 48});
+
+  @override
+  Widget build(BuildContext context) => ClipRRect(
+    borderRadius: BorderRadius.circular(size * .24),
+    child: Image.asset('assets/icons/logos/appLogo.png',
+      key: const Key('qr-attendly-logo-02'),
+      width: size, height: size, fit: BoxFit.cover,
+      excludeFromSemantics: true),
+  );
+}
+
+/// Compact, persistent form feedback, accessible without a global snackbar.
+class AuthInlineFeedback extends StatelessWidget {
+  final String message;
+  final bool success;
+  final VoidCallback? onDismiss;
+  const AuthInlineFeedback({super.key, required this.message, this.success = false, this.onDismiss});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = AuthPalette.of(context);
+    final foreground = success ? p.success : p.danger;
+    final background = success
+        ? (Theme.of(context).brightness == Brightness.dark
+            ? const Color(0xFF17352B) : const Color(0xFFEAF7F1))
+        : (Theme.of(context).brightness == Brightness.dark
+            ? const Color(0xFF3A2228) : const Color(0xFFFBEDEE));
+    return Semantics(liveRegion: true, child: Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(color: background, borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: foreground.withValues(alpha: .25))),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Icon(success ? Icons.check_circle_outline : Icons.error_outline, color: foreground, size: 20),
+        const SizedBox(width: 9),
+        Expanded(child: Text(message, style: TextStyle(color: foreground, fontSize: 13, height: 1.4))),
+        if (onDismiss != null) IconButton(
+          onPressed: onDismiss, tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
+          icon: Icon(Icons.close, color: foreground, size: 18),
+          visualDensity: VisualDensity.compact,
+        ),
+      ]),
+    ));
+  }
+}
+
+/// Scrolls with the keyboard and caps the form width on desktop.
+class AuthFormBody extends StatelessWidget {
+  final List<Widget> children;
+  const AuthFormBody({super.key, required this.children});
+  @override
+  Widget build(BuildContext context) => SafeArea(
+    child: Center(child: ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 540),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(20),
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
+      ),
+    )),
+  );
+}
+
 class AuthEntryShell extends StatelessWidget {
   final Widget child;
   final String? title, subtitle;
@@ -279,67 +428,3 @@ class _EntryLanguageSwitch extends StatelessWidget{
 }
 
 /// Approved QR Attendly V2 mark (logo 02), shared with the launcher.
-class AuthBrandMark extends StatelessWidget {
-  final double size;
-  const AuthBrandMark({super.key, this.size = 48});
-
-  @override
-  Widget build(BuildContext context) => ClipRRect(
-    borderRadius: BorderRadius.circular(size * .24),
-    child: Image.asset('assets/icons/logos/appLogo.png',
-      key: const Key('qr-attendly-logo-02'),
-      width: size, height: size, fit: BoxFit.cover,
-      excludeFromSemantics: true),
-  );
-}
-
-/// Compact, persistent form feedback, accessible without a global snackbar.
-class AuthInlineFeedback extends StatelessWidget {
-  final String message;
-  final bool success;
-  final VoidCallback? onDismiss;
-  const AuthInlineFeedback({super.key, required this.message, this.success = false, this.onDismiss});
-
-  @override
-  Widget build(BuildContext context) {
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    final foreground = success
-        ? (dark ? const Color(0xFF86EFAC) : const Color(0xFF166534))
-        : (dark ? const Color(0xFFFCA5A5) : const Color(0xFF991B1B));
-    final background = success
-        ? (dark ? const Color(0xFF163529) : const Color(0xFFF0FDF4))
-        : (dark ? const Color(0xFF3B2330) : const Color(0xFFFEF2F2));
-    return Semantics(liveRegion: true, child: Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(color: background, borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: foreground.withValues(alpha: .25))),
-      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Icon(success ? Icons.check_circle_outline : Icons.error_outline, color: foreground, size: 20),
-        const SizedBox(width: 9),
-        Expanded(child: Text(message, style: TextStyle(color: foreground, fontSize: 13, height: 1.4))),
-        if (onDismiss != null) IconButton(
-          onPressed: onDismiss, tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
-          icon: Icon(Icons.close, color: foreground, size: 18),
-          visualDensity: VisualDensity.compact,
-        ),
-      ]),
-    ));
-  }
-}
-
-/// Scrolls with the keyboard and caps the form width on desktop.
-class AuthFormBody extends StatelessWidget {
-  final List<Widget> children;
-  const AuthFormBody({super.key, required this.children});
-  @override
-  Widget build(BuildContext context) => SafeArea(
-    child: Center(child: ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 540),
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.all(20),
-        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
-      ),
-    )),
-  );
-}

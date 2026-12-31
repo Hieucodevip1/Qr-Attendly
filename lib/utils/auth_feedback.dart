@@ -37,6 +37,12 @@ class PasswordChangedNotice {
   const PasswordChangedNotice();
 }
 
+/// Navigation notice shown after a personal identity is created outside the
+/// account-v2 workspace; it carries no credentials or permissions.
+class AccountCreatedNotice {
+  const AccountCreatedNotice();
+}
+
 String passwordActionMessageKey(String code, {bool localDemo = false}) {
   switch (code.split('/').last) {
     case 'RECENT_LOGIN_REQUIRED':

@@ -38,6 +38,23 @@ void main() {
     expect(select(const WorkspaceEntryIntent.personal(), [a], verified: false), isNull);
   });
 
+  test('personal login opens the only unambiguous home directly', () {
+    SchoolMembership? home(List<SchoolMembership> grants, {String? last, bool verified = true}) =>
+        WorkspaceEntryPolicy.personalHome(
+          emailVerified: verified, memberships: grants, lastMembershipId: last);
+    expect(home([]), isNull);
+    expect(home([a]), same(a));
+    expect(home([a], verified: false), isNull);
+    expect(home([a, b]), isNull);
+    expect(home([a, b], last: b.id), same(b));
+    expect(home([a, b], last: 'removed'), isNull);
+    expect(home([independent]), same(independent));
+    expect(home([a, independent]), same(a));
+    expect(home([a, dualRole]), isNull);
+    expect(home([a, independent], last: independent.id), same(independent));
+    expect(home([a], last: WorkspaceEntryPolicy.personalPreference), same(a));
+  });
+
   test('restore honors account-specific last valid choice and falls back safely', () {
     const resume = WorkspaceEntryIntent.resume();
     expect(select(resume, [a]), same(a));

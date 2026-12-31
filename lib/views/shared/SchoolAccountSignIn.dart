@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:qr_attendly/models/WorkspaceEntryIntent.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
@@ -9,210 +9,425 @@ import 'package:get_storage/get_storage.dart';
 import 'package:http/http.dart' as http;
 import 'package:qr_attendly/config/rest_api.dart';
 import 'package:qr_attendly/controllers/Shared/UserSessionController.dart';
+import 'package:qr_attendly/models/UserScope.dart';
+import 'package:qr_attendly/models/WorkspaceEntryIntent.dart';
 import 'package:qr_attendly/services/AttendanceContext.dart';
+import 'package:qr_attendly/services/GoogleAccountService.dart';
+import 'package:qr_attendly/services/NotificationServices.dart';
 import 'package:qr_attendly/services/OrgService.dart';
 import 'package:qr_attendly/services/QrApiClient.dart';
-import 'package:qr_attendly/services/GoogleAccountService.dart';
 import 'package:qr_attendly/utils/auth_feedback.dart';
+import 'package:qr_attendly/views/shared/AuthComponents.dart';
 import 'package:qr_attendly/views/shared/AuthSchoolPicker.dart';
 import 'package:qr_attendly/views/shared/AuthShell.dart';
-import 'package:qr_attendly/views/shared/AuthSignupForm.dart';
-import 'package:qr_attendly/views/shared/PhoneAccountRecovery.dart';
 
-String profileText(String vi,String en)=>Get.locale?.languageCode=='vi'?vi:en;
-bool schoolSsoSupported(SchoolInfo s)=>RegExp(r'^oidc\.[A-Za-z0-9_-]{1,80}$').hasMatch(s.authProviderId);
-bool demoSchoolSupported(SchoolInfo s)=>RestApiConfig.localDemo&&s.id=='demo-k46-school'&&s.authMode=='demo_school';
+String profileText(String vi, String en) =>
+    Get.locale?.languageCode == 'vi' ? vi : en;
+bool schoolSsoSupported(SchoolInfo s) =>
+    RegExp(r'^oidc\.[A-Za-z0-9_-]{1,80}$').hasMatch(s.authProviderId);
+bool demoSchoolSupported(SchoolInfo s) =>
+    RestApiConfig.localDemo && s.id == 'demo-k46-school' && s.authMode == 'demo_school';
 
-/// Schools own real credentials. Only the isolated demo resolves numeric
-/// identifiers to synthetic Auth aliases; no production credential forwarding.
+class _SchoolAccountMatch {
+  final String collection, docId, email;
+  final bool lecturer;
+  const _SchoolAccountMatch(this.collection, this.docId, this.email, this.lecturer);
+}
+
+/// Design Studio V2 "Đăng nhập trường": school picker + school-issued code +
+/// password. One form signs in both students and lecturers; the role is
+/// resolved from the bound Firestore profile instead of a separate role step.
 class SchoolAccountSignIn extends StatefulWidget {
   final Future<List<SchoolInfo>> Function()? loadSchools;
   const SchoolAccountSignIn({super.key, this.loadSchools});
-  @override State<SchoolAccountSignIn> createState()=>_SchoolAccountSignInState();
+  @override
+  State<SchoolAccountSignIn> createState() => _SchoolAccountSignInState();
 }
-class _SchoolAccountSignInState extends State<SchoolAccountSignIn>{
+
+class _SchoolAccountSignInState extends State<SchoolAccountSignIn> {
   final _form = GlobalKey<FormState>();
-  final _identifier=TextEditingController(),_password=TextEditingController();
-  late Future<List<SchoolInfo>> _schools = _loadSchools();
-  String _school='';
+  final _identifier = TextEditingController(), _password = TextEditingController();
+  List<SchoolInfo> _schools = const [];
+  bool _schoolsLoading = true;
+  String? _schoolsErrorKey;
+  Future<SchoolCatalogueResult>? _schoolsPending;
+  String _school = '';
   String? _messageKey;
-  bool _busy=false, _success=false;
+  bool _busy = false, _success = false;
 
-  Future<List<SchoolInfo>> _loadSchools() async {
-    final schools=await (widget.loadSchools != null ? widget.loadSchools!() : OrgService.fetchSchools());
-    // Preselect only the real, sole configured K46 demo school. Never invent
-    // catalogue entries or silently choose a real production school.
-    if(mounted&&_school.isEmpty&&schools.length==1&&demoSchoolSupported(schools.single)){
-      _school=schools.single.id;
-    }
-    return schools;
+  @override
+  void initState() {
+    super.initState();
+    _loadCatalogue();
   }
 
-  void _refreshSchools() {
-    if (_busy) return;
-    setState(() {
-      _school = '';
-      _identifier.clear();
-      _password.clear();
-      _messageKey = null;
-      _schools = _loadSchools();
+  /// Loads or reloads the school catalogue. Concurrent callers share the
+  /// in-flight request so opening the picker while loading does not duplicate it.
+  Future<SchoolCatalogueResult> _loadCatalogue() {
+    final pending = _schoolsPending;
+    if (pending != null) return pending;
+    late final Future<SchoolCatalogueResult> future;
+    future = _fetchCatalogue().whenComplete(() {
+      if (identical(_schoolsPending, future)) _schoolsPending = null;
     });
+    _schoolsPending = future;
+    return future;
   }
 
-  Widget _catalogueFeedback(String message) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-    Text('schoolLabel'.tr,style:TextStyle(color:AuthPalette.of(context).ink,fontWeight:FontWeight.w700)),
-    const SizedBox(height:8),
-    AuthInlineFeedback(message: message),
-    if(RestApiConfig.localDemo)Padding(padding:const EdgeInsets.only(top:10),
-      child:Text(profileText('Bản thử nghiệm cần giữ kết nối với Firebase Emulator trên máy tính.',
-        'The test build needs a connection to Firebase Emulator on your computer.'),
-        style:TextStyle(color:AuthPalette.of(context).muted,fontSize:13))),
-    const SizedBox(height: 12),
-    OutlinedButton.icon(
-      key: const ValueKey('refresh-school-catalogue'),
-      onPressed: _refreshSchools,
-      icon: const Icon(Icons.refresh),
-      label: Text('authSchoolCatalogueRetry'.tr),
-    ),
-  ]);
+  Future<SchoolCatalogueResult> _fetchCatalogue() async {
+    if (mounted) setState(() => _schoolsLoading = true);
+    try {
+      final list = await (widget.loadSchools != null
+          ? widget.loadSchools!() : OrgService.fetchSchools());
+      final result = SchoolCatalogueResult(list,
+          list.isEmpty ? 'authSchoolCatalogueEmpty' : null);
+      if (mounted) {
+        setState(() {
+          _schools = list;
+          _schoolsLoading = false;
+          _schoolsErrorKey = result.errorKey;
+          if (!list.any((s) => s.id == _school)) _school = '';
+        });
+      }
+      return result;
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _schoolsLoading = false;
+          _schoolsErrorKey = 'authSchoolCatalogueUnavailable';
+        });
+      }
+      return const SchoolCatalogueResult([], 'authSchoolCatalogueUnavailable');
+    }
+  }
 
-  @override void dispose(){_identifier.dispose();_password.dispose();super.dispose();}
+  @override
+  void dispose() {
+    _identifier.dispose();
+    _password.dispose();
+    super.dispose();
+  }
 
   void _clearFeedback() {
     if (mounted && _messageKey != null) setState(() => _messageKey = null);
   }
+
   void _feedback(String key, {bool success = false}) {
     if (mounted) setState(() { _messageKey = key; _success = success; });
   }
 
-  Future<void> _signIn(SchoolInfo school)async{
-    if(_busy||_form.currentState?.validate()!=true)return;
-    setState((){_busy=true;_messageKey=null;});
-    final identifier=_identifier.text.trim(), password=_password.text;
-    var completed=false;
-    String? authenticatedUid;
-    final auth=FirebaseAuth.instance;
-    try{
-      UserCredential result;
-      if(demoSchoolSupported(school)){
-        final client=QrApiClient(baseUrl:RestApiConfig.baseUrl,tokenProvider:(_)async=>null);
-        String alias;
-        try{alias=await client.resolveDemoIdentifier(school.id,identifier);}finally{client.close();}
-        result=await auth.signInWithEmailAndPassword(email:alias,password:password);
-      }else if(!RestApiConfig.localDemo&&schoolSsoSupported(school)){
-        final provider=OAuthProvider(school.authProviderId);
-        result=kIsWeb?await auth.signInWithPopup(provider):await auth.signInWithProvider(provider);
-      }else{throw StateError('School login unavailable');}
-      authenticatedUid=result.user?.uid;
-      if(authenticatedUid==null||auth.currentUser?.uid!=authenticatedUid)throw StateError('No account');
-      final uid = authenticatedUid;
-      final box=GetStorage();await box.remove('role');await box.remove('schoolId');
-      if(Get.isRegistered<UserSessionController>())Get.find<UserSessionController>().clearSession();
-      if(!demoSchoolSupported(school)&&result.user?.emailVerified==true){
-        final client=attendanceClient(uid);
-        try{await client.linkSchoolIdentity(school.id);}catch(_){
-          // No automatic merging of separate accounts; workspace still
-          // verifies grants and explains an unavailable selected school.
-        }finally{client.close();}
-      }
-      if(!mounted||auth.currentUser?.uid!=uid)return;
-      completed=true;Get.offAllNamed('/AccountWorkspace', arguments: WorkspaceEntryIntent.school(school.id));
-    }on FirebaseAuthException catch(error){
-      if(!GoogleAccountService.cancelled(error.code)) {
-        _feedback(authFailureMessageKey(error.code,localDemo:RestApiConfig.localDemo));
-      }
-    }on TimeoutException catch(_){
-      _feedback(RestApiConfig.localDemo?'authLocalConnectionFailed':'authConnectionFailed');
-    }on http.ClientException catch(_){
-      _feedback(RestApiConfig.localDemo?'authLocalConnectionFailed':'authConnectionFailed');
-    }on QrApiException catch(error){
-      _feedback((error.status??0)>=500?'authLocalConnectionFailed':'authSchoolLoginFailed');
-    }catch(_){
-      _feedback('authSchoolLoginFailed');
-    }finally{
-      if(!completed && authenticatedUid!=null && auth.currentUser?.uid==authenticatedUid){
-        try{await auth.signOut();}catch(_){}
-      }
-      if(mounted){_password.clear();setState(()=>_busy=false);}
+  Future<void> _clearStoredScope() async {
+    final box = GetStorage();
+    await box.remove('role');
+    await box.remove('schoolId');
+    if (Get.isRegistered<UserSessionController>()) {
+      Get.find<UserSessionController>().clearSession();
     }
   }
 
-  Future<void> _recover() async {
-    if (_busy) return;
-    final accepted = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
-      title: Text('authPasswordRecoveryTitle'.tr),
-      content: Text('authSchoolRecoveryHint'.tr),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text('cancel'.tr)),
-        if (RestApiConfig.localDemo) FilledButton(onPressed: () => Navigator.pop(ctx, true),
-          child: Text('authPasswordResetPhone'.tr)),
-      ],
-    ));
-    if (!mounted || accepted != true || !RestApiConfig.localDemo) return;
-    final recovered = await Navigator.of(context).push<bool>(MaterialPageRoute(
-      builder: (_) => const PhoneAccountRecovery()));
-    if (mounted && recovered == true) _feedback('authResetSuccess', success: true);
+  /// Finds the single school profile (student or lecturer) bound to the code.
+  Future<_SchoolAccountMatch?> _findSchoolAccount(
+      SchoolInfo school, String identifier) async {
+    final db = FirebaseFirestore.instance;
+    final results = await Future.wait([
+      db.collection('students').where('registrationNumber', isEqualTo: identifier).get(),
+      db.collection('lectures').where('lectureId', isEqualTo: identifier).get(),
+    ]);
+    final students = results[0].docs
+        .where((d) => OrgService.schoolIdOf(d.data()) == school.id).toList();
+    final lectures = results[1].docs
+        .where((d) => OrgService.schoolIdOf(d.data()) == school.id).toList();
+    if (students.length + lectures.length != 1) return null;
+    if (students.length == 1) {
+      final email = (students.single.data()['email'] ?? '').toString().trim();
+      if (email.isEmpty) return null;
+      return _SchoolAccountMatch('students', students.single.id, email, false);
+    }
+    final email = (lectures.single.data()['email'] ?? '').toString().trim();
+    if (email.isEmpty) return null;
+    return _SchoolAccountMatch('lectures', lectures.single.id, email, true);
   }
 
-  @override Widget build(BuildContext context)=>PopScope(canPop:!_busy,child:AuthEntryShell(
-    backEnabled:!_busy,title:profileText('Đăng nhập tài khoản trường','School sign-in'),
-    subtitle:profileText('Đăng nhập bằng tài khoản do nhà trường cấp.','Sign in with the account provided by your school.'),
-    child:FutureBuilder<List<SchoolInfo>>(future:_schools,builder:(context,snapshot){
-      if(snapshot.connectionState!=ConnectionState.done)return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-        Text('schoolLabel'.tr),
-        const SizedBox(height:14),
-        const LinearProgressIndicator(),
-        const SizedBox(height:12),
-        Text(profileText('Đang tải danh sách trường…','Loading schools…')),
-      ]);
-      if(snapshot.hasError||!snapshot.hasData)
-        return _catalogueFeedback('authSchoolCatalogueUnavailable'.tr);
-      final schools=snapshot.data!;
-      if(schools.isEmpty) return _catalogueFeedback('authSchoolCatalogueEmpty'.tr);
-      SchoolInfo? selected;for(final s in schools){if(s.id==_school)selected=s;}
-      final demo=selected!=null&&demoSchoolSupported(selected);
-      final supported=selected!=null&&(demo||(!RestApiConfig.localDemo&&schoolSsoSupported(selected)));
-      return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-        Form(key:_form,child:AutofillGroup(child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-          AuthSchoolField(schools:schools,selectedId:_school,enabled:!_busy,onChanged:(id){
-            if(!_busy)setState((){_school=id??'';_identifier.clear();_password.clear();_messageKey=null;});
-          }),
-          Align(alignment: Alignment.centerRight, child: TextButton.icon(
-            key: const ValueKey('refresh-school-catalogue'),
-            onPressed: _busy ? null : _refreshSchools,
-            icon: const Icon(Icons.refresh, size: 18),
-            label: Text('authSchoolCatalogueRetry'.tr),
-          )),
-          const SizedBox(height:12),
-          if(demo)...[
-            AuthTextField(controller:_identifier,enabled:!_busy,label:profileText('Tên đăng nhập','Username'),
-              hint:'authSchoolUsernameHint'.tr,icon:Icons.badge_outlined,
-              keyboard:TextInputType.number,autofill:const [AutofillHints.username],
-              onChanged:(_)=>_clearFeedback(),
-              validate:(v)=>RegExp(r'^\d{10}$').hasMatch(v.trim())?null:'authSchoolUsernameInvalid'.tr),
-            const SizedBox(height:16),
-            AuthPasswordField(controller:_password,enabled:!_busy,label:'password'.tr,
-              hint:profileText('Nhập mật khẩu','Enter password'),
-              onChanged:(_)=>_clearFeedback()),
-          ]else if(selected!=null)
-            Text(supported?profileText('Bạn sẽ được chuyển sang trang xác thực của trường.','Continue to the school identity provider.'):
-              'authSchoolNotSupported'.tr),
-          if(_messageKey!=null)...[
-            const SizedBox(height:12),
-            AuthInlineFeedback(message:_messageKey!.tr,success:_success,onDismiss:_clearFeedback),
+  Future<void> _signIn(SchoolInfo school) async {
+    if (_busy) return;
+    _clearFeedback();
+    final demo = demoSchoolSupported(school);
+    final sso = !demo && !RestApiConfig.localDemo && schoolSsoSupported(school);
+    if (!sso && _form.currentState?.validate() != true) return;
+    setState(() { _busy = true; _messageKey = null; });
+    final identifier = _identifier.text.trim(), password = _password.text;
+    var completed = false;
+    String? authenticatedUid;
+    final auth = FirebaseAuth.instance;
+    try {
+      if (demo) {
+        final client = QrApiClient(baseUrl: RestApiConfig.baseUrl, tokenProvider: (_) async => null);
+        String alias;
+        try { alias = await client.resolveDemoIdentifier(school.id, identifier); } finally { client.close(); }
+        final result = await auth.signInWithEmailAndPassword(email: alias, password: password);
+        authenticatedUid = result.user?.uid;
+        if (authenticatedUid == null || auth.currentUser?.uid != authenticatedUid) {
+          throw StateError('No account');
+        }
+        await _clearStoredScope();
+        if (!mounted || auth.currentUser?.uid != authenticatedUid) return;
+        completed = true;
+        Get.offAllNamed('/AccountWorkspace', arguments: WorkspaceEntryIntent.school(school.id));
+      } else if (sso) {
+        final provider = OAuthProvider(school.authProviderId);
+        final result = kIsWeb
+            ? await auth.signInWithPopup(provider)
+            : await auth.signInWithProvider(provider);
+        authenticatedUid = result.user?.uid;
+        if (authenticatedUid == null || auth.currentUser?.uid != authenticatedUid) {
+          throw StateError('No account');
+        }
+        await _clearStoredScope();
+        if (result.user?.emailVerified == true) {
+          final client = attendanceClient(authenticatedUid);
+          try { await client.linkSchoolIdentity(school.id); } catch (_) {
+            // No automatic merging of separate accounts; workspace still
+            // verifies grants and explains an unavailable selected school.
+          } finally { client.close(); }
+        }
+        if (!mounted || auth.currentUser?.uid != authenticatedUid) return;
+        completed = true;
+        Get.offAllNamed('/AccountWorkspace', arguments: WorkspaceEntryIntent.school(school.id));
+      } else {
+        // School-issued code: resolve the bound profile, then authenticate.
+        final match = await _findSchoolAccount(school, identifier);
+        if (match == null) { _feedback('authSchoolLoginFailed'); return; }
+        final result = await auth.signInWithEmailAndPassword(email: match.email, password: password);
+        authenticatedUid = result.user?.uid;
+        if (authenticatedUid == null || auth.currentUser?.uid != authenticatedUid) {
+          throw StateError('No account');
+        }
+        final profile = await FirebaseFirestore.instance
+            .collection(match.collection).doc(authenticatedUid)
+            .get(const GetOptions(source: Source.server));
+        final data = profile.data();
+        if (data == null || !UserScope.matchesLogin(
+          authenticatedUid: authenticatedUid,
+          profileUid: match.docId,
+          schoolId: school.id,
+          accountCode: identifier,
+          lecturer: match.lecturer,
+          profile: data,
+        )) {
+          throw FirebaseAuthException(code: 'invalid-credential');
+        }
+        final scope = await OrgService.scopeFromAccountDoc(
+          data, fallbackRole: match.lecturer ? UserScope.roleLecturer : UserScope.roleStudent,
+        );
+        final box = GetStorage();
+        await box.write('role', match.lecturer ? 'lecture' : 'student');
+        await box.write('schoolId', scope.schoolId);
+        if (Get.isRegistered<UserSessionController>()) {
+          Get.find<UserSessionController>().setRole(
+            match.lecturer ? UserRole.lecturer : UserRole.student);
+        }
+        if (!kIsWeb) {
+          NotificationService.initialize().catchError((Object error) {
+            debugPrint('Notification setup skipped: $error');
+          });
+        }
+        if (!mounted) return;
+        completed = true;
+        Get.offAllNamed(match.lecturer ? '/LectureNavigation' : '/StudentNavigation');
+      }
+    } on FirebaseAuthException catch (error) {
+      if (!GoogleAccountService.cancelled(error.code)) {
+        _feedback(authFailureMessageKey(error.code, localDemo: RestApiConfig.localDemo));
+      }
+    } on TimeoutException {
+      _feedback(RestApiConfig.localDemo ? 'authLocalConnectionFailed' : 'authConnectionFailed');
+    } on http.ClientException {
+      _feedback(RestApiConfig.localDemo ? 'authLocalConnectionFailed' : 'authConnectionFailed');
+    } on QrApiException catch (error) {
+      _feedback((error.status ?? 0) >= 500 ? 'authLocalConnectionFailed' : 'authSchoolLoginFailed');
+    } on FirebaseException catch (error) {
+      _feedback(authFailureMessageKey(error.code, localDemo: RestApiConfig.localDemo));
+    } catch (_) {
+      _feedback('authSchoolLoginFailed');
+    } finally {
+      if (!completed && authenticatedUid != null && auth.currentUser?.uid == authenticatedUid) {
+        try { await auth.signOut(); } catch (_) {}
+        try { await _clearStoredScope(); } catch (_) {}
+      }
+      if (mounted) {
+        _password.clear();
+        setState(() => _busy = false);
+      }
+    }
+  }
+
+  Future<void> _recover(SchoolInfo? school) async {
+    if (_busy) return;
+    await Get.toNamed('/RecoverPassword', arguments: school?.id);
+  }
+
+  Widget _header(AuthPalette p) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      const Align(alignment: Alignment.centerLeft, child: AuthBrandMark(size: 48)),
+      const SizedBox(height: 12),
+      Text('schoolLoginTitle'.tr, style: TextStyle(color: p.ink, fontSize: 25,
+        height: 1.2, fontWeight: FontWeight.w800, letterSpacing: -.8)),
+      const SizedBox(height: 8),
+      Text('schoolLoginSubtitle'.tr, style: TextStyle(color: p.muted, fontSize: 13.5, height: 1.5)),
+    ],
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final p = AuthPalette.of(context);
+    SchoolInfo? selected;
+    for (final s in _schools) {
+      if (s.id == _school) selected = s;
+    }
+    final demo = selected != null && demoSchoolSupported(selected);
+    final sso = selected != null && !demo && !RestApiConfig.localDemo &&
+        schoolSsoSupported(selected);
+    return PopScope(
+      canPop: !_busy,
+      child: AuthShell(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _header(p),
+            const SizedBox(height: 22),
+            Form(
+              key: _form,
+              child: AutofillGroup(child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  AuthSchoolField(
+                    schools: _schools, selectedId: _school, enabled: !_busy,
+                    loading: _schoolsLoading, errorKey: _schoolsErrorKey,
+                    onRefresh: _loadCatalogue,
+                    onChanged: (id) {
+                      if (_busy) return;
+                      setState(() {
+                        _school = id ?? '';
+                        _identifier.clear();
+                        _password.clear();
+                        _messageKey = null;
+                      });
+                    },
+                  ),
+                  const SizedBox(height: 14),
+                  if (sso)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      child: Text(
+                        profileText(
+                          'Bạn sẽ được chuyển sang trang xác thực của trường.',
+                          'Continue to the school identity provider.',
+                        ),
+                        style: TextStyle(color: p.muted, fontSize: 13, height: 1.5),
+                      ),
+                    )
+                  else ...[
+                    AuthTextField(
+                      controller: _identifier,
+                      enabled: !_busy,
+                      label: 'authSchoolUsername'.tr,
+                      hint: 'authSchoolUsernameHint'.tr,
+                      keyboard: demo ? TextInputType.number : TextInputType.text,
+                      autofill: const [AutofillHints.username],
+                      onChanged: (_) => _clearFeedback(),
+                      validate: (v) => demo && !RegExp(r'^\d{10}$').hasMatch(v.trim())
+                          ? 'authSchoolUsernameInvalid'.tr : null,
+                    ),
+                    const SizedBox(height: 14),
+                    AuthPasswordField(
+                      controller: _password,
+                      enabled: !_busy,
+                      label: 'password'.tr,
+                      hint: 'passwordHint'.tr,
+                      onChanged: (_) => _clearFeedback(),
+                      textInputAction: TextInputAction.done,
+                      onSubmitted: (_) {
+                        final s = selected;
+                        if (!_busy && s != null) _signIn(s);
+                      },
+                    ),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: TextButton(
+                        key: const Key('school-forgot-password'),
+                        onPressed: _busy ? null : () => _recover(selected),
+                        style: TextButton.styleFrom(
+                          foregroundColor: p.accent,
+                          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+                          minimumSize: const Size(0, 36),
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        child: Text('forgotPassword'.tr, style: const TextStyle(
+                          fontSize: 13, fontWeight: FontWeight.w600)),
+                      ),
+                    ),
+                  ],
+                  if (_messageKey != null) ...[
+                    const SizedBox(height: 4),
+                    AuthInlineFeedback(
+                      key: const Key('school-sign-in-feedback'),
+                      message: _messageKey!.tr, success: _success,
+                      onDismiss: _clearFeedback,
+                    ),
+                  ],
+                  const SizedBox(height: 14),
+                  FilledButton(
+                    key: const Key('school-sign-in-submit'),
+                    onPressed: _busy ? null : () {
+                      final s = selected;
+                      if (s == null) {
+                        _form.currentState?.validate();
+                        return;
+                      }
+                      _signIn(s);
+                    },
+                    style: FilledButton.styleFrom(
+                      backgroundColor: p.button, foregroundColor: Colors.white,
+                      disabledBackgroundColor: p.border,
+                      minimumSize: const Size.fromHeight(54),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13)),
+                    ),
+                    child: _busy
+                        ? const SizedBox(width: 20, height: 20,
+                            child: CircularProgressIndicator(strokeWidth: 2))
+                        : Text('signIn'.tr, style: const TextStyle(
+                            fontWeight: FontWeight.w700, fontSize: 16)),
+                  ),
+                  const SizedBox(height: 18),
+                  Wrap(
+                    alignment: WrapAlignment.center,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text('schoolLoginPersonalHint'.tr,
+                        style: TextStyle(color: p.muted, fontSize: 13)),
+                      TextButton(
+                        key: const Key('school-to-personal'),
+                        onPressed: _busy ? null : () => Get.offNamed('/AccountSignIn'),
+                        style: TextButton.styleFrom(
+                          foregroundColor: p.accent,
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                          minimumSize: const Size(0, 36),
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        child: Text('schoolLoginPersonalLink'.tr,
+                          style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
+                      ),
+                    ],
+                  ),
+                ],
+              )),
+            ),
           ],
-          if(selected!=null)Align(alignment:Alignment.centerRight,
-            child:TextButton(onPressed:_busy?null:_recover,child:Text('forgotPassword'.tr))),
-          const SizedBox(height:16),
-          FilledButton(onPressed:_busy||!supported?null:()=>_signIn(selected!),
-            child:_busy?const SizedBox(width:20,height:20,child:CircularProgressIndicator(strokeWidth:2)):Text('signIn'.tr)),
-        ]))),
-        const SizedBox(height:12),
-        Wrap(alignment:WrapAlignment.center,crossAxisAlignment:WrapCrossAlignment.center,children:[
-          Text(profileText('Không thuộc trường?','Not part of a school?'),style:TextStyle(color:AuthPalette.of(context).muted,fontSize:12)),
-          TextButton(onPressed:_busy?null:()=>Get.toNamed('/AccountSignIn'),
-            child:Text(profileText('Tài khoản cá nhân','Personal account'))),
-        ]),
-      ]);
-    })));
+        ),
+      ),
+    );
+  }
 }

@@ -13,7 +13,7 @@ const k46 = SchoolInfo(
 
 void main() {
   for (final fail in [false, true]) {
-    testWidgets('school sign-in retries ${fail ? "failed" : "empty"} server catalogue', (tester) async {
+    testWidgets('school picker sheet reloads ${fail ? "failed" : "empty"} catalogue from "Làm mới danh sách"', (tester) async {
       tester.view.physicalSize = const Size(400, 800);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
@@ -32,24 +32,32 @@ void main() {
         }),
       ));
       await tester.pumpAndSettle();
+      // The login page keeps a clean form: no reload text or error banner.
+      expect(find.text('Tìm trường của bạn'), findsOneWidget);
+      expect(find.text('Tải lại danh sách trường'), findsNothing);
+      expect(find.byKey(const ValueKey('refresh-school-catalogue')), findsNothing);
+
+      // Open the picker sheet: catalogue error/empty state lives inside it.
+      await tester.tap(find.text('Tìm trường của bạn'));
+      await tester.pumpAndSettle();
       expect(find.text(fail
         ? 'Chưa tải được danh sách trường. Kiểm tra kết nối và thử lại.'
         : 'Chưa có trường nào được cấu hình. Tải lại danh sách để kiểm tra.'), findsOneWidget);
-      expect(find.text('Tải lại danh sách trường'), findsOneWidget);
-      // Do not show a school picker based on an empty or failed catalogue.
-      expect(find.text('Tìm trường của bạn'), findsNothing);
+      expect(find.text('Làm mới danh sách'), findsOneWidget);
+      expect(find.text('Tên trường'), findsOneWidget);
+      expect(find.text('Quốc gia'), findsOneWidget);
 
       await tester.tap(find.byKey(const ValueKey('refresh-school-catalogue')));
       await tester.pumpAndSettle();
       expect(calls, 2);
-      expect(find.text('Tìm trường của bạn'), findsOneWidget);
-      await tester.tap(find.text('Tìm trường của bạn'));
-      await tester.pumpAndSettle();
-      await tester.enterText(find.byType(TextField), 'quy nhon');
+      expect(find.text(k46.name), findsOneWidget);
+      await tester.enterText(find.byKey(const Key('school-search-field')), 'quy nhon');
       await tester.pumpAndSettle();
       expect(find.text(k46.name), findsOneWidget);
       await tester.tap(find.text(k46.name));
       await tester.pumpAndSettle();
+      // Sheet closed and the centered school field shows the selection.
+      expect(find.byKey(const Key('school-search-field')), findsNothing);
       expect(find.text(k46.name), findsOneWidget);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());

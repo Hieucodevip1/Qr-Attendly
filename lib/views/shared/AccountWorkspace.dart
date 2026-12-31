@@ -42,12 +42,14 @@ import 'package:qr_attendly/services/OrgService.dart';
 import 'package:qr_attendly/utils/showAlert.dart';
 import 'package:qr_attendly/views/shared/AuthSchoolPicker.dart';
 import 'package:qr_attendly/views/shared/AuthShell.dart';
-import 'package:qr_attendly/views/shared/AuthSignupForm.dart';
+import 'package:qr_attendly/views/shared/AuthComponents.dart';
 
 /// Identity, requests and trusted memberships are separate. Account V2
 /// memberships enter only the new workspace; legacy access is independently verified.
 class AccountWorkspace extends StatefulWidget {
-  const AccountWorkspace({super.key});
+  /// Optional entry intent used by the startup home route (bypasses Get.arguments).
+  final WorkspaceEntryIntent? entry;
+  const AccountWorkspace({super.key, this.entry});
   @override
   State<AccountWorkspace> createState() => _AccountWorkspaceState();
 }
@@ -78,6 +80,9 @@ class _AccountWorkspaceState extends State<AccountWorkspace> {
   bool _isCurrent(String uid, int version) => mounted &&
       _loadVersion == version && FirebaseAuth.instance.currentUser?.uid == uid;
 
+  /// Only a pending initial password that cannot be deferred blocks the home.
+  bool get _passwordGateBlocking => _needsPasswordChange && !_canDeferPassword;
+
   String? _lastPreference(String uid) {
     final value = GetStorage().read(WorkspaceEntryPolicy.preferenceKey(uid));
     return value is String ? value : null;
@@ -94,8 +99,8 @@ class _AccountWorkspaceState extends State<AccountWorkspace> {
   void initState() {
     super.initState();
     final arguments = Get.arguments;
-    _entry = arguments is WorkspaceEntryIntent
-        ? arguments : const WorkspaceEntryIntent.resume();
+    _entry = widget.entry ?? (arguments is WorkspaceEntryIntent
+        ? arguments : const WorkspaceEntryIntent.resume());
     _showSchoolManagement = _entry.mode == WorkspaceEntryMode.school;
     _load();
   }
@@ -221,7 +226,7 @@ class _AccountWorkspaceState extends State<AccountWorkspace> {
             _identityReady = identityReady;
             _loading = false;
           });
-          if (uid != null && identityReady && !needsPasswordChange &&
+          if (uid != null && identityReady && !(needsPasswordChange && !canDeferPassword) &&
               !profileGateUnavailable && accountStatus == 'active') {
             if (user?.emailVerified == true) _loadSchoolDetails(uid, version);
             _scheduleEntry();
@@ -269,26 +274,35 @@ class _AccountWorkspaceState extends State<AccountWorkspace> {
   void _scheduleEntry() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || _entryHandled || _busy || _loading || !_identityReady ||
-          _needsPasswordChange || _profileGateUnavailable ||
+          _passwordGateBlocking || _profileGateUnavailable ||
           _accountStatus != 'active') return;
       final uid = _user?.uid;
       if (uid == null || FirebaseAuth.instance.currentUser?.uid != uid ||
           ModalRoute.of(context)?.isCurrent != true) return;
+      final last = _lastPreference(uid);
       if (_entry.mode == WorkspaceEntryMode.personal) {
+        if (_user?.emailVerified != true || _membershipError) return;
+        final home = WorkspaceEntryPolicy.personalHome(
+          emailVerified: true, memberships: _memberships, lastMembershipId: last,
+        );
         _entryHandled = true;
-        _remember(uid, WorkspaceEntryPolicy.personalPreference);
+        if (home != null) {
+          _openMembership(home, automatic: true);
+        } else {
+          _remember(uid, WorkspaceEntryPolicy.personalPreference);
+        }
         return;
       }
       if (_user?.emailVerified != true || _membershipError) return;
       final target = WorkspaceEntryPolicy.preferred(
         intent: _entry, emailVerified: true, memberships: _memberships,
-        lastMembershipId: _lastPreference(uid),
+        lastMembershipId: last,
       );
       _entryHandled = true;
       if (target != null) {
         _openMembership(target, automatic: true);
       } else if (_entry.mode == WorkspaceEntryMode.school ||
-          (_lastPreference(uid) != WorkspaceEntryPolicy.personalPreference &&
+          (last != WorkspaceEntryPolicy.personalPreference &&
            _memberships.any((m) => !m.independent))) {
         setState(() {
           _showSchoolManagement = true;
@@ -297,6 +311,27 @@ class _AccountWorkspaceState extends State<AccountWorkspace> {
         });
       }
     });
+  }
+
+  /// Defers the initial demo password gate for the current session so the
+  /// home screen can open; the notice sheet explains the reminder.
+  Future<bool> _deferForEntry(String uid) async {
+    if (!RestApiConfig.localDemo || !_canDeferPassword) return false;
+    final client = attendanceClient(uid);
+    try {
+      final result = await client.deferInitialDemoPassword();
+      requireAttendanceAccount(uid);
+      return result['deferred'] == true;
+    } on QrApiException catch (error) {
+      if (mounted) setState(() => _passwordFeedbackKey = error.code == 'RECENT_LOGIN_REQUIRED'
+        ? 'authDeferRecentLogin' : 'workspaceActionFailed');
+      return false;
+    } catch (_) {
+      if (mounted) setState(() => _passwordFeedbackKey = 'workspaceActionFailed');
+      return false;
+    } finally {
+      client.close();
+    }
   }
 
   Future<void> _deferPassword() async {
@@ -331,13 +366,25 @@ class _AccountWorkspaceState extends State<AccountWorkspace> {
 
   Future<void> _openMembership(SchoolMembership selected, {bool automatic = false}) async {
     if (_busy || _loading || !_identityReady || _membershipError ||
-        _needsPasswordChange || _profileGateUnavailable || _accountStatus != 'active' ||
+        _passwordGateBlocking || _profileGateUnavailable || _accountStatus != 'active' ||
         _user?.emailVerified != true) return;
     final uid = _user!.uid;
     if (FirebaseAuth.instance.currentUser?.uid != uid) return;
     _entryHandled = true;
     setState(() { _busy = true; _autoOpening = automatic; _entrySchoolUnavailable = false; });
     try {
+      // A demo account that still uses the initial password is not blocked
+      // here: the gate is deferred for this session and the home screen shows
+      // the "Bảo vệ tài khoản" notice instead.
+      var showPasswordNotice = false;
+      if (_needsPasswordChange) {
+        if (!await _deferForEntry(uid)) {
+          if (mounted) showAlert('errorTitle'.tr,
+            (_passwordFeedbackKey ?? 'workspaceActionFailed').tr, Colors.red);
+          return;
+        }
+        showPasswordNotice = !_hideOptionalReminder;
+      }
       final verified = await SchoolMembershipService.verify(uid, selected).timeout(const Duration(seconds: 15));
       if (!mounted || FirebaseAuth.instance.currentUser?.uid != uid) return;
       final grant = verified.grant;
@@ -347,6 +394,8 @@ class _AccountWorkspaceState extends State<AccountWorkspace> {
       final signOut = await Navigator.of(context).push<bool>(MaterialPageRoute(builder: (routeContext) =>
         SchoolDashboard(membership: grant, schoolName: verified.schoolName, accountUid: uid,
           displayName: user?.displayName ?? '', email: user?.email ?? '',
+          initialPasswordNotice: showPasswordNotice,
+          initialPasswordMinLength: _initialPasswordMinLength,
           onSwitchSchool: () { Navigator.of(routeContext).pop(false); },
           onSignOut: () { Navigator.of(routeContext).pop(true); })));
       if (!mounted || FirebaseAuth.instance.currentUser?.uid != uid) return;
@@ -484,7 +533,7 @@ class _AccountWorkspaceState extends State<AccountWorkspace> {
         try{await WorkspacePush.disable(uid,explicit:false);}catch(_){}
       }
       await FirebaseAuth.instance.signOut();
-      Get.offAllNamed('/');
+      Get.offAllNamed('/AccountType');
     } catch (_) {
       if (mounted) showAlert('errorTitle'.tr, 'workspaceActionFailed'.tr, Colors.red);
     } finally {
@@ -529,7 +578,7 @@ class _AccountWorkspaceState extends State<AccountWorkspace> {
         ] else if (!_identityReady) ...[
           _notice(p, 'workspaceIdentityUnavailable'.tr, Icons.cloud_off_outlined),
           OutlinedButton(onPressed: _busy ? null : _load, child: Text('workspaceRefresh'.tr)),
-        ] else if(_needsPasswordChange||_profileGateUnavailable)...[
+        ] else if(_passwordGateBlocking||_profileGateUnavailable)...[
           Text(_needsPasswordChange?(_canDeferPassword
             ?profileText('Bạn đang dùng mật khẩu mặc định. Nên đổi để bảo vệ tài khoản. Bạn có thể thiết lập sau trong phiên demo này.','You are using the initial password. Change it to secure your account or defer for this demo session.')
             :profileText('Bạn cần đổi mật khẩu ban đầu trước khi tiếp tục.','Change the initial password before continuing.')):
