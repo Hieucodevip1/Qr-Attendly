@@ -129,8 +129,18 @@ flutter:
   # the material Icons class.
   uses-material-design: true
 
+  # V2 design typography, bundled to avoid network-dependent font fallback.
+  fonts:
+    - family: Inter
+      fonts:
+        - asset: assets/fonts/Inter_400Regular.ttf
+          weight: 400
+        - asset: assets/fonts/Inter_700Bold.ttf
+          weight: 700
+
   # To add assets to your application, add an assets section, like this:
   assets:
+      - assets/fonts/Inter-OFL.txt
       - assets/icons/logos/appLogo.png
       - assets/icons/logos/appLogoB.png
       - assets/icons/attendance-person.svg

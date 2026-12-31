@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
+import 'package:qr_attendly/config/v2_design.dart';
+import 'package:qr_attendly/views/shared/V2Components.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
 import 'package:timezone/data/latest.dart' as tzdata;
@@ -36,8 +38,9 @@ String _error(Object e){
 }
 
 class ExamCalendarPage extends StatefulWidget{
-  const ExamCalendarPage({super.key,required this.uid,required this.schoolId,required this.role,required this.schoolName});
+  const ExamCalendarPage({super.key,required this.uid,required this.schoolId,required this.role,required this.schoolName,this.header});
   final String uid,schoolId,role,schoolName;
+  final Widget? header;
   @override State<ExamCalendarPage> createState()=>_ExamCalendarPageState();
 }
 class _ExamCalendarPageState extends State<ExamCalendarPage>{
@@ -134,19 +137,16 @@ class _ExamCalendarPageState extends State<ExamCalendarPage>{
     catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(_error(e))));}
     finally{if(mounted){setState(()=>_busy=false);await _load();}}
   }
-  @override Widget build(BuildContext context)=>Scaffold(
-    appBar:AppBar(title:Text(examCalendarTitle),actions:[
-      if(_admin)IconButton(onPressed:_busy?null:_import,icon:const Icon(Icons.upload_file),
-        tooltip:_t('Nhập file lịch thi','Import exam file')),
-      IconButton(
-      onPressed:_busy?null:_load,icon:const Icon(Icons.refresh),tooltip:_t('Tải lại','Refresh'))]),
-    floatingActionButton:_admin?FloatingActionButton.extended(onPressed:_busy?null:()=>_edit(),
-      icon:const Icon(Icons.add),label:Text(_t('Tạo lịch thi','Create exam'))):null,
-    body:SafeArea(child:Center(child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:850),
+  @override Widget build(BuildContext context) {
+    final content=SafeArea(child:Center(child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:850),
       child:RefreshIndicator(onRefresh:_load,child:ListView(physics:const AlwaysScrollableScrollPhysics(),
-        padding:const EdgeInsets.fromLTRB(16,16,16,100),children:[
-          Text(widget.schoolName,style:Theme.of(context).textTheme.titleMedium),
+        padding:const EdgeInsets.fromLTRB(17,16,17,24),children:[
+          if(widget.header!=null)widget.header!,
+          V2Panel(child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+          if(widget.header==null)Text(widget.schoolName,style:Theme.of(context).textTheme.titleMedium),
           Wrap(spacing:8,children:[
+            if(widget.header!=null)TextButton.icon(onPressed:_busy?null:_load,
+              icon:const Icon(Icons.refresh),label:Text(_t('Tải lại','Refresh'))),
             TextButton.icon(key:const Key('exam-filter-term'),onPressed:_busy?null:_chooseTerm,
               icon:const Icon(Icons.filter_alt_outlined),label:Text(_t('Năm học / học kỳ','Academic year / term'))),
             if(_academicYear!=null)TextButton(onPressed:_busy?null:(){setState((){_academicYear=null;_semester=null;});_load();},
@@ -160,9 +160,11 @@ class _ExamCalendarPageState extends State<ExamCalendarPage>{
                 style:Theme.of(context).textTheme.titleLarge))),
             IconButton(onPressed:_busy?null:()=>_move(1),icon:const Icon(Icons.chevron_right)),
           ]),
+          ])),
+          const SizedBox(height:12),
           if(_busy)const LinearProgressIndicator(),
-          if(_failure!=null)Text(_failure!),
-          if(!_busy&&_failure==null&&_items.isEmpty&&_cursor==null)Text(_t('Chưa có lịch thi được công bố trong phạm vi đã chọn.',
+          if(_failure!=null)V2DataState(icon:Icons.cloud_off_outlined,title:_failure!,error:true,actionLabel:_t('Thử lại','Retry'),onAction:_busy?null:_load),
+          if(!_busy&&_failure==null&&_items.isEmpty&&_cursor==null)V2DataState(icon:Icons.event_note_outlined,title:_t('Chưa có lịch thi được công bố trong phạm vi đã chọn.',
             'No exam has been published for the selected period.')),
 
           for(final item in _items)Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(
@@ -171,8 +173,10 @@ class _ExamCalendarPageState extends State<ExamCalendarPage>{
               Text('${item['sectionCode']} · ${item['semester']} · ${item['academicYear']}'),
               Text(_range(_local(item['startAt'] as String,_zone),_local(item['endAt'] as String,_zone),_zone)),
               Text('${item['room']} · ${_mode(item['mode'] as String)}'),
-              Text(item['status']=='cancelled'?_t('Đã hủy','Cancelled'):
-                (item['revision'] as int)>1?_t('Đã cập nhật','Updated'):_t('Đã công bố','Published')),
+              const SizedBox(height:7),
+              V2Badge(label:item['status']=='cancelled'?_t('Đã hủy','Cancelled'):
+                (item['revision'] as int)>1?_t('Đã cập nhật','Updated'):_t('Đã công bố','Published'),
+                color:item['status']=='cancelled'?V2Design.of(context).danger:V2Design.of(context).success),
               Text('${_t('Cập nhật','Updated')}: ${DateFormat('dd/MM/yyyy HH:mm').format(_local(item['updatedAt'] as String,_zone))}'),
               if(_admin)Wrap(children:[
                 TextButton(onPressed:_busy?null:()=>_edit(item),child:Text(_t('Chỉnh sửa','Edit'))),
@@ -182,8 +186,19 @@ class _ExamCalendarPageState extends State<ExamCalendarPage>{
           if(_cursor!=null)OutlinedButton(onPressed:_busy?null:()=>_load(more:true),child:Text(_t('Tải thêm lịch thi','Load more exams'))),
         ]),
       ),
-    ))),
+    )));
+    if(widget.header!=null)return content;
+    return Scaffold(
+    appBar:AppBar(title:Text(examCalendarTitle),actions:[
+      if(_admin)IconButton(onPressed:_busy?null:_import,icon:const Icon(Icons.upload_file),
+        tooltip:_t('Nhập file lịch thi','Import exam file')),
+      IconButton(
+      onPressed:_busy?null:_load,icon:const Icon(Icons.refresh),tooltip:_t('Tải lại','Refresh'))]),
+    floatingActionButton:_admin?FloatingActionButton.extended(onPressed:_busy?null:()=>_edit(),
+      icon:const Icon(Icons.add),label:Text(_t('Tạo lịch thi','Create exam'))):null,
+    body:content,
   );
+  }
 }
 
 class _ExamEditor extends StatefulWidget{

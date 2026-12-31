@@ -26,6 +26,8 @@ import 'package:qr_attendly/services/SchoolMembershipService.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:qr_attendly/config/v2_design.dart';
+import 'package:qr_attendly/views/shared/V2Components.dart';
 import 'package:get/get.dart';
 import 'package:get_storage/get_storage.dart';
 import 'package:qr_attendly/config/app_contact.dart';
@@ -508,15 +510,15 @@ class _AccountWorkspaceState extends State<AccountWorkspace> {
     final filtered=independent.where((m)=>(year.isEmpty||m.independentTerm!.academicYear==year)&&
       (_independentSemester.isEmpty||m.independentTerm!.semester==_independentSemester)).toList();
     return PopScope(canPop: !_busy, child: AuthShell(
-      showBack: false,workspace:true,onRefresh:_refreshWorkspace,
+      showBack: false,workspace:true,flatWorkspace:true,onRefresh:_refreshWorkspace,
       trailing: IconButton(
         onPressed: _busy || _loading ? null : _confirmSignOut,
         tooltip: 'signOut'.tr,
         icon: Icon(Icons.logout_rounded, color: p.accent),
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Text('workspacePersonalTitle'.tr, style: TextStyle(color: p.ink,
-          fontSize: 27, fontWeight: FontWeight.w800, letterSpacing: -.5)),
+        Text(_showSchoolManagement?profileText('Trường và lớp của tôi','My schools and classes'):'workspacePersonalTitle'.tr,
+          style:TextStyle(color:p.ink,fontSize:V2Design.headingSize,fontWeight:FontWeight.w700,letterSpacing:-.5)),
         const SizedBox(height: 8),
         if (_loading || _autoOpening)
           const Padding(padding: EdgeInsets.all(24), child: Center(child: CircularProgressIndicator()))
@@ -569,6 +571,80 @@ class _AccountWorkspaceState extends State<AccountWorkspace> {
           const SizedBox(height: 20),
           if (_entrySchoolUnavailable)
             _notice(p, 'workspaceSelectedSchoolUnavailable'.tr, Icons.info_outline),
+          if (_membershipError)
+            _notice(p, 'dashboardMembershipUnavailable'.tr, Icons.cloud_off_outlined),
+          if (verified && official.isNotEmpty) ...[
+            Text('dashboardMySchools'.tr, style: TextStyle(color: p.ink,
+              fontSize: 17, fontWeight: FontWeight.w700)),
+            const SizedBox(height: 10),
+            for (final member in official) Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: V2Panel(padding:EdgeInsets.zero,child:ListTile(
+                  key: ValueKey('membership-${member.id}'),
+                  onTap: _busy ? null : () => _openMembership(member),
+                  leading:const V2IconBox(icon:Icons.school_outlined,size:44),
+                  title: Text(_schoolName(member.schoolId), style: TextStyle(color: p.ink,
+                    fontWeight: FontWeight.w700)),
+                  subtitle:Padding(padding:const EdgeInsets.only(top:5),child:Wrap(spacing:5,runSpacing:3,
+                    crossAxisAlignment:WrapCrossAlignment.center,children:[
+                      Text(member.role.tr,style:TextStyle(color:p.muted,fontSize:12)),
+                      V2Badge(label:'dashboardActive'.tr,color:V2Design.of(context).success),
+                    ])),
+                  trailing: Icon(Icons.chevron_right, color: p.accent),
+                )),
+            ),
+            const SizedBox(height: 16),
+          ],
+          if(verified&&RestApiConfig.configured)...[
+            const SizedBox(height:12),
+            Text('independentClasses'.tr,style:TextStyle(color:p.ink,fontSize:17,fontWeight:FontWeight.w700)),
+            const SizedBox(height:8),
+            Text('independentDisclaimer'.tr,style:TextStyle(color:p.muted)),
+            const SizedBox(height:8),
+            if(independent.isNotEmpty)...[
+              DropdownButton<String>(isExpanded:true,value:year,
+                items:[DropdownMenuItem(value:'',child:Text('independentAllYears'.tr)),
+                  for(final y in years)DropdownMenuItem(value:y,child:Text(y))],
+                onChanged:(v)=>setState(()=>_independentYear=v??'')),
+              DropdownButton<String>(isExpanded:true,value:_independentSemester,
+                items:[DropdownMenuItem(value:'',child:Text('independentAllTerms'.tr)),
+                  for(final t in ['1','2','3'])DropdownMenuItem(value:t,child:Text('${'ttSemester'.tr} $t'))],
+                onChanged:(v)=>setState(()=>_independentSemester=v??'')),
+              if(filtered.isEmpty)Text('independentNoClasses'.tr,style:TextStyle(color:p.muted)),
+            ],
+            for(final archived in [false,true])...[
+              if(filtered.any((m)=>m.independentTerm!.archived==archived))
+                Padding(padding:const EdgeInsets.symmetric(vertical:6),child:Text(
+                  (archived?'independentPastTerms':'independentActiveTerms').tr,style:TextStyle(color:p.muted,fontWeight:FontWeight.w700))),
+              for(final member in filtered.where((m)=>m.independentTerm!.archived==archived))
+                Padding(padding:const EdgeInsets.only(bottom:8),child:V2Panel(padding:EdgeInsets.zero,child:
+                ListTile(key:ValueKey('membership-${member.id}'),
+                  onTap:_busy?null:()=>_openMembership(member),leading:Icon(archived?Icons.history:Icons.class_outlined,color:p.accent),
+                  title:Text(member.independentTerm!.title,style:TextStyle(color:p.ink,fontWeight:FontWeight.w700)),
+                  subtitle:Text([
+                    if(member.independentTerm!.schoolName.isNotEmpty)member.independentTerm!.schoolName,
+                    member.independentTerm!.sectionCode,
+                    '${member.independentTerm!.academicYear} · ${'ttSemester'.tr} ${member.independentTerm!.semester}',
+                    member.role.tr,
+                  ].join(' · '),style:TextStyle(color:p.muted)),
+                  trailing:Icon(Icons.chevron_right,color:p.accent)))),
+            ],
+            OutlinedButton.icon(onPressed:_busy?null:()async{
+              await Navigator.of(context).push<bool>(MaterialPageRoute(builder:(_)=>CreateIndependentClassPage(
+                uid:_user!.uid,initialSchool:_school.isEmpty?'':_schoolName(_school))));
+              if(mounted)await _load();
+            },icon:const Icon(Icons.add),label:Text('independentCreate'.tr)),
+            OutlinedButton.icon(onPressed:_busy?null:()async{
+              await Navigator.of(context).push<bool>(MaterialPageRoute(builder:(_)=>SmartTimetableImportPage(
+                uid:_user!.uid,initialSchool:_school.isEmpty?'':_schoolName(_school))));
+              if(mounted)await _load();
+            },icon:const Icon(Icons.upload_file),label:Text('smartImportTitle'.tr)),
+            OutlinedButton.icon(onPressed:_busy?null:()async{
+              await Navigator.of(context).push<bool>(MaterialPageRoute(builder:(_)=>JoinIndependentClassPage(uid:_user!.uid)));
+              if(mounted)await _load();
+            },icon:const Icon(Icons.group_add_outlined),label:Text('independentJoin'.tr)),
+            const SizedBox(height:16),
+          ],
           OutlinedButton.icon(
             key: const Key('workspace-personal-drafts'),
             onPressed: _busy ? null : () {
@@ -607,8 +683,6 @@ class _AccountWorkspaceState extends State<AccountWorkspace> {
           ],
           if (_schoolApiWarning && verified)
             _notice(p, 'schoolApiClaimPartial'.tr, Icons.sync_problem_outlined),
-          if (_membershipError)
-            _notice(p, 'dashboardMembershipUnavailable'.tr, Icons.cloud_off_outlined),
           if(verified&&RestApiConfig.configured)OutlinedButton.icon(
             key:const Key('personal-exams'),onPressed:_busy?null:()=>Navigator.of(context).push<void>(
               MaterialPageRoute(builder:(_)=>PersonalExamPage(uid:_user!.uid))),
@@ -617,75 +691,6 @@ class _AccountWorkspaceState extends State<AccountWorkspace> {
             FilledButton.icon(onPressed:_busy?null:()=>Navigator.of(context).push<void>(MaterialPageRoute(
               builder:(_)=>TeachingSchedulePage(uid:_user!.uid))),
               icon:const Icon(Icons.calendar_month_outlined),label:Text('teachingScheduleTitle'.tr)),
-            const SizedBox(height:16),
-          ],
-          if (verified && official.isNotEmpty) ...[
-            Text('dashboardMySchools'.tr, style: TextStyle(color: p.ink,
-              fontSize: 17, fontWeight: FontWeight.w700)),
-            const SizedBox(height: 10),
-            for (final member in official) Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: Material(color: p.field, borderRadius: BorderRadius.circular(14),
-                child: ListTile(
-                  key: ValueKey('membership-${member.id}'),
-                  onTap: _busy ? null : () => _openMembership(member),
-                  leading: Icon(Icons.school_outlined, color: p.accent),
-                  title: Text(_schoolName(member.schoolId), style: TextStyle(color: p.ink,
-                    fontWeight: FontWeight.w700)),
-                  subtitle: Text('${member.role.tr} · ${'dashboardActive'.tr}',
-                    style: TextStyle(color: p.muted)),
-                  trailing: Icon(Icons.chevron_right, color: p.accent),
-                )),
-            ),
-            const SizedBox(height: 16),
-          ],
-          if(verified&&RestApiConfig.configured)...[
-            const SizedBox(height:12),
-            Text('independentClasses'.tr,style:TextStyle(color:p.ink,fontSize:17,fontWeight:FontWeight.w700)),
-            const SizedBox(height:8),
-            Text('independentDisclaimer'.tr,style:TextStyle(color:p.muted)),
-            const SizedBox(height:8),
-            if(independent.isNotEmpty)...[
-              DropdownButton<String>(isExpanded:true,value:year,
-                items:[DropdownMenuItem(value:'',child:Text('independentAllYears'.tr)),
-                  for(final y in years)DropdownMenuItem(value:y,child:Text(y))],
-                onChanged:(v)=>setState(()=>_independentYear=v??'')),
-              DropdownButton<String>(isExpanded:true,value:_independentSemester,
-                items:[DropdownMenuItem(value:'',child:Text('independentAllTerms'.tr)),
-                  for(final t in ['1','2','3'])DropdownMenuItem(value:t,child:Text('${'ttSemester'.tr} $t'))],
-                onChanged:(v)=>setState(()=>_independentSemester=v??'')),
-              if(filtered.isEmpty)Text('independentNoClasses'.tr,style:TextStyle(color:p.muted)),
-            ],
-            for(final archived in [false,true])...[
-              if(filtered.any((m)=>m.independentTerm!.archived==archived))
-                Padding(padding:const EdgeInsets.symmetric(vertical:6),child:Text(
-                  (archived?'independentPastTerms':'independentActiveTerms').tr,style:TextStyle(color:p.muted,fontWeight:FontWeight.w700))),
-              for(final member in filtered.where((m)=>m.independentTerm!.archived==archived))
-                ListTile(key:ValueKey('membership-${member.id}'),contentPadding:EdgeInsets.zero,
-                  onTap:_busy?null:()=>_openMembership(member),leading:Icon(archived?Icons.history:Icons.class_outlined,color:p.accent),
-                  title:Text(member.independentTerm!.title,style:TextStyle(color:p.ink,fontWeight:FontWeight.w700)),
-                  subtitle:Text([
-                    if(member.independentTerm!.schoolName.isNotEmpty)member.independentTerm!.schoolName,
-                    member.independentTerm!.sectionCode,
-                    '${member.independentTerm!.academicYear} · ${'ttSemester'.tr} ${member.independentTerm!.semester}',
-                    member.role.tr,
-                  ].join(' · '),style:TextStyle(color:p.muted)),
-                  trailing:Icon(Icons.chevron_right,color:p.accent)),
-            ],
-            OutlinedButton.icon(onPressed:_busy?null:()async{
-              await Navigator.of(context).push<bool>(MaterialPageRoute(builder:(_)=>CreateIndependentClassPage(
-                uid:_user!.uid,initialSchool:_school.isEmpty?'':_schoolName(_school))));
-              if(mounted)await _load();
-            },icon:const Icon(Icons.add),label:Text('independentCreate'.tr)),
-            OutlinedButton.icon(onPressed:_busy?null:()async{
-              await Navigator.of(context).push<bool>(MaterialPageRoute(builder:(_)=>SmartTimetableImportPage(
-                uid:_user!.uid,initialSchool:_school.isEmpty?'':_schoolName(_school))));
-              if(mounted)await _load();
-            },icon:const Icon(Icons.upload_file),label:Text('smartImportTitle'.tr)),
-            OutlinedButton.icon(onPressed:_busy?null:()async{
-              await Navigator.of(context).push<bool>(MaterialPageRoute(builder:(_)=>JoinIndependentClassPage(uid:_user!.uid)));
-              if(mounted)await _load();
-            },icon:const Icon(Icons.group_add_outlined),label:Text('independentJoin'.tr)),
             const SizedBox(height:16),
           ],
           if (verified) ...[

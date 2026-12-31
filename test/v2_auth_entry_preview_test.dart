@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:qr_attendly/config/theme.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
@@ -53,11 +54,10 @@ void main(){
     // A future created in the widget test's fake clock can otherwise block
     // FontLoader.load indefinitely inside runAsync.
     await tester.runAsync(() async {
-      final fontLoader=FontLoader('ReviewSans');
-      for(final style in ['Regular','Bold']){
-        final match=Process.runSync('fc-match',['-f','%{file}','sans-serif:style=$style']);
-        final font=File((match.stdout as String).trim());
-        if(match.exitCode!=0||!font.existsSync())throw StateError('CI review font was not found.');
+      final fontLoader=FontLoader('Inter');
+      for(final file in ['Inter_400Regular.ttf','Inter_700Bold.ttf']){
+        final font=File('assets/fonts/$file');
+        if(!font.existsSync())throw StateError('Bundled V2 font unavailable');
         fontLoader.addFont(Future.value(ByteData.sublistView(font.readAsBytesSync())));
       }
       await fontLoader.load();
@@ -80,7 +80,7 @@ void main(){
     final boundaryKey=GlobalKey();
     Widget app(Widget child)=>GetMaterialApp(
       locale:const Locale('vi','VN'),translations:AppTranslations(),
-      theme:ThemeData(fontFamily:'ReviewSans',useMaterial3:true),
+      theme:lightmode,
       builder:(_,widget)=>RepaintBoundary(key:boundaryKey,child:widget!),
       home:child,
     );

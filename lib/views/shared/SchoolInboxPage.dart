@@ -5,6 +5,8 @@ import 'package:qr_attendly/services/WorkspaceSound.dart';
 import 'package:qr_attendly/views/shared/NotificationSwitchTheme.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
+import 'package:qr_attendly/config/v2_design.dart';
+import 'package:qr_attendly/views/shared/V2Components.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
 import 'package:qr_attendly/config/rest_api.dart';
@@ -152,13 +154,6 @@ class _SchoolInboxPageState extends State<SchoolInboxPage> with WidgetsBindingOb
           icon:Icon(Icons.close,color:p.muted,size:19)),
       ]),
     )));
-  Widget _filter(AuthPalette p,String label,bool selected,VoidCallback onTap,Key key)=>ChoiceChip(
-    key:key,label:Text(label),selected:selected,onSelected:(_)=>onTap(),
-    color:WidgetStatePropertyAll(selected?p.button:p.panel),
-    labelStyle:TextStyle(color:selected?Colors.white:p.ink,fontWeight:FontWeight.w700),
-    checkmarkColor:Colors.white,
-    side:BorderSide(color:selected?p.button:p.border),
-    shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(11)));
 
   Future<void> _setReminder(bool value)async{
     if(await _change(()=>_service.reminders(value)))await _load();
@@ -273,15 +268,7 @@ class _SchoolInboxPageState extends State<SchoolInboxPage> with WidgetsBindingOb
 
   // Paint the panel on a real Material so SwitchListTile can render its
   // background and ink effects above the panel in both light and dark themes.
-  Widget _panel(AuthPalette p,Widget child)=>Material(
-    color:p.panel,
-    shape:RoundedRectangleBorder(
-      borderRadius:BorderRadius.circular(18),
-      side:BorderSide(color:p.border),
-    ),
-    clipBehavior:Clip.antiAlias,
-    child:Padding(padding:const EdgeInsets.all(15),child:child),
-  );
+  Widget _panel(AuthPalette p,Widget child)=>V2Panel(child:child);
   @override
   Widget build(BuildContext context){
     final p=AuthPalette.of(context),data=_inbox;
@@ -290,7 +277,7 @@ class _SchoolInboxPageState extends State<SchoolInboxPage> with WidgetsBindingOb
     final settingsTitle=Get.locale?.languageCode=='vi'?'Thông báo và âm thanh':'Notifications and sound';
     final rows=data?.items.where((item)=>!_unreadOnly||!item.read).toList()??<SchoolNotification>[];
     return Theme(data:notificationSwitchTheme(context),child:Scaffold(backgroundColor:p.background,
-      appBar:AppBar(backgroundColor:p.background,foregroundColor:p.ink,
+      appBar:AppBar(backgroundColor:p.panel,foregroundColor:p.ink,
         leading:const BackButton(key:Key('dashboard-detail-back')),title:Text(showInbox?'dashboardNotifications'.tr:settingsTitle),
         actions:[
           IconButton(onPressed:disabled?null:_load,tooltip:'workspaceRefresh'.tr,icon:Icon(Icons.refresh,color:p.ink)),
@@ -327,7 +314,9 @@ class _SchoolInboxPageState extends State<SchoolInboxPage> with WidgetsBindingOb
             Expanded(child:Text('inboxDemo'.tr,style:TextStyle(color:p.ink,fontSize:13))),
           ])),
           if(_loading||_busy)const Padding(padding:EdgeInsets.symmetric(vertical:8),child:LinearProgressIndicator()),
-          if(_error!=null)Padding(padding:const EdgeInsets.symmetric(vertical:8),child:AuthInlineFeedback(message:_error!)),
+          if(_error!=null)Padding(padding:const EdgeInsets.symmetric(vertical:8),child:data==null?
+            V2DataState(icon:Icons.cloud_off_outlined,title:_error!,error:true,actionLabel:'workspaceRefresh'.tr,onAction:disabled?null:_load):
+            AuthInlineFeedback(message:_error!)),
           if(_notice!=null)Padding(padding:const EdgeInsets.only(top:8),child:AuthInlineFeedback(message:_notice!,success:true)),
           if(showSettings)...[
           if(data!=null)...[
@@ -370,16 +359,14 @@ class _SchoolInboxPageState extends State<SchoolInboxPage> with WidgetsBindingOb
           ],
           const SizedBox(height:18),
           if(showInbox&&data!=null)...[
-            Wrap(spacing:8,runSpacing:8,children:[
-              _filter(p,'inboxAll'.tr,!_unreadOnly,()=>setState(()=>_unreadOnly=false),const Key('inbox-filter-all')),
-              _filter(p,'inboxUnread'.trArgs([data.unread.toString()]),_unreadOnly,
-                ()=>setState(()=>_unreadOnly=true),const Key('inbox-filter-unread')),
+            V2Tabs(tabs:[
+              V2Tab(key:const Key('inbox-filter-all'),label:'inboxAll'.tr,
+                selected:!_unreadOnly,onTap:()=>setState(()=>_unreadOnly=false)),
+              V2Tab(key:const Key('inbox-filter-unread'),label:'inboxUnread'.trArgs([data.unread.toString()]),
+                selected:_unreadOnly,onTap:()=>setState(()=>_unreadOnly=true)),
             ]),
             const SizedBox(height:12),
-            if(rows.isEmpty)_panel(p,Column(children:[
-              Icon(Icons.notifications_none_rounded,color:p.muted,size:34),const SizedBox(height:10),
-              Text('inboxEmpty'.tr,style:TextStyle(color:p.ink),textAlign:TextAlign.center),
-            ])),
+            if(rows.isEmpty)V2DataState(icon:Icons.notifications_none_rounded,title:'inboxEmpty'.tr),
             for(final item in rows)Padding(padding:const EdgeInsets.only(bottom:10),child:_item(p,item,disabled)),
             if(data.truncated)Text('inboxLatestOnly'.tr,style:TextStyle(color:p.muted,fontSize:12)),
           ],
@@ -400,13 +387,19 @@ class _SchoolInboxPageState extends State<SchoolInboxPage> with WidgetsBindingOb
       _=>Icons.event_note_outlined,
     };
     final actionable=item.type!='attendance_open'||scan;
+    final colors=V2Design.of(context);
+    final tone=switch(item.type){
+      'academic_risk'=>colors.warning,
+      'leave_rejected'||'lesson_cancelled'=>colors.danger,
+      'leave_approved'||'makeup_scheduled'=>colors.success,
+      _=>colors.accent,
+    };
     return _panel(p,Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
       Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
-        Container(width:42,height:42,decoration:BoxDecoration(color:p.accentSoft,borderRadius:BorderRadius.circular(12)),
-          child:Icon(icon,color:p.accent)),
+        V2IconBox(icon:icon,size:38,color:tone),
         const SizedBox(width:12),
         Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-          Text((item.type=='schedule_reminder'&&widget.role=='lecturer'?'inboxType_teaching_reminder':'inboxType_'+item.type).tr,style:TextStyle(color:p.ink,fontWeight:FontWeight.w800,fontSize:16)),
+          Text((item.type=='schedule_reminder'&&widget.role=='lecturer'?'inboxType_teaching_reminder':'inboxType_'+item.type).tr,style:TextStyle(color:p.ink,fontWeight:FontWeight.w700,fontSize:14)),
           const SizedBox(height:4),
           Text(item.lessonTitle,style:TextStyle(color:p.ink)),
           if(item.type=='academic_risk')Text('inboxRiskSnapshot'.trArgs(['${item.riskPercent}','${item.riskThreshold}','${item.riskCounted}']),style:TextStyle(color:p.muted)),

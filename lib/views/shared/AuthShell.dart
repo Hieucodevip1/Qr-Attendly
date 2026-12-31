@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:qr_attendly/config/v2_design.dart';
 import 'package:get/get.dart';
 import 'package:qr_attendly/controllers/Shared/LocaleController.dart';
 
-/// Local design system for authentication. It deliberately does not replace
-/// the global theme (older screens still depend on its color semantics).
+/// Compatibility adapter to the single approved V2 design palette.
 class AuthPalette {
   final Color background;
   final Color panel;
@@ -21,22 +21,10 @@ class AuthPalette {
   });
 
   factory AuthPalette.of(BuildContext context) {
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    return dark
-        ? const AuthPalette(
-            background: Color(0xFF142033), panel: Color(0xFF1F2C40),
-            ink: Color(0xFFE7EFFB), muted: Color(0xFFA8B8CE),
-            border: Color(0xFF364861), field: Color(0xFF18263A),
-            accent: Color(0xFFA3BCFF), accentSoft: Color(0xFF283E65),
-            button: Color(0xFF2858DF),
-          )
-        : const AuthPalette(
-            background: Color(0xFFF1F5FA), panel: Colors.white,
-            ink: Color(0xFF13263D), muted: Color(0xFF54657A),
-            border: Color(0xFFDFE7F1), field: Color(0xFFF7F9FC),
-            accent: Color(0xFF2858DF), accentSoft: Color(0xFFE9EFFF),
-            button: Color(0xFF2858DF),
-          );
+    final p = V2Design.of(context);
+    return AuthPalette(background: p.background, panel: p.surface, ink: p.ink,
+      muted: p.muted, border: p.line, field: p.background, accent: p.accent,
+      accentSoft: p.accentSoft, button: V2Design.brand);
   }
 }
 
@@ -44,13 +32,27 @@ class AuthShell extends StatelessWidget {
   final Widget child;
   final bool showBack;
   final bool workspace;
+  final bool flatWorkspace;
   final Widget? trailing;
   final Future<void> Function()? onRefresh;
-  const AuthShell({super.key, required this.child, this.showBack = true, this.trailing,this.workspace=false,this.onRefresh});
+  const AuthShell({super.key, required this.child, this.showBack = true, this.trailing,this.workspace=false,this.flatWorkspace=false,this.onRefresh});
 
   @override
   Widget build(BuildContext context) {
     final p = AuthPalette.of(context);
+    if(flatWorkspace){
+      final content=Center(child:ConstrainedBox(
+        constraints:const BoxConstraints(maxWidth:900),
+        child:ListView(physics:onRefresh==null?null:const AlwaysScrollableScrollPhysics(),
+          padding:const EdgeInsets.fromLTRB(17,16,17,24),children:[child])));
+      return Scaffold(backgroundColor:p.background,
+        appBar:AppBar(backgroundColor:p.panel,automaticallyImplyLeading:showBack,
+          title:Row(children:[const AuthBrandMark(size:34),const SizedBox(width:10),
+            const Expanded(child:Text('QR Attendly'))]),
+          actions:[if(trailing!=null)trailing!]),
+        body:SafeArea(child:onRefresh==null?content:
+          RefreshIndicator(onRefresh:onRefresh!,color:p.accent,child:content)));
+    }
     return Scaffold(
       backgroundColor: p.background,
       body: SafeArea(
@@ -199,28 +201,29 @@ class AuthEntryShell extends StatelessWidget {
 /// QIRI's approved blue glass robot mark, as drawn in Design Studio V2.
 class AuthQiriMark extends StatelessWidget {
   final bool large;
-  const AuthQiriMark({super.key,this.large=false});
+  final bool small;
+  const AuthQiriMark({super.key,this.large=false,this.small=false});
   @override
   Widget build(BuildContext context) {
-    final size=large?113.0:51.0;
+    final size=large?113.0:small?38.0:51.0;
     return Semantics(label:'QIRI',image:true,child:Container(
       width:size,height:size,
       decoration:BoxDecoration(
         gradient:const LinearGradient(begin:Alignment.topLeft,end:Alignment.bottomRight,
           colors:[Color(0xFFF7FFFF),Color(0xFFD8EBFF),Color(0xFFC2DDFF)],stops:[0,.65,1]),
         border:Border.all(color:Colors.white,width:2),
-        borderRadius:BorderRadius.circular(large?35:17),
+        borderRadius:BorderRadius.circular(large?35:small?12:17),
         boxShadow:[BoxShadow(color:const Color(0xFF2353B5).withValues(alpha:.17),
           blurRadius:large?26:12,offset:Offset(0,large?10:5))],
       ),
       child:Center(child:Container(width:size*.7,height:size*.5,
         decoration:BoxDecoration(color:const Color(0xFF1F3A83),
-          borderRadius:BorderRadius.circular(large?24:10)),
+          borderRadius:BorderRadius.circular(large?24:small?7:10)),
         child:Stack(alignment:Alignment.center,children:[
           Row(mainAxisSize:MainAxisSize.min,children:[
             for(var i=0;i<2;i++)...[
               if(i>0)SizedBox(width:large?17:7),
-              Container(width:large?11:5,height:large?18:9,
+              Container(width:large?11:small?4:5,height:large?18:small?6:9,
                 decoration:BoxDecoration(color:const Color(0xFF8CE6FF),borderRadius:BorderRadius.circular(6),
                   boxShadow:[BoxShadow(color:const Color(0xFF87E9FF).withValues(alpha:.45),blurRadius:6)])),
             ],

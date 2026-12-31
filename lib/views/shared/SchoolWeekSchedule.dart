@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'package:qr_attendly/models/AttendanceSession.dart';
 import 'package:flutter/material.dart';
+import 'package:qr_attendly/views/shared/V2Components.dart';
+import 'package:qr_attendly/config/v2_design.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
 import 'package:timezone/data/latest.dart' as tzdata;
@@ -192,8 +194,7 @@ class _SchoolWeekScheduleState extends State<SchoolWeekSchedule> {
   }
 
   Widget _panel(AuthPalette p, Widget child, {EdgeInsets padding = const EdgeInsets.all(14)}) =>
-      Container(padding: padding, decoration: BoxDecoration(color: p.panel,
-        border: Border.all(color: p.border), borderRadius: BorderRadius.circular(18)), child: child);
+      V2Panel(padding:padding,child:child);
 
   Widget _banner(AuthPalette p, String text) => Container(
     margin: const EdgeInsets.only(bottom: 10), padding: const EdgeInsets.all(12),
@@ -264,22 +265,27 @@ class _SchoolWeekScheduleState extends State<SchoolWeekSchedule> {
           _banner(p,(schedule.archived?'independentArchived':'independentDisclaimer').tr)
         else if (schedule.source == 'manual')
           _banner(p,'ttManual'.tr),
-        if (!widget.todayOnly) _panel(p, Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Wrap(spacing: 5, runSpacing: 4, children: [
-            _calendarChip(p,key: const Key('tt-view-day'),
-              label: _localized('Ngày','Day'), selected: _view == TimetableView.day,
-              onSelected: (_) => _switchView(TimetableView.day)),
-            _calendarChip(p,key: const Key('tt-toggle-grid'),
-              label: _localized('Tuần','Week'), selected: showWeek,
-              onSelected: (_) => _switchView(showWeek ? TimetableView.day : TimetableView.week)),
-            _calendarChip(p,key: const Key('tt-view-month'),
-              label: _localized('Tháng','Month'), selected: showMonth,
-              onSelected: (_) => _switchView(TimetableView.month)),
-          ]),
-          const SizedBox(height: 8),
-          if(schedule.termWeeks!=null) Text('${'ttAcademicWeek'.tr} ${widget.weekOffset+1}/${schedule.termWeeks}',
-            style:TextStyle(color:p.muted,fontWeight:FontWeight.w700)),
-          if (term.isNotEmpty) Text(term, style: TextStyle(color: p.muted, fontWeight: FontWeight.w600)),
+        if (!widget.todayOnly)...[
+          V2Panel(child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+            V2Heading(title:_localized('Học kỳ','Semester'),subtitle:term.isEmpty?null:term,
+              leading:const V2IconBox(icon:Icons.calendar_month_outlined)),
+            if(schedule.termWeeks!=null)...[
+              const SizedBox(height:7),
+              Text('${'ttAcademicWeek'.tr} ${widget.weekOffset+1}/${schedule.termWeeks}',
+                style:TextStyle(color:p.muted,fontSize:12,fontWeight:FontWeight.w600)),
+            ],
+            const SizedBox(height:10),
+            V2Tabs(tabs:[
+              V2Tab(key:const Key('tt-view-day'),label:_localized('Ngày','Day'),
+                selected:_view==TimetableView.day,onTap:()=>_switchView(TimetableView.day)),
+              V2Tab(key:const Key('tt-toggle-grid'),label:_localized('Tuần','Week'),
+                selected:showWeek,onTap:()=>_switchView(showWeek?TimetableView.day:TimetableView.week)),
+              V2Tab(key:const Key('tt-view-month'),label:_localized('Tháng','Month'),
+                selected:showMonth,onTap:()=>_switchView(TimetableView.month)),
+            ]),
+          ])),
+          const SizedBox(height:10),
+          _panel(p, Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
           Row(children: [
             IconButton(key: const Key('tt-prev-week'), tooltip: 'ttPrevious'.tr,
               onPressed: widget.weekOffset <= (schedule.termWeeks!=null?0:-12) ? null : () => widget.onWeekChanged(widget.weekOffset - 1),
@@ -327,7 +333,8 @@ class _SchoolWeekScheduleState extends State<SchoolWeekSchedule> {
             ]);
           }),
         ]), padding: const EdgeInsets.all(9)),
-        if (!widget.todayOnly) const SizedBox(height: 12),
+          const SizedBox(height:12),
+        ],
         Text(timeLabel, style: TextStyle(color: p.muted, fontSize: 12)),
         if (schedule.truncated) Padding(padding: const EdgeInsets.only(top: 4),
           child: Text('ttTruncated'.tr, style: TextStyle(color: p.muted))),
@@ -357,7 +364,7 @@ class _SchoolWeekScheduleState extends State<SchoolWeekSchedule> {
             Text('${visibleRows.length} ${'ttSessions'.tr}', style: TextStyle(color: p.muted, fontSize: 12)),
           ]),
           if (!widget.todayOnly) const SizedBox(height: 10),
-          if (visibleRows.isEmpty) _panel(p, Text('ttNoDaySessions'.tr, style: TextStyle(color: p.muted))),
+          if (visibleRows.isEmpty) V2DataState(icon:Icons.event_available_outlined,title:'ttNoDaySessions'.tr),
           for (final row in visibleRows) Padding(padding: const EdgeInsets.only(bottom: 10),
             child: _sessionTile(p, row, local, timeLabel)),
         ],
@@ -367,15 +374,15 @@ class _SchoolWeekScheduleState extends State<SchoolWeekSchedule> {
     });
   }
 
-  ChoiceChip _calendarChip(AuthPalette p,{Key? key,required String label,
+  // Week-picker buttons use the same V2 palette; independent real week
+  // numbers stay selectable via the original bottom sheet flow.
+  ChoiceChip _calendarChip(AuthPalette p,{required String label,
       required bool selected,required ValueChanged<bool> onSelected})=>ChoiceChip(
-    key:key,label:Text(label),selected:selected,onSelected:onSelected,
-    selectedColor:p.button,backgroundColor:p.field,
-    labelStyle:TextStyle(color:selected?Colors.white:p.ink,fontWeight:FontWeight.w600),
-    checkmarkColor:Colors.white,showCheckmark:false,
-    side:BorderSide(color:selected?p.button:p.border),
-    shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(12)),
-  );
+    label:Text(label),selected:selected,onSelected:onSelected,
+    selectedColor:p.accentSoft,backgroundColor:p.panel,
+    labelStyle:TextStyle(color:selected?p.accent:p.muted,fontWeight:FontWeight.w600),
+    showCheckmark:false,side:BorderSide(color:p.border),
+    shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(8)));
 
   Widget _dayTile(AuthPalette p, DateTime day, String label, int count, bool selected, bool today) {
     final color = selected ? Colors.white : p.ink;
@@ -434,9 +441,9 @@ class _SchoolWeekScheduleState extends State<SchoolWeekSchedule> {
       ],
     ]);
     final clock = Container(padding: const EdgeInsets.all(9),
-      decoration: BoxDecoration(color: p.accentSoft, borderRadius: BorderRadius.circular(11)),
+      decoration: BoxDecoration(color: p.field, borderRadius: BorderRadius.circular(11)),
       child: Column(mainAxisSize: MainAxisSize.min, children: [
-        Text(fmt.format(start), style: TextStyle(color: p.ink, fontWeight: FontWeight.w800)),
+        Text(fmt.format(start), style: TextStyle(color: p.ink,fontSize:14,fontWeight:FontWeight.w700)),
         const SizedBox(height: 3), Text(fmt.format(end), style: TextStyle(color: p.muted, fontSize: 11)),
         if (_day(start) != _day(end)) Text(DateFormat('dd/MM').format(end),
           style: TextStyle(color: p.muted, fontSize: 10)),
@@ -466,7 +473,7 @@ class _SchoolWeekScheduleState extends State<SchoolWeekSchedule> {
     final stripe = hasConflict ? Theme.of(context).colorScheme.error :
       courseColors[courseKey.codeUnits.fold<int>(0, (sum, unit) => sum + unit) % courseColors.length];
     return Material(color: p.panel, shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(14), side: BorderSide(color: p.border)),
+      borderRadius: BorderRadius.circular(V2Design.cardRadius), side: BorderSide(color: p.border)),
       clipBehavior: Clip.antiAlias,
       child: Container(decoration: BoxDecoration(border: Border(left: BorderSide(color: stripe, width: 4))),
         child: action == null ? detail : LayoutBuilder(builder: (context, bounds) {

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:qr_attendly/views/shared/AuthShell.dart';
 import 'package:get/get.dart';
 import 'package:get_storage/get_storage.dart';
 
@@ -17,7 +18,7 @@ class QiriPreferences {
         if(x.isFinite&&y.isFinite)return Offset(x.clamp(0,1).toDouble(),y.clamp(0,1).toDouble());
       }
     }catch(_){}
-    return const Offset(1,.22);
+    return const Offset(1,.83);
   }
   static Future<void> saveEnabled(bool value)async{
     try{await GetStorage().write(qiriEnabledKey,value);}catch(_){}
@@ -38,7 +39,7 @@ class QiriBubble extends StatefulWidget {
 class _QiriBubbleState extends State<QiriBubble> {
   late Offset _position=widget.initialPosition??QiriPreferences.position();
   bool _dragging=false;
-  static const size=52.0;
+  static const size=48.0;
   String _t(String vi,String en)=>Get.locale?.languageCode=='vi'?vi:en;
   @override
   Widget build(BuildContext context)=>LayoutBuilder(builder:(context,limits){
@@ -65,7 +66,9 @@ class _QiriBubbleState extends State<QiriBubble> {
           },
           child:SizedBox(width:size,height:size,child:FloatingActionButton(
             heroTag:null,tooltip:_t('Mở trợ lý QIRI','Open QIRI assistant'),
-            onPressed:widget.open,child:const Icon(Icons.smart_toy_outlined))),
+            backgroundColor:AuthPalette.of(context).button,
+            foregroundColor:Colors.white,shape:const CircleBorder(),elevation:3,
+            onPressed:widget.open,child:const AuthQiriMark(small:true))),
         )),
     ]);
   });

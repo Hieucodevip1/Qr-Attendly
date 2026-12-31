@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:qr_attendly/config/v2_design.dart';
+import 'package:qr_attendly/views/shared/AuthShell.dart';
+import 'package:qr_attendly/views/shared/V2Components.dart';
 import 'package:get/get.dart';
 import 'package:qr_attendly/models/AttendanceAnalytics.dart';
 import 'package:qr_attendly/services/AcademicAssistantService.dart';
@@ -206,108 +209,165 @@ class _AcademicAssistantPageState extends State<AcademicAssistantPage> {
       suggestions[1]=_t('Các lớp tôi có bao nhiêu lượt đi muộn?','How many late arrivals in my assigned classes?');
       suggestions[3]=_t('Hôm nay có bao nhiêu buổi dạy?','How many teaching lessons today?');
     }
-    return Scaffold(appBar:AppBar(title:const Text('QIRI'),actions:[
+    final p=V2Design.of(context);
+    return Scaffold(backgroundColor:p.background,
+      appBar:AppBar(backgroundColor:p.surface,titleSpacing:0,
+        title:V2Heading(title:'QIRI',
+          subtitle:_t('Trợ lý học tập','Academic assistant'),
+          leading:const AuthQiriMark(small:true)),actions:[
       IconButton(key:const Key('qiri-filters'),
         tooltip:_t('Học kỳ, môn học và quyền riêng tư','Term, course and privacy'),
-        onPressed:_toggleFilters,
-        icon:Icon(_showFilters?Icons.close:Icons.tune)),
-
+        onPressed:_toggleFilters,icon:Icon(_showFilters?Icons.close:Icons.tune)),
       IconButton(key:const Key('qiri-clear-history'),tooltip:_t('Xóa lịch sử','Clear history'),
         onPressed:busy||_history._messages.isEmpty?null:_clearHistory,icon:const Icon(Icons.delete_outline)),
     ]),
       body:SafeArea(child:Center(child:ConstrainedBox(
-        constraints:const BoxConstraints(maxWidth:700),
+        constraints:const BoxConstraints(maxWidth:720),
         child:Column(children:[
-          if(!keyboard)...[
-          Padding(padding:const EdgeInsets.fromLTRB(16,8,16,4),child:Wrap(
-            spacing:6,runSpacing:4,crossAxisAlignment:WrapCrossAlignment.center,children:[
-              Chip(label:Text(widget.schoolName,maxLines:1,overflow:TextOverflow.ellipsis)),
-              ActionChip(label:Text(_term==null?_t('Chọn học kỳ','Choose term'):'${_term!.semester} ${_term!.academicYear.isEmpty?_term!.legacyYear:_term!.academicYear}'),
-                onPressed:_toggleFilters),
-              if(_course.text.trim().isNotEmpty)Chip(label:Text(_course.text.trim(),maxLines:1,overflow:TextOverflow.ellipsis)),
+          if(!keyboard)
+            Padding(padding:const EdgeInsets.fromLTRB(17,12,17,4),
+              child:V2Panel(shadow:false,padding:const EdgeInsets.all(10),child:Column(
+                crossAxisAlignment:CrossAxisAlignment.start,children:[
+                Row(children:[
+                  Icon(Icons.school_outlined,color:p.accent,size:18),
+                  const SizedBox(width:7),
+                  Expanded(child:Text(widget.schoolName,
+                    style:TextStyle(color:p.ink,fontSize:12,fontWeight:FontWeight.w700))),
+                  TextButton(onPressed:_toggleFilters,child:Text(_t('Đổi bộ lọc','Filters'))),
+                ]),
+                V2Badge(label:_term==null?_t('Chọn học kỳ','Choose term'):
+                  '${_term!.semester} ${_term!.academicYear.isEmpty?_term!.legacyYear:_term!.academicYear}',
+                  icon:Icons.calendar_today_outlined),
+                if(_course.text.trim().isNotEmpty)...[
+                  const SizedBox(height:5),V2Badge(label:_course.text.trim()),
+                ],
+                const SizedBox(height:6),
+                Text(_termHint(),key:const Key('academic-term-status'),
+                  style:TextStyle(color:_termError==null?p.muted:p.danger,fontSize:11,height:1.4)),
+              ]))),
+          Expanded(child:ListView(controller:_scroll,padding:const EdgeInsets.all(17),
+            keyboardDismissBehavior:ScrollViewKeyboardDismissBehavior.onDrag,children:[
+            if(_showFilters)...[
+              V2Panel(child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+                Text(_t('Ngữ cảnh và quyền riêng tư','Context and privacy'),
+                  style:TextStyle(color:p.ink,fontSize:16,fontWeight:FontWeight.w700)),
+                const SizedBox(height:8),
+                Text(widget.service.role=='student'?
+                  _t('Chỉ trả lời dữ liệu của bạn trong trường đang chọn.','Answers use only your records in the selected school.'):
+                  _t('Chỉ thống kê tổng hợp các lớp bạn phụ trách trong trường đang chọn.','Answers aggregate only your assigned classes in the selected school.'),
+                  style:TextStyle(color:p.muted,fontSize:13)),
+                const SizedBox(height:14),
+                Row(children:[
+                  Expanded(child:DropdownButtonFormField<String>(
+                    key:ValueKey(_term?.key),initialValue:_term?.key,isExpanded:true,
+                    decoration:InputDecoration(labelText:_t('Học kỳ','Term')),
+                    items:_terms.map((term)=>DropdownMenuItem(value:term.key,
+                      child:Text('${term.semester} · ${term.academicYear.isEmpty?term.legacyYear:term.academicYear}',
+                        overflow:TextOverflow.ellipsis))).toList(),
+                    onChanged:busy||_terms.isEmpty?null:(value){
+                      if(value!=null)setState((){_term=_terms.singleWhere((term)=>term.key==value);_manualTerm=true;});
+                    },
+                  )),
+                  IconButton(onPressed:busy?null:_loadTerms,tooltip:_t('Tải lại học kỳ','Reload terms'),
+                    icon:const Icon(Icons.refresh)),
+                ]),
+                if(_catalog?.complete==false)TextButton(onPressed:busy?null:()=>_loadTerms(more:true),
+                  child:Text(_t('Tải thêm học kỳ cũ','Load older terms'))),
+                const SizedBox(height:10),
+                TextField(controller:_course,enabled:!busy,maxLength:100,onChanged:(_)=>setState((){}),
+                  decoration:InputDecoration(labelText:_t('Tên/mã môn học (tùy chọn)','Course (optional)'))),
+                Text(_t('Lịch sử chỉ lưu trong phiên trường này. QIRI chỉ đọc dữ liệu từ API; không sửa điểm danh hoặc lịch.',
+                  'History stays in this school session. QIRI only reads API data; it cannot edit attendance or schedules.'),
+                  style:TextStyle(color:p.muted,fontSize:12)),
+                TextButton(onPressed:_toggleFilters,child:Text(_t('Đóng bộ lọc','Close filters'))),
+              ])),
+              const SizedBox(height:14),
             ],
-          )),
-          Padding(padding:const EdgeInsets.symmetric(horizontal:16),
-            child:Text(_termHint(),key:const Key('academic-term-status'),maxLines:3,overflow:TextOverflow.ellipsis)),
-          ],
-          Expanded(child:ListView(controller:_scroll,padding:const EdgeInsets.all(16),children:[
-          if(_showFilters)...[
-          Text(widget.schoolName,style:Theme.of(context).textTheme.titleMedium),
-          const SizedBox(height:6),
-          Text(widget.service.role=='student'?
-            _t('Chỉ trả lời dữ liệu của bạn trong trường đang chọn.','Answers use only your records in the selected school.'):
-            _t('Chỉ thống kê tổng hợp các lớp bạn phụ trách trong trường đang chọn.','Answers aggregate only your assigned classes in the selected school.')),
-          const SizedBox(height:16),
-          Row(children:[
-            Expanded(child:DropdownButtonFormField<String>(
-              key:ValueKey(_term?.key),
-              initialValue:_term?.key,isExpanded:true,
-              decoration:InputDecoration(labelText:_t('Học kỳ','Term')),
-              items:_terms.map((term)=>DropdownMenuItem(value:term.key,
-                child:Text('${term.semester} · ${term.academicYear.isEmpty?term.legacyYear:term.academicYear}',
-                  overflow:TextOverflow.ellipsis))).toList(),
-              onChanged:busy||_terms.isEmpty?null:(value){
-                if(value!=null)setState((){_term=_terms.singleWhere((term)=>term.key==value);_manualTerm=true;});
-              },
-            )),
-            IconButton(onPressed:busy?null:_loadTerms,tooltip:_t('Tải lại học kỳ','Reload terms'),
-              icon:const Icon(Icons.refresh)),
-          ]),
-
-          if(_catalog?.complete==false)TextButton(onPressed:busy?null:()=>_loadTerms(more:true),
-            child:Text(_t('Tải thêm học kỳ cũ','Load older terms'))),
-          const SizedBox(height:12),
-          TextField(controller:_course,enabled:!busy,maxLength:100,onChanged:(_)=>setState((){}),
-            decoration:InputDecoration(labelText:_t('Tên/mã môn cho câu hỏi điểm danh (tùy chọn)','Course for attendance questions (optional)'))),
-          Text(_t('Lịch sử chỉ lưu trong phiên trường này. QIRI chỉ đọc dữ liệu từ API; không sửa điểm danh hoặc lịch.',
-            'History stays in this school session. QIRI only reads API data; it cannot edit attendance or schedules.')),
-          TextButton(onPressed:()=>setState(()=>_showFilters=false),child:Text(_t('Đóng bộ lọc','Close filters'))),
-          const Divider(),
-          ],
-          const SizedBox(height:8),
-          Wrap(spacing:8,runSpacing:6,children:[
-            for(final q in suggestions) ActionChip(label:Text(q),onPressed:busy?null:()=>_ask(q)),
-          ]),
-          const SizedBox(height:12),
-          if(_catalog!=null&&!_loadingTerms)for(final entry in _history._messages)...[
-            _bubble(context,entry.question,own:true),
-            _bubble(context,entry.answer.message,scope:entry.answer.scope),
-          ],
-          if(_pending!=null)_bubble(context,_pending!,own:true),
-          if(_notice!=null&&_termError!=_notice!.message)_bubble(context,_notice!.message,scope:_notice!.scope),
-          if(busy)const Padding(padding:EdgeInsets.symmetric(vertical:16),child:LinearProgressIndicator()),
-          if(_asking)...[
-            if(_scanned>0)Text(_t('Đã đọc $_scanned buổi, đang tổng hợp…','Scanned $_scanned occurrences, aggregating…')),
-            TextButton(onPressed:_cancel,child:Text(_t('Dừng','Stop'))),
-          ],
-          ]),
-          ),
-          Material(elevation:2,child:Padding(padding:const EdgeInsets.fromLTRB(12,8,12,8),child:Column(
-            mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-          TextField(key:const Key('academic-assistant-question'),controller:_question,enabled:!busy,
-            maxLength:180,maxLines:keyboard?1:2,decoration:InputDecoration(
-              labelText:_t('Hỏi về điểm danh hoặc lịch học','Ask about attendance or timetable'),
-              border:const OutlineInputBorder())),
-          const SizedBox(height:6),
-          FilledButton.icon(key:const Key('academic-assistant-ask'),onPressed:busy?null:()=>_ask(),
-            icon:const Icon(Icons.send_rounded),label:Text(_t('Hỏi QIRI','Ask QIRI'))),
-          ]))),
+            Row(children:[
+              const AuthQiriMark(),
+              const SizedBox(width:12),
+              Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+                Text(_t('Xin chào, tôi là QIRI!','Hello, I’m QIRI!'),
+                  style:TextStyle(color:p.ink,fontSize:17,fontWeight:FontWeight.w700)),
+                const SizedBox(height:3),
+                Text(_t('Trợ lý học tập của bạn','Your academic assistant'),
+                  style:TextStyle(color:p.muted,fontSize:12)),
+              ])),
+            ]),
+            const SizedBox(height:12),
+            _bubble(context,_t('Bạn có thể hỏi tôi về lịch học, số buổi vắng hoặc tỷ lệ điểm danh.',
+              'Ask me about timetables, absences or attendance rates.'),showAvatar:false),
+            const SizedBox(height:6),
+            Wrap(spacing:6,runSpacing:4,children:[
+              for(final q in suggestions) ActionChip(label:Text(q),
+                backgroundColor:p.surface,side:BorderSide(color:p.line),
+                shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(18)),
+                labelStyle:TextStyle(color:p.accent,fontSize:11,fontWeight:FontWeight.w600),
+                onPressed:busy?null:()=>_ask(q)),
+            ]),
+            const SizedBox(height:15),
+            if(_catalog!=null&&!_loadingTerms)for(final entry in _history._messages)...[
+              _bubble(context,entry.question,own:true),
+              _bubble(context,entry.answer.message,scope:entry.answer.scope),
+            ],
+            if(_pending!=null)_bubble(context,_pending!,own:true),
+            if(_notice!=null&&_termError!=_notice!.message)_bubble(context,_notice!.message,scope:_notice!.scope),
+            if(busy)const Padding(padding:EdgeInsets.symmetric(vertical:16),child:LinearProgressIndicator()),
+            if(_asking)...[
+              if(_scanned>0)Text(_t('Đã đọc $_scanned buổi, đang tổng hợp…','Scanned $_scanned occurrences, aggregating…'),
+                style:TextStyle(color:p.muted,fontSize:12)),
+              TextButton(onPressed:_cancel,child:Text(_t('Dừng','Stop'))),
+            ],
+          ])),
+          Container(decoration:BoxDecoration(color:p.surface,
+            border:Border(top:BorderSide(color:p.line))),
+            padding:const EdgeInsets.fromLTRB(12,10,12,10),
+            child:Row(crossAxisAlignment:CrossAxisAlignment.end,children:[
+              Expanded(child:TextField(
+                key:const Key('academic-assistant-question'),controller:_question,enabled:!busy,
+                maxLength:180,minLines:1,maxLines:keyboard?1:3,
+                textInputAction:TextInputAction.send,onSubmitted:(_)=>_ask(),
+                decoration:InputDecoration(
+                  counterText:'',hintText:_t('Hỏi về điểm danh hoặc lịch học','Ask about attendance or timetable'),
+                  filled:true,fillColor:p.background,
+                  contentPadding:const EdgeInsets.symmetric(horizontal:14,vertical:13),
+                  border:OutlineInputBorder(borderRadius:BorderRadius.circular(22),borderSide:BorderSide(color:p.line)),
+                  enabledBorder:OutlineInputBorder(borderRadius:BorderRadius.circular(22),borderSide:BorderSide(color:p.line)),
+                  focusedBorder:OutlineInputBorder(borderRadius:BorderRadius.circular(22),borderSide:BorderSide(color:p.accent)),
+                ))),
+              const SizedBox(width:7),
+              Tooltip(message:_t('Hỏi QIRI','Ask QIRI'),
+                child:FilledButton(key:const Key('academic-assistant-ask'),onPressed:busy?null:()=>_ask(),
+                  style:FilledButton.styleFrom(shape:const CircleBorder(),
+                    backgroundColor:V2Design.brand,minimumSize:const Size(48,48),padding:EdgeInsets.zero),
+                  child:const Icon(Icons.send_rounded,size:20))),
+            ])),
         ]),
       ))),
     );
   }
 
-  Widget _bubble(BuildContext context,String message,{bool own=false,String scope=''}) {
-    final colors=Theme.of(context).colorScheme;
-    return Align(alignment:own?Alignment.centerRight:Alignment.centerLeft,
-      child:FractionallySizedBox(widthFactor:.87,alignment:own?Alignment.centerRight:Alignment.centerLeft,
-        child:Card(color:own?colors.primaryContainer:colors.surfaceContainerHigh,
-          child:Padding(padding:const EdgeInsets.all(13),child:Column(
-            crossAxisAlignment:CrossAxisAlignment.start,children:[
-              Text(own?_t('Bạn','You'):'QIRI',style:const TextStyle(fontWeight:FontWeight.bold)),
-              if(scope.isNotEmpty)Padding(padding:const EdgeInsets.only(top:4),child:Text(scope,
-                style:Theme.of(context).textTheme.bodySmall)),
-              const SizedBox(height:5),Text(message),
-            ])))));
+  Widget _bubble(BuildContext context,String message,{bool own=false,String scope='',bool showAvatar=true}) {
+    final p=V2Design.of(context);
+    return Padding(padding:const EdgeInsets.only(bottom:12),child:LayoutBuilder(builder:(context,bounds){
+      final avatar=!own&&showAvatar;
+      final maxWidth=(bounds.maxWidth*.86 - (avatar?38:0)).clamp(80.0,double.infinity).toDouble();
+      return Row(mainAxisAlignment:own?MainAxisAlignment.end:MainAxisAlignment.start,
+        crossAxisAlignment:CrossAxisAlignment.start,children:[
+          if(avatar)...[const AuthQiriMark(small:true),const SizedBox(width:6)],
+          Flexible(child:ConstrainedBox(constraints:BoxConstraints(maxWidth:maxWidth),
+            child:Container(padding:const EdgeInsets.all(12),
+              decoration:BoxDecoration(color:own?V2Design.brand:p.surface,
+                border:Border.all(color:own?Colors.transparent:p.line),
+                borderRadius:BorderRadius.only(
+                  topLeft:Radius.circular(own?15:4),topRight:Radius.circular(own?4:15),
+                  bottomLeft:const Radius.circular(15),bottomRight:const Radius.circular(15))),
+              child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
+                if(scope.isNotEmpty)Padding(padding:const EdgeInsets.only(bottom:5),
+                  child:Text(scope,style:TextStyle(color:p.muted,fontSize:11))),
+                Text(message,style:TextStyle(color:own?Colors.white:p.ink,fontSize:13,height:1.55)),
+              ])))),
+        ]);
+    }));
   }
 }

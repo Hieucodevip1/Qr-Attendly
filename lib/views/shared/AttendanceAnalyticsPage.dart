@@ -1,6 +1,8 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:qr_attendly/config/v2_design.dart';
+import 'package:qr_attendly/views/shared/V2Components.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
 import 'package:qr_attendly/models/AttendanceAnalytics.dart';
@@ -32,9 +34,7 @@ List<WorkspaceMetric> attendanceMetrics(Map<String,int> counts,{required bool co
   ]) WorkspaceMetric(label:('recStatus_${entry.$1}').tr,
     value:complete?(counts[entry.$1]?.toString()??'—'):'—',icon:entry.$2,tone:entry.$3),
 ];
-Widget _box(AuthPalette p,Widget child)=>Container(
-  padding:const EdgeInsets.all(15),decoration:BoxDecoration(color:p.panel,
-    border:Border.all(color:p.border),borderRadius:BorderRadius.circular(18)),child:child);
+Widget _box(AuthPalette p,Widget child)=>V2Panel(child:child);
 Widget _countChips(AuthPalette p,Map<String,int> counts)=>Wrap(spacing:7,runSpacing:7,children:[
   for(final k in AttendanceRecord.statuses)Container(
     padding:const EdgeInsets.symmetric(horizontal:9,vertical:6),
@@ -47,6 +47,33 @@ Widget _warning(AuthPalette p,String message)=>Container(
     const Icon(Icons.warning_amber_rounded,color:Colors.orange,size:20),const SizedBox(width:8),
     Expanded(child:Text(message,style:TextStyle(color:p.ink,fontWeight:FontWeight.w600,fontSize:13))),
   ]));
+
+/// Uses only the three counted attendance statuses; excused/pending are not
+/// silently counted as absent and incomplete reports never render this chart.
+class AttendanceBreakdown extends StatelessWidget {
+  final Map<String,int> counts;
+  const AttendanceBreakdown({super.key,required this.counts});
+  @override Widget build(BuildContext context){
+    final p=V2Design.of(context);
+    final values=[(key:'present',color:p.success),(key:'late',color:p.warning),(key:'absent',color:p.danger)];
+    final total=values.fold(0,(int n,item)=>n+(counts[item.key]??0));
+    if(total<=0)return const SizedBox.shrink();
+    return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      Semantics(label:_localized('Phân bố $total lượt chuyên cần','Breakdown of $total attendance records'),
+        child:ClipRRect(borderRadius:BorderRadius.circular(7),child:SizedBox(height:12,child:Row(children:[
+          for(final item in values)if((counts[item.key]??0)>0)
+            Expanded(flex:counts[item.key]!,child:ColoredBox(color:item.color)),
+        ])))),
+      const SizedBox(height:10),
+      for(final item in values)Padding(padding:const EdgeInsets.only(bottom:6),child:Row(children:[
+        Container(width:9,height:9,decoration:BoxDecoration(color:item.color,shape:BoxShape.circle)),
+        const SizedBox(width:7),
+        Expanded(child:Text(('recStatus_'+item.key).tr,style:TextStyle(color:p.muted,fontSize:12))),
+        Text('${counts[item.key]??0} / $total',style:TextStyle(color:p.ink,fontSize:12,fontWeight:FontWeight.w700)),
+      ])),
+    ]);
+  }
+}
 
 class AttendanceAnalyticsPage extends StatefulWidget{
   final String uid,schoolId,role,schoolName;
@@ -228,6 +255,13 @@ class _AttendanceAnalyticsPageState extends State<AttendanceAnalyticsPage>{
           style:TextStyle(color:p.muted,fontSize:12)),
         if(complete)Text('${'recStatus_pending'.tr}: ${t.counts['pending']} · ${'recStatus_unrecorded'.tr}: ${t.counts['unrecorded']}',
           style:TextStyle(color:p.muted,fontSize:12)),
+        if(complete&&t.counted>0)...[
+          const SizedBox(height:14),
+          Text(_localized('Phân bố chuyên cần','Attendance breakdown'),
+            style:TextStyle(color:p.ink,fontSize:14,fontWeight:FontWeight.w700)),
+          const SizedBox(height:10),
+          AttendanceBreakdown(counts:t.counts),
+        ],
         if(m!=null)Text('analyticsRateHint'.tr,style:TextStyle(color:p.muted,fontSize:12)),
         if(t.unavailable>0)...[const SizedBox(height:8),_warning(p,'analyticsUnavailableHint'.trArgs(['${t.unavailable}']))],
       ])),
@@ -312,7 +346,7 @@ class _AttendanceAnalyticsPageState extends State<AttendanceAnalyticsPage>{
               if(r?.invalidated==true)TextButton(onPressed:busy?null:_startReport,child:Text('workspaceRefresh'.tr)),
             ],
             if(notice!=null)Text(notice!,style:TextStyle(color:p.accent)),
-            if(terms.isEmpty&&!loadingTerms&&error==null&&meta?.source!='unconfigured')Text('analyticsNoTerms'.tr),
+            if(terms.isEmpty&&!loadingTerms&&error==null&&meta?.source!='unconfigured')V2DataState(icon:Icons.calendar_month_outlined,title:'analyticsNoTerms'.tr),
             if(r!=null&&r.started)...[
               const SizedBox(height:12),
               if(!r.complete)_warning(p,'analyticsPartial'.trArgs(['${r.scanned}'])),
@@ -323,20 +357,18 @@ class _AttendanceAnalyticsPageState extends State<AttendanceAnalyticsPage>{
               if(!widget.classDirectory)_summary(p,r),
               if(!widget.classDirectory&&staff&&r.complete&&groups.isNotEmpty)
                 OutlinedButton.icon(onPressed:busy?null:()=>_export(),icon:const Icon(Icons.download_outlined),label:Text('analyticsExport'.tr)),
-              if(r.complete&&groups.isEmpty)Text('analyticsEmpty'.tr),
+              if(r.complete&&groups.isEmpty)V2DataState(icon:Icons.bar_chart_outlined,title:'analyticsEmpty'.tr),
               if(groups.isNotEmpty)...[
                 const SizedBox(height:10),TextField(controller:search,decoration:InputDecoration(
                   prefixIcon:const Icon(Icons.search),labelText:'analyticsSearch'.tr,border:const OutlineInputBorder()),
                   onChanged:(v)=>setState(()=>filter=v.trim().toLowerCase())),
                 if(!widget.classDirectory&&r.complete&&meta!=null)...[
                   const SizedBox(height:8),
-                  Wrap(spacing:8,runSpacing:6,children:[
-                    ChoiceChip(key:const Key('v2-analytics-all'),
-                      label:Text(_localized('Tất cả','All')),selected:!onlyWarning,
-                      onSelected:(_)=>setState(()=>onlyWarning=false)),
-                    ChoiceChip(key:const Key('v2-analytics-warning'),
-                      label:Text(_localized('Cần chú ý','Needs attention')),selected:onlyWarning,
-                      onSelected:(_)=>setState(()=>onlyWarning=true)),
+                  V2Tabs(tabs:[
+                    V2Tab(key:const Key('v2-analytics-all'),label:_localized('Tất cả','All'),
+                      selected:!onlyWarning,onTap:()=>setState(()=>onlyWarning=false)),
+                    V2Tab(key:const Key('v2-analytics-warning'),label:_localized('Cần chú ý','Needs attention'),
+                      selected:onlyWarning,onTap:()=>setState(()=>onlyWarning=true)),
                   ]),
                 ],
                 const SizedBox(height:12),

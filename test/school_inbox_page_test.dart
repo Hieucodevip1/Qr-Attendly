@@ -193,12 +193,12 @@ void main(){
         await tester.ensureVisible(target);
         await tester.pumpAndSettle();
       }
-      expect(tester.widget<ChoiceChip>(all).labelStyle?.color,Colors.white);
+      expect(tester.widget<TextButton>(all).style!.backgroundColor!.resolve({}),isNot(Colors.transparent));
       await visible(unread);
       await tester.tap(unread);
       await tester.pumpAndSettle();
-      expect(tester.widget<ChoiceChip>(unread).selected,isTrue);
-      expect(tester.widget<ChoiceChip>(unread).labelStyle?.color,Colors.white);
+      expect(tester.widget<TextButton>(unread).style!.backgroundColor!.resolve({}),isNot(Colors.transparent));
+      expect(tester.widget<TextButton>(all).style!.backgroundColor!.resolve({}),Colors.transparent);
       final remove=find.byKey(ValueKey('inbox-delete-$id'));
       await visible(remove);
       await tester.tap(remove);

@@ -1,5 +1,7 @@
 import 'package:qr_attendly/models/IndependentTerm.dart';
 import 'package:flutter/material.dart';
+import 'package:qr_attendly/config/v2_design.dart';
+import 'package:qr_attendly/views/shared/V2Components.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
 import 'package:timezone/data/latest.dart' as tzdata;
@@ -22,15 +24,15 @@ String _error(Object e){
   }
   return attendanceError(e);
 }
-Color _color(String s)=>switch(s){
-  'approved'=>Colors.green.shade700,'rejected'=>Colors.red.shade700,
-  'pending'=>Colors.orange.shade800,_=>Colors.blueGrey.shade700,
-};
-Widget _badge(String s)=>Container(padding:const EdgeInsets.symmetric(horizontal:10,vertical:6),
-  decoration:BoxDecoration(color:_color(s).withOpacity(.12),borderRadius:BorderRadius.circular(12)),
-  child:Text(_state(s),style:TextStyle(color:_color(s),fontSize:12,fontWeight:FontWeight.w700)));
+Widget _badge(String status)=>Builder(builder:(context){
+  final p=V2Design.of(context);
+  final color=switch(status){
+    'approved'=>p.success,'rejected'=>p.danger,'pending'=>p.warning,_=>p.muted,
+  };
+  return V2Badge(label:_state(status),color:color);
+});
 Widget _card(AuthPalette p,Widget child)=>Container(padding:const EdgeInsets.all(16),
-  decoration:BoxDecoration(color:p.panel,border:Border.all(color:p.border),borderRadius:BorderRadius.circular(18)),child:child);
+  decoration:BoxDecoration(color:p.panel,border:Border.all(color:p.border),borderRadius:BorderRadius.circular(V2Design.cardRadius)),child:child);
 Future<Map<String,dynamic>> _call(String uid,String schoolId,String action,Map<String,dynamic> body)async{
   requireAttendanceAccount(uid);
   final client=attendanceClient(uid);
@@ -63,15 +65,15 @@ class _LeaveRequestsPageState extends State<LeaveRequestsPage>{
   @override
   Widget build(BuildContext context){
     final p=AuthPalette.of(context);
-    return Scaffold(backgroundColor:p.background,appBar:AppBar(backgroundColor:p.background,foregroundColor:p.ink,
+    return Scaffold(backgroundColor:p.background,appBar:AppBar(backgroundColor:p.panel,foregroundColor:p.ink,
       title:Text((_student?'leaveMyRequests':'leaveReviewTitle').tr)),
       body:SafeArea(child:Center(child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:760),
         child:FutureBuilder<LeaveWeek>(future:_future,builder:(context,snapshot){
           if(snapshot.connectionState!=ConnectionState.done)return const Center(child:CircularProgressIndicator());
           final data=snapshot.data;
           if(snapshot.hasError||data==null)return ListView(padding:const EdgeInsets.all(20),children:[
-            _card(p,Text(_error(snapshot.error??const FormatException()))),
-            TextButton(onPressed:()=>_move(_offset),child:Text('workspaceRefresh'.tr)),
+            V2DataState(icon:Icons.cloud_off_outlined,title:_error(snapshot.error??const FormatException()),
+              error:true,actionLabel:'workspaceRefresh'.tr,onAction:()=>_move(_offset)),
           ]);
           if(data.source=='unconfigured')return ListView(padding:const EdgeInsets.all(20),children:[
             _card(p,Text('dashboardLeaveUnavailable'.tr,style:TextStyle(color:p.muted))),
@@ -92,9 +94,9 @@ class _LeaveRequestsPageState extends State<LeaveRequestsPage>{
             Text((_student?'leavePickLesson':'leavePickReviewLesson').tr,style:TextStyle(color:p.ink,fontWeight:FontWeight.w700)),
             const SizedBox(height:8),
             if(data.truncated)Text('ttTruncated'.tr),
-            if(data.lessons.isEmpty)_card(p,Text('recEmptyWeek'.tr,style:TextStyle(color:p.muted))),
+            if(data.lessons.isEmpty)V2DataState(icon:Icons.event_available_outlined,title:'recEmptyWeek'.tr),
             for(final item in data.lessons)Padding(padding:const EdgeInsets.only(bottom:10),
-              child:Material(color:p.panel,shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(18),
+              child:Material(color:p.panel,shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(V2Design.cardRadius),
                 side:BorderSide(color:p.border)),clipBehavior:Clip.antiAlias,child:InkWell(
                   onTap:()=>_open(item),child:Padding(padding:const EdgeInsets.all(16),child:Row(children:[
                     Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
@@ -238,7 +240,7 @@ class _LeaveLessonPageState extends State<LeaveLessonPage>{
   @override
   Widget build(BuildContext context){
     final p=AuthPalette.of(context);
-    return Scaffold(backgroundColor:p.background,appBar:AppBar(backgroundColor:p.background,foregroundColor:p.ink,
+    return Scaffold(backgroundColor:p.background,appBar:AppBar(backgroundColor:p.panel,foregroundColor:p.ink,
       title:Text((_student?'leaveMyRequests':'leaveReviewTitle').tr)),
       body:SafeArea(child:Center(child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:760),
         child:FutureBuilder<LeaveLessonDetail>(future:_future,builder:(context,snapshot){

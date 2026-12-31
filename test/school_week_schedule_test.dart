@@ -1,5 +1,6 @@
 import 'package:qr_attendly/models/AttendanceSession.dart';
 import 'package:flutter/material.dart';
+import 'package:qr_attendly/config/v2_design.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
@@ -42,10 +43,12 @@ void main(){
       addTearDown(tester.view.resetDevicePixelRatio);
       await tester.pumpWidget(screen(role,change:(_){}));
       await tester.pumpAndSettle();
+      final palette=V2Design.colors(role=='lecturer'?Brightness.dark:Brightness.light);
       for(final key in ['tt-view-day','tt-toggle-grid','tt-view-month']){
-        final chip=tester.widget<ChoiceChip>(find.byKey(Key(key)));
-        final bg=(chip.selected?chip.selectedColor:chip.backgroundColor)!.computeLuminance();
-        final fg=chip.labelStyle!.color!.computeLuminance();
+        final button=tester.widget<TextButton>(find.byKey(Key(key)));
+        final bg=(button.style!.backgroundColor!.resolve({})==Colors.transparent
+          ? palette.surface:button.style!.backgroundColor!.resolve({})!).computeLuminance();
+        final fg=button.style!.foregroundColor!.resolve({})!.computeLuminance();
         final ratio=bg>fg?(bg+.05)/(fg+.05):(fg+.05)/(bg+.05);
         expect(ratio,greaterThanOrEqualTo(4.5));
       }
@@ -57,9 +60,9 @@ void main(){
       expect(sunday.right,lessThanOrEqualTo(390));
       await tester.tap(find.byKey(const Key('tt-toggle-grid')));
       await tester.pumpAndSettle();
-      final week=tester.widget<ChoiceChip>(find.byKey(const Key('tt-toggle-grid')));
-      expect(week.selected,isTrue);
-      expect(week.labelStyle?.color,Colors.white);
+      final week=tester.widget<TextButton>(find.byKey(const Key('tt-toggle-grid')));
+      expect(week.style!.backgroundColor!.resolve({}),palette.accentSoft);
+      expect(week.style!.foregroundColor!.resolve({}),palette.accent);
       expect(tester.takeException(),isNull);
     });
   }

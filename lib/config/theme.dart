@@ -1,89 +1,153 @@
 import 'package:flutter/material.dart';
+import 'package:qr_attendly/config/v2_design.dart';
 
-ThemeData lightmode = _workspaceComponents(ThemeData(
-  brightness: Brightness.light,
+final ThemeData lightmode = _workspaceTheme(Brightness.light);
+final ThemeData darkmode = _workspaceTheme(Brightness.dark);
 
-  //scafffold bk color
-  scaffoldBackgroundColor: Color(0xFFF1F5FA),
-  //colorscheme
-  colorScheme: ColorScheme.light(
-    primary: Color(0xFFF1F5FA), //scaffoldbc
-    secondary: Colors.blue, //cards
-    onPrimary: const Color(0xFF13263D), //texts
-    onSecondary: Colors.white, //textfields/card
-    onSecondaryContainer: const Color(0xFF2858DF), //signbuttons
-    onPrimaryContainer: Colors.teal, //student role
-    onPrimaryFixed: Colors.grey, //svg nav
-    onSecondaryFixed: Colors.blue, //appbar
-    onSecondaryFixedVariant: Colors.grey.shade50, //textfield signup
-    onSurfaceVariant: Colors.black, //notification text
-  ),
-));
-ThemeData darkmode = _workspaceComponents(ThemeData(
-  brightness: Brightness.dark,
-
-  //scaffold bk color
-  scaffoldBackgroundColor: const Color(0xFF142033),
-  //colorscheme
-  colorScheme: ColorScheme.dark(
-    primary: const Color(0xFF142033),
-    secondary: const Color(0xFF1F2C40),
-    onPrimary: const Color(0xFFE7EFFB),
-    onSecondary: const Color(0xFF1F2C40),
-    onSecondaryContainer: const Color(0xFF2858DF),
-    onPrimaryContainer: Colors.teal,
-    onPrimaryFixed: Colors.grey,
-    onSecondaryFixed: Colors.grey.shade900,
-    onSecondaryFixedVariant: Colors.grey.shade900,
-    onSurfaceVariant: Colors.white, //notification text
-  ),
-));
-
-// Preserve legacy primary/secondary roles used by old screens, while standard
-// Material widgets share high-contrast controls in the new Account V2 pages.
-ThemeData _workspaceComponents(ThemeData base){
-  final dark=base.brightness==Brightness.dark;
-  final action=dark?const Color(0xFFA3BCFF):const Color(0xFF2858DF);
-  final button=dark?const Color(0xFF2858DF):const Color(0xFF2858DF);
-  final ink=dark?const Color(0xFFE7EFFB):const Color(0xFF13263D);
-  final panel=dark?const Color(0xFF1F2C40):Colors.white;
-  final border=dark?const Color(0xFF364861):const Color(0xFFDFE7F1);
-  final inputBorder=dark?const Color(0xFF8294AF):const Color(0xFF8797AC);
-  final muted=dark?const Color(0xFFA8B8CE):const Color(0xFF54657A);
-  final disabled=dark?const Color(0xFFA3B1C3):const Color(0xFF66778D);
-  final error=dark?const Color(0xFFFCA5A5):const Color(0xFFB42318);
-  final disabledFill=dark?const Color(0xFF18263A):const Color(0xFFF1F5FA);
-  OutlineInputBorder inputOutline(Color color,{double width=1})=>OutlineInputBorder(
-    borderRadius:BorderRadius.circular(14),borderSide:BorderSide(color:color,width:width));
-  final inputLabel=WidgetStateTextStyle.resolveWith((states)=>TextStyle(
-    color:states.contains(WidgetState.error)?error:
-      states.contains(WidgetState.disabled)?disabled:
-      states.contains(WidgetState.focused)?action:muted,
+/// Keep legacy colorScheme aliases (some pre-V2 screens use primary as a
+/// background), but do not let those aliases drive standard controls.
+ThemeData _workspaceTheme(Brightness brightness) {
+  final p = V2Design.colors(brightness);
+  final dark = brightness == Brightness.dark;
+  final scheme = ColorScheme.fromSeed(seedColor: V2Design.brand,
+    brightness: brightness).copyWith(
+      primary: p.background, onPrimary: p.ink,
+      secondary: dark ? p.surface : Colors.blue, onSecondary: p.surface,
+      onSecondaryContainer: V2Design.brand, onPrimaryContainer: Colors.teal,
+      onPrimaryFixed: Colors.grey, onSecondaryFixed: dark ? Colors.grey.shade900 : Colors.blue,
+      onSecondaryFixedVariant: dark ? Colors.grey.shade900 : Colors.grey.shade50,
+      surface: p.surface, onSurface: p.ink, onSurfaceVariant: p.muted,
+      primaryContainer: p.accentSoft, secondaryContainer: p.accentSoft,
+      outline: p.muted, outlineVariant: p.line,
+      error: p.danger,
+    );
+  final base = ThemeData(useMaterial3: true, brightness: brightness,
+    colorScheme: scheme, fontFamily: V2Design.fontFamily,
+    scaffoldBackgroundColor: p.background,
+    visualDensity: VisualDensity.standard, materialTapTargetSize: MaterialTapTargetSize.padded);
+  final text = base.textTheme.apply(bodyColor: p.ink, displayColor: p.ink);
+  final label = text.labelLarge!.copyWith(fontSize: 14, fontWeight: FontWeight.w700);
+  final shape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(V2Design.controlRadius));
+  final disabled = dark ? const Color(0xFFA3B1C3) : const Color(0xFF66778D);
+  OutlineInputBorder outline(Color color, {double width = 1}) => OutlineInputBorder(
+    borderRadius: BorderRadius.circular(V2Design.controlRadius),
+    borderSide: BorderSide(color: color, width: width));
+  final inputLabel = WidgetStateTextStyle.resolveWith((states) => TextStyle(
+    color: states.contains(WidgetState.error) ? p.danger :
+      states.contains(WidgetState.disabled) ? disabled :
+      states.contains(WidgetState.focused) ? p.accent : p.muted,
+    fontWeight: FontWeight.w500, fontSize: 13,
   ));
-  final shape=RoundedRectangleBorder(borderRadius:BorderRadius.circular(14));
+  final buttonPadding = const EdgeInsets.symmetric(horizontal: 14, vertical: 10);
   return base.copyWith(
-    appBarTheme:AppBarTheme(backgroundColor:base.scaffoldBackgroundColor,foregroundColor:ink,
-      elevation:0,scrolledUnderElevation:0,titleTextStyle:TextStyle(color:ink,fontSize:19,fontWeight:FontWeight.w700)),
-    cardTheme:CardThemeData(color:panel,elevation:0,margin:const EdgeInsets.symmetric(vertical:6),
-      shape:RoundedRectangleBorder(side:BorderSide(color:border),borderRadius:BorderRadius.circular(16))),
-    filledButtonTheme:FilledButtonThemeData(style:FilledButton.styleFrom(backgroundColor:button,foregroundColor:Colors.white,
-      minimumSize:const Size(48,48),shape:shape,padding:const EdgeInsets.symmetric(horizontal:18,vertical:13))),
-    outlinedButtonTheme:OutlinedButtonThemeData(style:OutlinedButton.styleFrom(foregroundColor:action,
-      side:BorderSide(color:border),minimumSize:const Size(48,48),shape:shape,padding:const EdgeInsets.symmetric(horizontal:14,vertical:12))),
-    textButtonTheme:TextButtonThemeData(style:TextButton.styleFrom(foregroundColor:action,minimumSize:const Size(48,48),shape:shape)),
-    // Do not inherit the legacy background-valued primary for text editing.
-    textSelectionTheme:TextSelectionThemeData(cursorColor:action,
-      selectionHandleColor:action,selectionColor:action.withValues(alpha:.27)),
-    inputDecorationTheme:InputDecorationTheme(
-      filled:true,fillColor:WidgetStateColor.resolveWith((states)=>
-        states.contains(WidgetState.disabled)?disabledFill:panel),
-      contentPadding:const EdgeInsets.symmetric(horizontal:14,vertical:16),
-      labelStyle:inputLabel,floatingLabelStyle:inputLabel,
-      hintStyle:TextStyle(color:muted),helperStyle:TextStyle(color:muted),
-      errorStyle:TextStyle(color:error),prefixIconColor:muted,suffixIconColor:muted,
-      border:inputOutline(inputBorder),enabledBorder:inputOutline(inputBorder),
-      focusedBorder:inputOutline(action,width:2),disabledBorder:inputOutline(disabled),
-      errorBorder:inputOutline(error),focusedErrorBorder:inputOutline(error,width:2),
+    textTheme: text.copyWith(
+      titleLarge: text.titleLarge!.copyWith(fontSize: 20, fontWeight: FontWeight.w700, letterSpacing: -.35),
+      titleMedium: text.titleMedium!.copyWith(fontSize: 17, fontWeight: FontWeight.w700),
+      titleSmall: text.titleSmall!.copyWith(fontSize: 14, fontWeight: FontWeight.w700),
+      bodyLarge: text.bodyLarge!.copyWith(fontSize: 14, height: 1.45),
+      bodyMedium: text.bodyMedium!.copyWith(fontSize: 14, height: 1.45),
+      bodySmall: text.bodySmall!.copyWith(fontSize: 12, color: p.muted, height: 1.4),
+      labelLarge: label, labelMedium: text.labelMedium!.copyWith(fontSize: 12, fontWeight: FontWeight.w600),
     ),
+    appBarTheme: AppBarTheme(backgroundColor: p.surface, foregroundColor: p.ink,
+      surfaceTintColor: Colors.transparent, elevation: 0, scrolledUnderElevation: 0,
+      toolbarHeight: V2Design.headerHeight, centerTitle: false,
+      titleTextStyle: TextStyle(fontFamily: V2Design.fontFamily, color: p.ink,
+        fontSize: V2Design.titleSize, fontWeight: FontWeight.w700, letterSpacing: -.45),
+      shape: Border(bottom: BorderSide(color: p.line))),
+    cardTheme: CardThemeData(color: p.surface, surfaceTintColor: Colors.transparent,
+      elevation: 0, margin: const EdgeInsets.symmetric(vertical: 5),
+      shape: RoundedRectangleBorder(side: BorderSide(color: p.line),
+        borderRadius: BorderRadius.circular(V2Design.cardRadius))),
+    filledButtonTheme: FilledButtonThemeData(style: FilledButton.styleFrom(
+      backgroundColor: V2Design.brand, foregroundColor: Colors.white,
+      minimumSize: const Size(V2Design.tapTarget, V2Design.tapTarget),
+      textStyle: label, shape: shape, padding: buttonPadding)),
+    elevatedButtonTheme: ElevatedButtonThemeData(style: ElevatedButton.styleFrom(
+      backgroundColor: V2Design.brand, foregroundColor: Colors.white,
+      minimumSize: const Size(V2Design.tapTarget, V2Design.tapTarget),
+      elevation: 0, textStyle: label, shape: shape, padding: buttonPadding)),
+    outlinedButtonTheme: OutlinedButtonThemeData(style: OutlinedButton.styleFrom(
+      foregroundColor: p.ink, backgroundColor: p.surface, side: BorderSide(color: p.line),
+      minimumSize: const Size(V2Design.tapTarget, V2Design.tapTarget),
+      textStyle: label, shape: shape, padding: buttonPadding)),
+    textButtonTheme: TextButtonThemeData(style: TextButton.styleFrom(
+      foregroundColor: p.accent, minimumSize: const Size(48,48),
+      textStyle: label.copyWith(fontSize: 13, fontWeight: FontWeight.w600),
+      shape: shape, padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7))),
+    iconButtonTheme: IconButtonThemeData(style: IconButton.styleFrom(
+      foregroundColor: p.ink, minimumSize: const Size(48,48))),
+    dividerTheme: DividerThemeData(color: p.line, thickness: 1, space: 1),
+    listTileTheme: ListTileThemeData(iconColor: p.accent, textColor: p.ink,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 3),
+      minTileHeight: 48, minLeadingWidth: 24,
+      titleTextStyle: TextStyle(fontFamily: V2Design.fontFamily, color: p.ink,
+        fontSize: 14, fontWeight: FontWeight.w600),
+      subtitleTextStyle: TextStyle(fontFamily: V2Design.fontFamily, color: p.muted,
+        fontSize: 12, height: 1.4)),
+    chipTheme: base.chipTheme.copyWith(
+      backgroundColor: p.surface, selectedColor: p.accentSoft,
+      secondarySelectedColor: p.accentSoft, side: BorderSide(color: p.line),
+      showCheckmark: false, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
+      labelStyle: TextStyle(fontFamily: V2Design.fontFamily, color: p.ink, fontSize: 12,
+        fontWeight: FontWeight.w600),
+      secondaryLabelStyle: TextStyle(color: p.accent, fontSize: 12, fontWeight: FontWeight.w700),
+      checkmarkColor: p.accent),
+    switchTheme: SwitchThemeData(
+      thumbColor: WidgetStateProperty.resolveWith((states) => states.contains(WidgetState.disabled)
+        ? disabled : states.contains(WidgetState.selected) ? Colors.white : p.muted),
+      trackColor: WidgetStateProperty.resolveWith((states) => states.contains(WidgetState.disabled)
+        ? p.line : states.contains(WidgetState.selected) ? V2Design.brand : p.line),
+      trackOutlineColor: WidgetStatePropertyAll(p.line)),
+    checkboxTheme: CheckboxThemeData(
+      fillColor: WidgetStateProperty.resolveWith((states) =>
+        states.contains(WidgetState.disabled) ? p.line :
+        states.contains(WidgetState.selected) ? V2Design.brand : Colors.transparent),
+      checkColor: const WidgetStatePropertyAll(Colors.white),
+      side: BorderSide(color: p.muted), shape: RoundedRectangleBorder(borderRadius:BorderRadius.circular(4))),
+    radioTheme: RadioThemeData(fillColor: WidgetStateProperty.resolveWith((states) =>
+      states.contains(WidgetState.disabled) ? disabled :
+      states.contains(WidgetState.selected) ? p.accent : p.muted)),
+    sliderTheme: base.sliderTheme.copyWith(activeTrackColor:p.accent,
+      thumbColor:p.accent,inactiveTrackColor:p.line),
+    datePickerTheme: DatePickerThemeData(backgroundColor:p.surface,surfaceTintColor:Colors.transparent,
+      headerForegroundColor:p.ink,headerBackgroundColor:p.surface,
+      dayForegroundColor:WidgetStateProperty.resolveWith((states)=>
+        states.contains(WidgetState.disabled)?disabled:
+        states.contains(WidgetState.selected)?Colors.white:p.ink),
+      dayBackgroundColor:WidgetStateProperty.resolveWith((states)=>
+        states.contains(WidgetState.selected)?V2Design.brand:Colors.transparent),
+      todayForegroundColor:WidgetStateProperty.resolveWith((states)=>
+        states.contains(WidgetState.selected)?Colors.white:p.accent),
+      todayBackgroundColor:WidgetStateProperty.resolveWith((states)=>
+        states.contains(WidgetState.selected)?V2Design.brand:p.accentSoft),
+      todayBorder:BorderSide(color:p.accent),
+      yearForegroundColor:WidgetStateProperty.resolveWith((states)=>
+        states.contains(WidgetState.selected)?Colors.white:p.ink),
+      yearBackgroundColor:WidgetStateProperty.resolveWith((states)=>
+        states.contains(WidgetState.selected)?V2Design.brand:Colors.transparent)),
+    progressIndicatorTheme: ProgressIndicatorThemeData(color: p.accent, linearTrackColor: p.accentSoft),
+    floatingActionButtonTheme: FloatingActionButtonThemeData(backgroundColor: V2Design.brand,
+      foregroundColor: Colors.white, elevation: 2),
+    dialogTheme: DialogThemeData(backgroundColor: p.surface, surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20))),
+    bottomSheetTheme: BottomSheetThemeData(backgroundColor: p.surface, surfaceTintColor: Colors.transparent,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24)))),
+    popupMenuTheme: PopupMenuThemeData(color: p.surface, surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(V2Design.controlRadius),
+        side: BorderSide(color: p.line))),
+    textSelectionTheme: TextSelectionThemeData(cursorColor: p.accent,
+      selectionHandleColor: p.accent, selectionColor: p.accent.withValues(alpha: .27)),
+    inputDecorationTheme: InputDecorationTheme(
+      filled: true, fillColor: WidgetStateColor.resolveWith((states) =>
+          states.contains(WidgetState.disabled) ? p.background : p.surface),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 11, vertical: 12),
+      labelStyle: inputLabel, floatingLabelStyle: inputLabel,
+      hintStyle: TextStyle(color: p.muted, fontSize: 13),
+      helperStyle: TextStyle(color: p.muted), errorStyle: TextStyle(color: p.danger),
+      prefixIconColor: p.muted, suffixIconColor: p.muted,
+      border: outline(p.line), enabledBorder: outline(p.line),
+      focusedBorder: outline(p.accent, width: 2), disabledBorder: outline(p.line),
+      errorBorder: outline(p.danger), focusedErrorBorder: outline(p.danger, width: 2)),
   );
 }

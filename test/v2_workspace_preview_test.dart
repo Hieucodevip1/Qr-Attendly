@@ -81,11 +81,10 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     final output = Directory('build/v2-workspace-previews')..createSync(recursive: true);
     await tester.runAsync(() async {
-      final loader = FontLoader('ReviewSans');
-      for (final style in ['Regular', 'Bold']) {
-        final match = Process.runSync('fc-match', ['-f', '%{file}', 'sans-serif:style=$style']);
-        final font = File((match.stdout as String).trim());
-        if (match.exitCode != 0 || !font.existsSync()) throw StateError('CI font unavailable');
+      final loader = FontLoader('Inter');
+      for (final file in ['Inter_400Regular.ttf','Inter_700Bold.ttf']) {
+        final font = File('assets/fonts/$file');
+        if (!font.existsSync()) throw StateError('Bundled V2 font unavailable');
         loader.addFont(Future.value(ByteData.sublistView(font.readAsBytesSync())));
       }
       await loader.load();
@@ -112,13 +111,7 @@ void main() {
         fallbackLocale: const Locale('en', 'US'),
         supportedLocales: const [Locale('vi', 'VN'), Locale('en', 'US')],
         localizationsDelegates: GlobalMaterialLocalizations.delegates,
-        theme: base.copyWith(textTheme: base.textTheme.apply(fontFamily: 'ReviewSans'),
-          primaryTextTheme: base.primaryTextTheme.apply(fontFamily: 'ReviewSans'),
-          // Explicit AppBar styles do not inherit the test theme's font family.
-          // Apply the same loaded font without changing the production theme.
-          appBarTheme:base.appBarTheme.copyWith(
-            titleTextStyle:base.appBarTheme.titleTextStyle?.copyWith(fontFamily:'ReviewSans'),
-            toolbarTextStyle:base.appBarTheme.toolbarTextStyle?.copyWith(fontFamily:'ReviewSans'))),
+        theme: base,
         builder: (context, child) {
           final insets=phoneInsets?const EdgeInsets.only(top:24,bottom:24):EdgeInsets.zero;
           return MediaQuery(

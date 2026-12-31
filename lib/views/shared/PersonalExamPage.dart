@@ -1,5 +1,6 @@
 import 'dart:math';
 import 'package:flutter/material.dart';
+import 'package:qr_attendly/views/shared/V2Components.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
 import 'package:qr_attendly/services/AttendanceContext.dart';
@@ -14,8 +15,9 @@ String _error(Object error)=>error is QrApiException&&error.code=='PERSONAL_EXAM
   _t('Không thể cập nhật lịch thi. Vui lòng thử lại.','Unable to update exams. Try again.');
 
 class PersonalExamPage extends StatefulWidget{
-  const PersonalExamPage({super.key,required this.uid});
+  const PersonalExamPage({super.key,required this.uid,this.header});
   final String uid;
+  final Widget? header;
   @override State<PersonalExamPage> createState()=>_PersonalExamPageState();
 }
 class _PersonalExamPageState extends State<PersonalExamPage>{
@@ -74,24 +76,29 @@ class _PersonalExamPageState extends State<PersonalExamPage>{
     catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(_error(e))));}
     finally{if(mounted){setState(()=>_busy=false);await _load();}}
   }
-  @override Widget build(BuildContext context)=>Scaffold(
-    appBar:AppBar(title:Text(personalExamTitle),actions:[IconButton(onPressed:_busy?null:_load,
-      tooltip:_t('Tải lại','Refresh'),icon:const Icon(Icons.refresh))]),
-    floatingActionButton:FloatingActionButton.extended(onPressed:_busy?null:()=>_edit(),
-      icon:const Icon(Icons.add),label:Text(_t('Thêm lịch thi','Add exam'))),
-    body:SafeArea(child:Center(child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:760),
+  @override Widget build(BuildContext context) {
+    final content=SafeArea(child:Center(child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:760),
       child:RefreshIndicator(onRefresh:_load,child:ListView(physics:const AlwaysScrollableScrollPhysics(),
-        padding:const EdgeInsets.fromLTRB(16,16,16,100),children:[
+        padding:const EdgeInsets.fromLTRB(17,16,17,24),children:[
+          if(widget.header!=null)widget.header!,
           Text(_t('Lịch do bạn tự nhập, chỉ tài khoản của bạn nhìn thấy; không phải lịch trường công bố.',
             'Your own private entries, not an official school calendar.')),
-          Row(children:[
+          if(widget.header!=null)Wrap(spacing:8,runSpacing:8,children:[
+            FilledButton.icon(onPressed:_busy?null:()=>_edit(),
+              icon:const Icon(Icons.add),label:Text(_t('Thêm lịch thi','Add exam'))),
+            TextButton.icon(onPressed:_busy?null:_load,
+              icon:const Icon(Icons.refresh),label:Text(_t('Tải lại','Refresh'))),
+          ]),
+          const SizedBox(height:10),
+          V2Panel(child:Row(children:[
             IconButton(onPressed:_busy?null:()=>_move(-1),icon:const Icon(Icons.chevron_left)),
             Expanded(child:TextButton(onPressed:_busy?null:_pickMonth,child:Text(DateFormat('MM/yyyy').format(_month)))),
             IconButton(onPressed:_busy?null:()=>_move(1),icon:const Icon(Icons.chevron_right)),
-          ]),
+          ])),
+          const SizedBox(height:12),
           if(_busy)const LinearProgressIndicator(),
-          if(_failure!=null)Text(_failure!),
-          if(!_busy&&_failure==null&&_items.isEmpty&&_cursor==null)Text(_t('Chưa có lịch thi cá nhân trong tháng này.','No personal exams this month.')),
+          if(_failure!=null)V2DataState(icon:Icons.cloud_off_outlined,title:_failure!,error:true,actionLabel:_t('Thử lại','Retry'),onAction:_busy?null:_load),
+          if(!_busy&&_failure==null&&_items.isEmpty&&_cursor==null)V2DataState(icon:Icons.event_note_outlined,title:_t('Chưa có lịch thi cá nhân trong tháng này.','No personal exams this month.')),
           for(final entry in _items)Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(
             crossAxisAlignment:CrossAxisAlignment.start,children:[
               Text(entry['title'] as String,style:Theme.of(context).textTheme.titleMedium),
@@ -104,8 +111,16 @@ class _PersonalExamPageState extends State<PersonalExamPage>{
           if(_cursor!=null)TextButton(onPressed:_busy?null:()=>_load(more:true),child:Text(_t('Tải thêm','Load more'))),
         ]),
       ),
-    ))),
+    )));
+    if(widget.header!=null)return content;
+    return Scaffold(
+    appBar:AppBar(title:Text(personalExamTitle),actions:[IconButton(onPressed:_busy?null:_load,
+      tooltip:_t('Tải lại','Refresh'),icon:const Icon(Icons.refresh))]),
+    floatingActionButton:FloatingActionButton.extended(onPressed:_busy?null:()=>_edit(),
+      icon:const Icon(Icons.add),label:Text(_t('Thêm lịch thi','Add exam'))),
+    body:content,
   );
+  }
 }
 
 class _PersonalExamEditor extends StatefulWidget{

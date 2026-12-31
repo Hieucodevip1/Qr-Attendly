@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:qr_attendly/config/v2_design.dart';
 
 /// One breakpoint policy shared by account, school and management workspaces.
 class WorkspaceLayout {
@@ -9,7 +10,7 @@ class WorkspaceLayout {
     final size=MediaQuery.sizeOf(context);
     return compact(size.width,size.height);
   }
-  static double pageInset(double width)=>width<360?12:16;
+  static double pageInset(double width)=>width<360?12:V2Design.pageInset;
   static int weekDayColumns(double width,double textScale)=>
     width>=326&&textScale<=1.3?7:4;
   static bool wideNavigation(double width,double textScale)=>width>=960&&textScale<=1.6;

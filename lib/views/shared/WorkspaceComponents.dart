@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:qr_attendly/config/v2_design.dart';
+import 'package:qr_attendly/views/shared/V2Components.dart';
 import 'package:qr_attendly/views/shared/AuthShell.dart';
 import 'package:qr_attendly/views/shared/WorkspaceLayout.dart';
 
@@ -27,14 +29,14 @@ class WorkspaceActionCard extends StatelessWidget {
       child: Material(
         color: background,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(18),
+          borderRadius: BorderRadius.circular(V2Design.cardRadius),
           side: BorderSide(color: primary && enabled ? p.button : p.border),
         ),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: onTap,
           child: Padding(
-            padding: EdgeInsets.all(WorkspaceLayout.compactOf(context)?11:14),
+            padding: EdgeInsets.all(WorkspaceLayout.compactOf(context)?11:V2Design.cardPadding),
             child: Row(children: [
               Container(
                 width: 44, height: 44,
@@ -85,14 +87,16 @@ class WorkspaceNextLessonCard extends StatelessWidget {
       key: const Key('home-primary-attendance'),
       onPressed: onAttendance,
       style: FilledButton.styleFrom(backgroundColor: p.button, foregroundColor: Colors.white,
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10)),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+        minimumSize:const Size(48,48)),
       icon: Icon(attendanceIcon, size: 19),
       label: Text(attendanceLabel, textAlign: TextAlign.center));
     final schedule = OutlinedButton.icon(
       key: const Key('home-view-schedule'),
       onPressed: onSchedule,
-      style: OutlinedButton.styleFrom(foregroundColor: p.accent,
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10)),
+      style: OutlinedButton.styleFrom(foregroundColor: p.ink,
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+        minimumSize:const Size(48,48)),
       icon: const Icon(Icons.calendar_month_outlined, size: 19),
       label: Text(scheduleLabel, textAlign: TextAlign.center));
     Widget detail(IconData icon, String value) => Padding(
@@ -103,8 +107,11 @@ class WorkspaceNextLessonCard extends StatelessWidget {
       ]));
     return Container(
       padding: EdgeInsets.all(compact ? 12 : 15),
-      decoration: BoxDecoration(color: p.panel, border: Border.all(color: p.border),
-        borderRadius: BorderRadius.circular(18)),
+      decoration: V2Design.of(context).panel().copyWith(
+        gradient: LinearGradient(begin:Alignment.topLeft,end:Alignment.bottomRight,
+          colors:[Color.alphaBlend(p.button.withValues(alpha:.10),p.panel),p.panel],
+          stops:const [0,.78]),
+        border:Border.all(color:Color.alphaBlend(p.button.withValues(alpha:.28),p.border))),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(children: [
           Icon(Icons.schedule_rounded, color: p.accent, size: 17),
@@ -114,7 +121,7 @@ class WorkspaceNextLessonCard extends StatelessWidget {
         ]),
         const SizedBox(height: 8),
         Text(title, key: const Key('home-next-lesson'),
-          style: TextStyle(color: p.ink, fontSize: 18, fontWeight: FontWeight.w800)),
+          style: TextStyle(color: p.ink, fontSize: 20, fontWeight: FontWeight.w700)),
         if (time != null && time!.isNotEmpty) detail(Icons.calendar_today_outlined, time!),
         if (room != null && room!.isNotEmpty) detail(Icons.location_on_outlined, room!),
         const SizedBox(height: 11),
@@ -163,7 +170,7 @@ class WorkspaceScopeHeader extends StatelessWidget {
     final p = AuthPalette.of(context);
     return Container(
       padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(color: p.accentSoft, borderRadius: BorderRadius.circular(18)),
+      decoration: BoxDecoration(color: p.accentSoft, borderRadius: BorderRadius.circular(V2Design.cardRadius)),
       child: Row(children: [
         Icon(icon, color: p.accent, size: 32),
         const SizedBox(width: 14),
@@ -188,9 +195,8 @@ class WorkspaceDetailSection extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(bottom: 16),
       child: Container(
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(color: p.panel,
-          border: Border.all(color: p.border), borderRadius: BorderRadius.circular(18)),
+        padding: const EdgeInsets.all(V2Design.cardPadding),
+        decoration: V2Design.of(context).panel(),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Semantics(header: true, child: Text(title, style: TextStyle(
             color: p.ink, fontSize: 17, fontWeight: FontWeight.w700))),
@@ -227,7 +233,7 @@ class WorkspaceShortcutGroup extends StatelessWidget {
         padding: EdgeInsets.all(quickAccess?0:8),
         decoration: quickAccess?null:BoxDecoration(color: p.panel,
           border: Border.all(color: p.border),
-          borderRadius: BorderRadius.circular(18)),
+          borderRadius: BorderRadius.circular(V2Design.cardRadius)),
         child: LayoutBuilder(builder: (context, constraints) {
           final scale = MediaQuery.textScalerOf(context).scale(1);
           final fourColumns = constraints.maxWidth>=480 ||
@@ -273,10 +279,7 @@ class WorkspaceShortcut extends StatelessWidget {
       child: InkWell(onTap: onTap, borderRadius: BorderRadius.circular(13),
         child: Padding(padding: EdgeInsets.symmetric(horizontal: 3, vertical: compact?6:8),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Container(width: compact?36:40, height: compact?36:40,
-              decoration: BoxDecoration(color: p.accentSoft,
-                borderRadius: BorderRadius.circular(15)),
-              child: Icon(icon, color: p.accent, size: 23)),
+            V2IconBox(icon:icon,size:compact?36:44,iconSize:23),
             const SizedBox(height: 5),
             Text(title, textAlign: TextAlign.center,
               style: TextStyle(color: p.ink, fontSize: 12,
@@ -326,8 +329,7 @@ class WorkspaceMetricGrid extends StatelessWidget {
         for (final metric in metrics)
           SizedBox(width: width, child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
-            decoration: BoxDecoration(color: p.panel,
-              border: Border.all(color: p.border), borderRadius: BorderRadius.circular(16)),
+            decoration: V2Design.of(context).panel(),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Icon(metric.icon, size: 18, color: workspaceToneColor(context, metric.tone)),
@@ -337,7 +339,7 @@ class WorkspaceMetricGrid extends StatelessWidget {
               ]),
               const SizedBox(height: 8),
               Text(metric.value, style: TextStyle(color: workspaceToneColor(context, metric.tone),
-                fontSize: 25, fontWeight: FontWeight.w800, height: 1.12)),
+                fontSize: 23, fontWeight: FontWeight.w700, height: 1.3)),
             ]),
           )),
       ]);
@@ -358,7 +360,7 @@ class WorkspaceMenuGroup extends StatelessWidget {
       Text(title, style: TextStyle(color: p.muted, fontSize: 15, fontWeight: FontWeight.w700)),
       const SizedBox(height: 9),
       Material(color: p.panel, shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(17), side: BorderSide(color: p.border)),
+        borderRadius: BorderRadius.circular(V2Design.cardRadius), side: BorderSide(color: p.border)),
         clipBehavior: Clip.antiAlias, child: Column(children: [
           for (var i = 0; i < children.length; i++) ...[
             if (i > 0) Divider(height: 1, thickness: 1, color: p.border, indent: 15, endIndent: 15),
