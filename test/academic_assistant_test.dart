@@ -131,10 +131,13 @@ void main(){
     expect(find.byType(DropdownButtonFormField<String>),findsOneWidget);
     await tester.tap(filters);await tester.pumpAndSettle();
     expect(find.byType(DropdownButtonFormField<String>),findsNothing);
-    final remove=find.byKey(const Key('qiri-clear-history'));
+    await tester.tap(find.byKey(const Key('qiri-settings-open')));await tester.pumpAndSettle();
+    final remove=find.byKey(const Key('qiri-clear-conversation'));
+    await tester.ensureVisible(remove);
     await tester.tap(remove);await tester.pumpAndSettle();
-    expect(find.text('Xóa lịch sử QIRI?'),findsOneWidget);
+    expect(find.text('Xóa lịch sử hội thoại?'),findsOneWidget);
     await tester.tap(find.text('Xóa'));await tester.pumpAndSettle();
+    await tester.pageBack();await tester.pumpAndSettle();
     expect(find.textContaining('Không có số liệu nào được suy đoán'),findsNothing);
 
     expect(tester.takeException(),isNull);

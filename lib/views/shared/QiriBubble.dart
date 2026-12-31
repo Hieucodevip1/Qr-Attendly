@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:qr_attendly/views/shared/AuthShell.dart';
+import 'package:qr_attendly/views/shared/QiriFace.dart';
 import 'package:get/get.dart';
 import 'package:get_storage/get_storage.dart';
 
@@ -19,6 +19,12 @@ class QiriPreferences {
       }
     }catch(_){}
     return const Offset(1,.83);
+  }
+  static String? term(String uid,String school,String role){
+    try{return GetStorage().read<String>('qiriTerm:$uid:$school:$role');}catch(_){return null;}
+  }
+  static Future<void> saveTerm(String uid,String school,String role,String term)async{
+    try{await GetStorage().write('qiriTerm:$uid:$school:$role',term);}catch(_){}
   }
   static Future<void> saveEnabled(bool value)async{
     try{await GetStorage().write(qiriEnabledKey,value);}catch(_){}
@@ -66,9 +72,9 @@ class _QiriBubbleState extends State<QiriBubble> {
           },
           child:SizedBox(width:size,height:size,child:FloatingActionButton(
             heroTag:null,tooltip:_t('Mở trợ lý QIRI','Open QIRI assistant'),
-            backgroundColor:AuthPalette.of(context).button,
+            backgroundColor:const Color(0xFFE4F2FF),
             foregroundColor:Colors.white,shape:const CircleBorder(),elevation:3,
-            onPressed:widget.open,child:const AuthQiriMark(small:true))),
+            onPressed:widget.open,child:const QiriFace(size:40))),
         )),
     ]);
   });

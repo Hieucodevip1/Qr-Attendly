@@ -81,7 +81,7 @@ class _AccountWorkspaceState extends State<AccountWorkspace> {
       _loadVersion == version && FirebaseAuth.instance.currentUser?.uid == uid;
 
   /// Only a pending initial password that cannot be deferred blocks the home.
-  bool get _passwordGateBlocking => _needsPasswordChange && !_canDeferPassword;
+  bool get _passwordGateBlocking => _needsPasswordChange;
 
   String? _lastPreference(String uid) {
     final value = GetStorage().read(WorkspaceEntryPolicy.preferenceKey(uid));
@@ -168,7 +168,20 @@ class _AccountWorkspaceState extends State<AccountWorkspace> {
           if(accountStatus=='active'&&refreshed.emailVerified&&RestApiConfig.configured){
             final client=attendanceClient(uid);
             try{
-              final profile=await client.profile();requireAttendanceAccount(uid);
+              var profile=await client.profile();requireAttendanceAccount(uid);
+              // Obtain the actual server-side demo deferral before any protected
+              // membership read. The reminder itself never grants access.
+              if (profile['mustChangePassword']==true &&
+                  RestApiConfig.localDemo && profile['canDeferPassword']==true &&
+                  _entry.mode!=WorkspaceEntryMode.personal && !_entryHandled) {
+                try {
+                  final result=await client.deferInitialDemoPassword();
+                  requireAttendanceAccount(uid);
+                  if (result['deferred']==true) {
+                    profile=await client.profile();requireAttendanceAccount(uid);
+                  }
+                } catch (_) { /* Keep the mandatory password screen on failure. */ }
+              }
               initialPasswordMinLength=demoInitialPasswordMinimum(profile['initialPasswordMinLength'],localDemo:RestApiConfig.localDemo);
               needsPasswordChange=profile['mustChangePassword']==true;
               initialPasswordPending=profile['initialPasswordPending']==true;
@@ -226,7 +239,7 @@ class _AccountWorkspaceState extends State<AccountWorkspace> {
             _identityReady = identityReady;
             _loading = false;
           });
-          if (uid != null && identityReady && !(needsPasswordChange && !canDeferPassword) &&
+          if (uid != null && identityReady && !needsPasswordChange &&
               !profileGateUnavailable && accountStatus == 'active') {
             if (user?.emailVerified == true) _loadSchoolDetails(uid, version);
             _scheduleEntry();
@@ -289,7 +302,8 @@ class _AccountWorkspaceState extends State<AccountWorkspace> {
         if (home != null) {
           _openMembership(home, automatic: true);
         } else {
-          _remember(uid, WorkspaceEntryPolicy.personalPreference);
+          if (_memberships.isEmpty) { _tryManagementHome(uid, last); }
+          else { _remember(uid, WorkspaceEntryPolicy.personalPreference); }
         }
         return;
       }
@@ -301,9 +315,10 @@ class _AccountWorkspaceState extends State<AccountWorkspace> {
       _entryHandled = true;
       if (target != null) {
         _openMembership(target, automatic: true);
-      } else if (_entry.mode == WorkspaceEntryMode.school ||
-          (last != WorkspaceEntryPolicy.personalPreference &&
-           _memberships.any((m) => !m.independent))) {
+      } else if (_memberships.isEmpty || _entry.mode == WorkspaceEntryMode.school) {
+        _tryManagementHome(uid, last);
+      } else if (last != WorkspaceEntryPolicy.personalPreference &&
+           _memberships.any((m) => !m.independent)) {
         setState(() {
           _showSchoolManagement = true;
           _entrySchoolUnavailable = _entry.mode == WorkspaceEntryMode.school &&
@@ -313,24 +328,29 @@ class _AccountWorkspaceState extends State<AccountWorkspace> {
     });
   }
 
-  /// Defers the initial demo password gate for the current session so the
-  /// home screen can open; the notice sheet explains the reminder.
-  Future<bool> _deferForEntry(String uid) async {
-    if (!RestApiConfig.localDemo || !_canDeferPassword) return false;
-    final client = attendanceClient(uid);
+  Future<void> _tryManagementHome(String uid, String? last) async {
+    if (_busy || !mounted || FirebaseAuth.instance.currentUser?.uid!=uid) return;
+    // Do not silently override a chosen personal/academic scope or choose
+    // between multiple management grants. All grants are read from the server.
+    if (_entry.mode==WorkspaceEntryMode.resume &&
+        last==WorkspaceEntryPolicy.personalPreference) return;
+    setState(() { _busy=true; _autoOpening=true; });
     try {
-      final result = await client.deferInitialDemoPassword();
-      requireAttendanceAccount(uid);
-      return result['deferred'] == true;
-    } on QrApiException catch (error) {
-      if (mounted) setState(() => _passwordFeedbackKey = error.code == 'RECENT_LOGIN_REQUIRED'
-        ? 'authDeferRecentLogin' : 'workspaceActionFailed');
-      return false;
+      final target=await preferredManagementHome(uid,
+        schoolId:_entry.mode==WorkspaceEntryMode.school?_entry.schoolId:null).timeout(const Duration(seconds:12));
+      if (!mounted || FirebaseAuth.instance.currentUser?.uid!=uid) return;
+      if (target!=null) {
+        await openVerifiedManagementHome(context,uid:uid,target:target);
+      } else if (_entry.mode==WorkspaceEntryMode.school) {
+        setState(() { _showSchoolManagement=true; _entrySchoolUnavailable=!_memberships.any((m)=>!m.independent && m.schoolId==_entry.schoolId); });
+      } else if (_entry.mode==WorkspaceEntryMode.personal) {
+        await _remember(uid, WorkspaceEntryPolicy.personalPreference);
+      }
     } catch (_) {
-      if (mounted) setState(() => _passwordFeedbackKey = 'workspaceActionFailed');
-      return false;
+      if (mounted && _entry.mode==WorkspaceEntryMode.school)
+        setState(() { _showSchoolManagement=true; _entrySchoolUnavailable=!_memberships.any((m)=>!m.independent && m.schoolId==_entry.schoolId); });
     } finally {
-      client.close();
+      if (mounted) setState(() { _busy=false; _autoOpening=false; });
     }
   }
 
@@ -373,18 +393,8 @@ class _AccountWorkspaceState extends State<AccountWorkspace> {
     _entryHandled = true;
     setState(() { _busy = true; _autoOpening = automatic; _entrySchoolUnavailable = false; });
     try {
-      // A demo account that still uses the initial password is not blocked
-      // here: the gate is deferred for this session and the home screen shows
-      // the "Bảo vệ tài khoản" notice instead.
-      var showPasswordNotice = false;
-      if (_needsPasswordChange) {
-        if (!await _deferForEntry(uid)) {
-          if (mounted) showAlert('errorTitle'.tr,
-            (_passwordFeedbackKey ?? 'workspaceActionFailed').tr, Colors.red);
-          return;
-        }
-        showPasswordNotice = !_hideOptionalReminder;
-      }
+      final showPasswordNotice = _initialPasswordPending && RestApiConfig.localDemo &&
+          !_hideOptionalReminder && _entry.mode != WorkspaceEntryMode.personal && !selected.independent;
       final verified = await SchoolMembershipService.verify(uid, selected).timeout(const Duration(seconds: 15));
       if (!mounted || FirebaseAuth.instance.currentUser?.uid != uid) return;
       final grant = verified.grant;

@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:qr_attendly/config/v2_design.dart';
-import 'package:qr_attendly/views/shared/AuthShell.dart';
+import 'package:qr_attendly/views/shared/QiriFace.dart';
+import 'package:qr_attendly/views/shared/QiriBubble.dart';
+import 'package:qr_attendly/views/shared/V2AccountSettingsPages.dart';
 import 'package:qr_attendly/views/shared/V2Components.dart';
 import 'package:get/get.dart';
 import 'package:qr_attendly/models/AttendanceAnalytics.dart';
@@ -28,7 +30,12 @@ class AcademicAssistantPage extends StatefulWidget {
   final AcademicAssistantService service;
   final String schoolName;
   final AcademicConversation? conversation;
-  const AcademicAssistantPage({super.key,required this.service,required this.schoolName,this.conversation});
+  final Widget? settingsNavigationBar;
+  final bool qiriEnabled;
+  final ValueChanged<bool>? onQiriChanged;
+  final VoidCallback? onResetPosition;
+  const AcademicAssistantPage({super.key,required this.service,required this.schoolName,this.conversation,
+    this.qiriEnabled=true,this.onQiriChanged,this.onResetPosition,this.settingsNavigationBar});
   @override
   State<AcademicAssistantPage> createState()=>_AcademicAssistantPageState();
 }
@@ -85,7 +92,7 @@ class _AcademicAssistantPageState extends State<AcademicAssistantPage> {
 
   Future<void> _loadTerms({bool more=false})async{
     if(_loadingTerms||_asking||more&&(_catalog?.complete!=false))return;
-    final generation=++_generation,service=widget.service,priorKey=_manualTerm?_term?.key:null;
+    final generation=++_generation,service=widget.service,priorKey=_manualTerm?_term?.key:QiriPreferences.term(service.uid,service.schoolId,service.role);
     bool active()=>mounted&&generation==_generation;
     setState((){_loadingTerms=true;_termError=null;_notice=null;});
     try{
@@ -193,6 +200,18 @@ class _AcademicAssistantPageState extends State<AcademicAssistantPage> {
     setState((){_asking=false;_scanned=0;_pending=null;});
   }
 
+  late bool _enabled=widget.qiriEnabled;
+  void _settings(){
+    final service=widget.service;
+    Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>V2QiriSettingsPage(bottomNavigationBar:widget.settingsNavigationBar,
+      enabled:_enabled,onChanged:(v){setState(()=>_enabled=v);widget.onQiriChanged?.call(v);},
+      onResetPosition:widget.onResetPosition,terms:{for(final term in _terms)term.key:'${term.semester} ${term.academicYear.isEmpty?term.legacyYear:term.academicYear}'},
+      selectedTerm:_term?.key,onTermChanged:(v){
+        setState((){_term=_terms.singleWhere((t)=>t.key==v);_manualTerm=true;});
+        QiriPreferences.saveTerm(service.uid,service.schoolId,service.role,v);
+      },onClearHistory:()=>setState((){_history.clear();_notice=null;}),
+      onRefreshTerms:_loadTerms)));
+  }
   @override
   Widget build(BuildContext context){
     final busy=_loadingTerms||_asking;
@@ -211,42 +230,25 @@ class _AcademicAssistantPageState extends State<AcademicAssistantPage> {
     }
     final p=V2Design.of(context);
     return Scaffold(backgroundColor:p.background,
-      appBar:AppBar(backgroundColor:p.surface,titleSpacing:0,
-        title:V2Heading(title:'QIRI',
-          subtitle:_t('Trợ lý học tập','Academic assistant'),
-          leading:const AuthQiriMark(small:true)),actions:[
-      IconButton(key:const Key('qiri-filters'),
-        tooltip:_t('Học kỳ, môn học và quyền riêng tư','Term, course and privacy'),
-        onPressed:_toggleFilters,icon:Icon(_showFilters?Icons.close:Icons.tune)),
-      IconButton(key:const Key('qiri-clear-history'),tooltip:_t('Xóa lịch sử','Clear history'),
-        onPressed:busy||_history._messages.isEmpty?null:_clearHistory,icon:const Icon(Icons.delete_outline)),
-    ]),
+      appBar:AppBar(backgroundColor:p.surface,title:Text(_t('Trợ lý QIRI','QIRI assistant')),actions:[
+        IconButton(key:const Key('qiri-settings-open'),tooltip:_t('Thiết lập QIRI','QIRI settings'),
+          onPressed:busy?null:_settings,icon:const Icon(Icons.settings_outlined)),
+      ]),
       body:SafeArea(child:Center(child:ConstrainedBox(
         constraints:const BoxConstraints(maxWidth:720),
         child:Column(children:[
-          if(!keyboard)
-            Padding(padding:const EdgeInsets.fromLTRB(17,12,17,4),
-              child:V2Panel(shadow:false,padding:const EdgeInsets.all(10),child:Column(
-                crossAxisAlignment:CrossAxisAlignment.start,children:[
-                Row(children:[
-                  Icon(Icons.school_outlined,color:p.accent,size:18),
-                  const SizedBox(width:7),
-                  Expanded(child:Text(widget.schoolName,
-                    style:TextStyle(color:p.ink,fontSize:12,fontWeight:FontWeight.w700))),
-                  TextButton(onPressed:_toggleFilters,child:Text(_t('Đổi bộ lọc','Filters'))),
-                ]),
-                V2Badge(label:_term==null?_t('Chọn học kỳ','Choose term'):
-                  '${_term!.semester} ${_term!.academicYear.isEmpty?_term!.legacyYear:_term!.academicYear}',
-                  icon:Icons.calendar_today_outlined),
-                if(_course.text.trim().isNotEmpty)...[
-                  const SizedBox(height:5),V2Badge(label:_course.text.trim()),
-                ],
-                const SizedBox(height:6),
-                Text(_termHint(),key:const Key('academic-term-status'),
-                  style:TextStyle(color:_termError==null?p.muted:p.danger,fontSize:11,height:1.4)),
-              ]))),
           Expanded(child:ListView(controller:_scroll,padding:const EdgeInsets.all(17),
             keyboardDismissBehavior:ScrollViewKeyboardDismissBehavior.onDrag,children:[
+            Row(children:[const QiriFace(size:54),const SizedBox(width:12),
+              Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+                Text('QIRI',style:TextStyle(color:p.ink,fontWeight:FontWeight.w800,fontSize:21)),
+                Text(_t('Trợ lý học tập của bạn','Your academic assistant'),style:TextStyle(color:p.muted)),
+                TextButton(key:const Key('qiri-filters'),onPressed:_toggleFilters,
+                  child:Text(_term==null?_t('Chọn học kỳ','Choose term'):
+                    '${_term!.semester} ${_term!.academicYear.isEmpty?_term!.legacyYear:_term!.academicYear}')),
+              ]))]),
+            Text(_termHint(),key:const Key('academic-term-status'),style:TextStyle(color:_termError==null?p.muted:p.danger,fontSize:11)),
+            const SizedBox(height:16),
             if(_showFilters)...[
               V2Panel(child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
                 Text(_t('Ngữ cảnh và quyền riêng tư','Context and privacy'),
@@ -279,24 +281,13 @@ class _AcademicAssistantPageState extends State<AcademicAssistantPage> {
                 Text(_t('Lịch sử chỉ lưu trong phiên trường này. QIRI chỉ đọc dữ liệu từ API; không sửa điểm danh hoặc lịch.',
                   'History stays in this school session. QIRI only reads API data; it cannot edit attendance or schedules.'),
                   style:TextStyle(color:p.muted,fontSize:12)),
+                TextButton(key:const Key('qiri-clear-history'),onPressed:busy||_history._messages.isEmpty?null:_clearHistory,child:Text(_t('Xóa lịch sử','Clear history'))),
                 TextButton(onPressed:_toggleFilters,child:Text(_t('Đóng bộ lọc','Close filters'))),
               ])),
               const SizedBox(height:14),
             ],
-            Row(children:[
-              const AuthQiriMark(),
-              const SizedBox(width:12),
-              Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-                Text(_t('Xin chào, tôi là QIRI!','Hello, I’m QIRI!'),
-                  style:TextStyle(color:p.ink,fontSize:17,fontWeight:FontWeight.w700)),
-                const SizedBox(height:3),
-                Text(_t('Trợ lý học tập của bạn','Your academic assistant'),
-                  style:TextStyle(color:p.muted,fontSize:12)),
-              ])),
-            ]),
-            const SizedBox(height:12),
             _bubble(context,_t('Bạn có thể hỏi tôi về lịch học, số buổi vắng hoặc tỷ lệ điểm danh.',
-              'Ask me about timetables, absences or attendance rates.'),showAvatar:false),
+              'Ask me about timetables, absences or attendance rates.'),showAvatar:true),
             const SizedBox(height:6),
             Wrap(spacing:6,runSpacing:4,children:[
               for(final q in suggestions) ActionChip(label:Text(q),
@@ -328,7 +319,7 @@ class _AcademicAssistantPageState extends State<AcademicAssistantPage> {
                 maxLength:180,minLines:1,maxLines:keyboard?1:3,
                 textInputAction:TextInputAction.send,onSubmitted:(_)=>_ask(),
                 decoration:InputDecoration(
-                  counterText:'',hintText:_t('Hỏi về điểm danh hoặc lịch học','Ask about attendance or timetable'),
+                  counterText:'',hintText:_t('Hỏi QIRI bất kỳ điều gì…','Ask QIRI anything…'),
                   filled:true,fillColor:p.background,
                   contentPadding:const EdgeInsets.symmetric(horizontal:14,vertical:13),
                   border:OutlineInputBorder(borderRadius:BorderRadius.circular(22),borderSide:BorderSide(color:p.line)),
@@ -354,7 +345,7 @@ class _AcademicAssistantPageState extends State<AcademicAssistantPage> {
       final maxWidth=(bounds.maxWidth*.86 - (avatar?38:0)).clamp(80.0,double.infinity).toDouble();
       return Row(mainAxisAlignment:own?MainAxisAlignment.end:MainAxisAlignment.start,
         crossAxisAlignment:CrossAxisAlignment.start,children:[
-          if(avatar)...[const AuthQiriMark(small:true),const SizedBox(width:6)],
+          if(avatar)...[const QiriFace(size:38),const SizedBox(width:6)],
           Flexible(child:ConstrainedBox(constraints:BoxConstraints(maxWidth:maxWidth),
             child:Container(padding:const EdgeInsets.all(12),
               decoration:BoxDecoration(color:own?V2Design.brand:p.surface,

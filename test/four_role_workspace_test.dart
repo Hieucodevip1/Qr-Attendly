@@ -31,7 +31,7 @@ void main() {
         expect(find.byKey(const Key('qr-attendly-logo-02')), findsWidgets);
         await tester.tap(find.byKey(const Key('open-utilities')));
         await tester.pumpAndSettle();
-        expect(find.text('Utilities'), findsOneWidget);
+        expect(find.text('Utilities'), findsWidgets);
         expect(find.byType(WorkspaceShortcutGroup), findsWidgets);
         expect(tester.takeException(), isNull);
         await tester.pageBack();

@@ -1,3 +1,4 @@
+import 'package:qr_attendly/views/shared/V2HomeComponents.dart';
 import 'package:flutter/material.dart';
 import 'package:qr_attendly/views/shared/V2Components.dart';
 import 'package:get/get.dart';
@@ -83,19 +84,40 @@ class _OperationsStatusPageState extends State<OperationsStatusPage>{
     final p=AuthPalette.of(context),data=_data;
     final body=WorkspaceDetailList(children:[
       Row(children:[
-        Expanded(child:Text('operationsTitle'.tr,style:TextStyle(color:p.ink,fontSize:23,fontWeight:FontWeight.w800))),
+        Expanded(child:Text(widget.embedded?operationsText('Hệ thống','System'):'operationsTitle'.tr,style:TextStyle(color:p.ink,fontSize:23,fontWeight:FontWeight.w800))),
         IconButton(onPressed:_busy?null:_load,icon:const Icon(Icons.refresh),tooltip:'workspaceRefresh'.tr),
       ]),
       Text('operationsIntro'.tr,style:TextStyle(color:p.muted)),
       const SizedBox(height:16),
-      WorkspaceMetricGrid(metrics:operationMetrics(data)),
+      if(widget.embedded)V2HomeMetrics(metrics:[
+        WorkspaceMetric(label:'API p95',value:'—',icon:Icons.monitor_heart_outlined),
+        WorkspaceMetric(label:operationsText('Thành công','Success'),value:'—',icon:Icons.check_circle_outline,tone:WorkspaceTone.green),
+        WorkspaceMetric(label:operationsText('Hàng đợi','Queue'),value:data?.deletionQueue?.label??'—',icon:Icons.cloud_outlined),
+        const WorkspaceMetric(label:'Uptime',value:'—',icon:Icons.access_time),
+      ])else WorkspaceMetricGrid(metrics:operationMetrics(data)),
       const SizedBox(height:6),
       Text(operationsText('Độ trễ chỉ là lần gọi hiện tại. p95, tỷ lệ thành công và uptime chưa có telemetry.',
         'Latency is for this request only. p95, success rate and uptime have no telemetry.'),style:TextStyle(color:p.muted,fontSize:12)),
       const SizedBox(height:12),
       if(_busy)const LinearProgressIndicator(),
       if(_error)V2DataState(icon:Icons.cloud_off_outlined,title:'operationsLoadError'.tr,error:true,actionLabel:'workspaceRefresh'.tr,onAction:_busy?null:_load),
-      if(data!=null)...[
+      if(widget.embedded)...[
+        Text(operationsText('Vận hành','Operations'),style:TextStyle(color:p.ink,fontWeight:FontWeight.w800,fontSize:17)),
+        const SizedBox(height:10),
+        V2Panel(child:Column(children:[
+          ListTile(contentPadding:EdgeInsets.zero,leading:const V2IconBox(icon:Icons.monitor_heart_outlined),
+            title:Text(operationsText('Giám sát dịch vụ','Service monitoring')),
+            subtitle:Text(operationsText('Trạng thái tiến trình nền','Background worker status')),
+            trailing:const Icon(Icons.chevron_right),onTap:()=>Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>OperationsStatusPage(uid:widget.uid)))),
+          const Divider(height:1),
+          for(final action in widget.actions)...[action,const Divider(height:1)],
+          ListTile(contentPadding:EdgeInsets.zero,leading:const V2IconBox(icon:Icons.sync),
+            title:Text(operationsText('Trạng thái lỗi / cache','Errors / cache')),
+            subtitle:Text(operationsText('Lỗi kết nối và kiểm tra dự phòng','Connector errors and fallback checks')),
+            trailing:const Icon(Icons.chevron_right),onTap:()=>Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>OperationsStatusPage(uid:widget.uid)))),
+        ])),
+      ],
+      if(data!=null&&!widget.embedded)...[
         WorkspaceScopeHeader(icon:Icons.cloud_done_outlined,title:'operationsReachable'.tr,
           scope:'${'operationsChecked'.tr}: ${_date(data.checkedAt)}'),
         const SizedBox(height:16),
@@ -107,7 +129,7 @@ class _OperationsStatusPageState extends State<OperationsStatusPage>{
         const SizedBox(height:10),
         for(final worker in data.workers)Padding(padding:const EdgeInsets.only(bottom:10),child:OperationsWorkerCard(worker:worker)),
       ],
-      if(widget.actions.isNotEmpty)...[
+      if(widget.actions.isNotEmpty&&!widget.embedded)...[
         const SizedBox(height:8),
         WorkspaceActionSection(title:operationsText('Vận hành','Operations'),children:widget.actions),
       ],

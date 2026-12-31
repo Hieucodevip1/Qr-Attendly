@@ -1,3 +1,5 @@
+import 'package:qr_attendly/views/shared/V2HomeComponents.dart';
+import 'package:qr_attendly/config/rest_api.dart';
 import 'package:flutter/material.dart';
 import 'package:qr_attendly/views/shared/V2Components.dart';
 import 'package:get/get.dart';
@@ -23,11 +25,11 @@ Future<({T? value,bool denied})> _part<T>(Future<T> Function() call)async{
 }
 
 List<WorkspaceMetric> platformOverviewMetrics(PlatformAnalytics? analytics,PlatformOperations? ops)=>[
-  WorkspaceMetric(label:_t('Trường đã đăng ký','Registered schools'),value:analytics?.counts['registeredSchools']?.toString()??'—',
+  WorkspaceMetric(label:_t('Trường tích hợp','Registered schools'),value:analytics?.counts['registeredSchools']?.toString()??'—',
     icon:Icons.account_balance_outlined),
-  WorkspaceMetric(label:_t('Hồ sơ người dùng','User profiles'),value:analytics?.counts['profileAccounts']?.toString()??'—',
+  WorkspaceMetric(label:_t('Tài khoản','User profiles'),value:analytics?.counts['profileAccounts']?.toString()??'—',
     icon:Icons.groups_outlined,tone:WorkspaceTone.green),
-  WorkspaceMetric(label:_t('API · lần kiểm tra','API · latest check'),value:ops?.responseMs==null?'—':'${ops!.responseMs} ms',
+  WorkspaceMetric(label:_t('API phản hồi','API response'),value:ops?.responseMs==null?'—':'${ops!.responseMs} ms',
     icon:Icons.speed_rounded),
   WorkspaceMetric(label:'operationsQueue'.tr,value:ops?.deletionQueue?.label??'—',icon:Icons.pending_actions_outlined,
     tone:WorkspaceTone.amber),
@@ -36,8 +38,10 @@ List<WorkspaceMetric> platformOverviewMetrics(PlatformAnalytics? analytics,Platf
 class PlatformOverviewPage extends StatefulWidget{
   final String uid;
   final VoidCallback onSchools,onAccounts,onSystem,onAudit;
+  final VoidCallback? onUtilities;
+  final List<WorkspaceShortcut> utilities;
   const PlatformOverviewPage({super.key,required this.uid,required this.onSchools,required this.onAccounts,
-    required this.onSystem,required this.onAudit});
+    required this.onSystem,required this.onAudit,this.onUtilities,this.utilities=const []});
   @override State<PlatformOverviewPage> createState()=>_PlatformOverviewPageState();
 }
 class _PlatformOverviewPageState extends State<PlatformOverviewPage>{
@@ -65,53 +69,43 @@ class _PlatformOverviewPageState extends State<PlatformOverviewPage>{
   @override Widget build(BuildContext context){
     final p=AuthPalette.of(context),data=_analytics,ops=_operations;
     return WorkspaceDetailList(children:[
-      Row(children:[
-        const AuthBrandMark(size:42),const SizedBox(width:12),
-        Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-          Text(_t('Tổng quan hệ thống','Platform overview'),style:TextStyle(color:p.ink,fontSize:22,fontWeight:FontWeight.w800)),
-          Text(_t('Quản trị đa trường','Multi-school administration'),style:TextStyle(color:p.muted,fontSize:12)),
-        ])),
-        IconButton(onPressed:_busy?null:_load,icon:const Icon(Icons.refresh),tooltip:'workspaceRefresh'.tr),
-      ]),
+      V2HomeGreeting(name:_t('Quản trị viên','Administrator'),date:DateTime.now(),role:'Admin'),
       const SizedBox(height:16),
-      Container(padding:const EdgeInsets.all(18),decoration:BoxDecoration(color:p.button,borderRadius:BorderRadius.circular(20)),
-        child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-          Row(children:[const Icon(Icons.monitor_heart_outlined,color:Colors.white,size:20),const SizedBox(width:8),
-            Expanded(child:Text(_t('Trạng thái hệ thống','System status'),style:const TextStyle(color:Colors.white,fontWeight:FontWeight.w600)))]),
-          const SizedBox(height:12),
-          Text(ops==null?_t('Chưa có kết quả kiểm tra','No check result'):
-            ops.attention>0?_t('Có dịch vụ cần chú ý','Workers need attention'):_t('API có phản hồi','API responded'),
-            style:const TextStyle(color:Colors.white,fontWeight:FontWeight.w800,fontSize:21)),
-          const SizedBox(height:6),
-          if(ops!=null)Text(_t('${ops.healthy} tiến trình tốt · ${ops.unknown} chưa xác định',
-            '${ops.healthy} healthy workers · ${ops.unknown} unknown'),
-            style:const TextStyle(color:Colors.white,fontSize:12)),
-          const SizedBox(height:12),
-          FilledButton.icon(onPressed:widget.onSystem,style:FilledButton.styleFrom(backgroundColor:Colors.white,foregroundColor:p.button),
-            icon:const Icon(Icons.monitor_heart_outlined),label:Text(_t('Giám sát dịch vụ','Monitor services'))),
-        ])),
+      V2HomeHero(icon:Icons.monitor_heart_outlined,label:_t('Trạng thái hệ thống','System status'),
+        title:ops==null?_t('Chưa có kết quả kiểm tra','No check result'):
+          ops.attention>0?_t('Có dịch vụ cần chú ý','Workers need attention'):
+          ops.unknown>0?_t('API có phản hồi','API responded'):_t('Hoạt động ổn định','Workers healthy'),
+        subtitle:ops==null?_t('Theo dõi dịch vụ và trường tích hợp','Monitor services and schools'):
+          _t('${ops.healthy} tiến trình tốt · ${ops.unknown} chưa xác định','${ops.healthy} healthy · ${ops.unknown} unknown'),
+        button:_t('Giám sát dịch vụ','Monitor services'),buttonIcon:Icons.monitor_heart_outlined,onTap:widget.onSystem,
+        status:RestApiConfig.localDemo?_t('Môi trường demo','Demo environment'):''),
       const SizedBox(height:14),
       if(_busy)const LinearProgressIndicator(),
       if(_failed)Text(_t('Một hoặc nhiều nguồn chưa tải được. Hãy làm mới.','One or more sources could not load. Refresh.'),
         style:TextStyle(color:Theme.of(context).colorScheme.error)),
-      WorkspaceMetricGrid(metrics:platformOverviewMetrics(data,ops)),
+      V2HomeMetrics(metrics:platformOverviewMetrics(data,ops)),
       const SizedBox(height:16),
-      WorkspaceShortcutGroup(title:_t('Quản trị','Administration'),shortcuts:[
+      WorkspaceShortcutGroup(quickAccess:true,title:_t('Quản trị','Administration'),shortcuts:[
         WorkspaceShortcut(icon:Icons.account_balance_outlined,title:_t('Trường học','Schools'),onTap:widget.onSchools),
         WorkspaceShortcut(icon:Icons.manage_accounts_outlined,title:_t('Tài khoản','Accounts'),onTap:widget.onAccounts),
         WorkspaceShortcut(icon:Icons.monitor_heart_outlined,title:_t('Dịch vụ','Services'),onTap:widget.onSystem),
         WorkspaceShortcut(icon:Icons.history_rounded,title:_t('Nhật ký','Audit'),onTap:widget.onAudit),
       ]),
       const SizedBox(height:18),
-      Text('analyticsLast30Days'.tr,style:TextStyle(color:p.ink,fontSize:17,fontWeight:FontWeight.w800)),
-      if(data!=null)Text('${_date(data.from)} – ${_date(data.to)}',style:TextStyle(color:p.muted,fontSize:12)),
-      const SizedBox(height:10),
-      WorkspaceMetricGrid(metrics:[
-        for(final entry in const [('scheduledOccurrences',Icons.calendar_month_outlined),('qrRounds',Icons.qr_code_scanner_rounded),('lessonChanges',Icons.edit_calendar_outlined)])
-          WorkspaceMetric(label:('analyticsMetric_${entry.$1}').tr,value:data?.counts[entry.$1]?.toString()??'—',icon:entry.$2),
-      ]),
+      V2HomeSectionTitle(title:_t('Lưu lượng API','API traffic')),
       const SizedBox(height:8),
-      Text('analyticsPlatformPrivacy'.tr,style:TextStyle(color:p.muted,fontSize:12)),
+      V2Panel(child:Column(children:[
+        SizedBox(height:92,child:Center(child:Text(_t('Chưa có số liệu lưu lượng theo ngày','Daily traffic telemetry unavailable'),
+          textAlign:TextAlign.center,style:TextStyle(color:p.muted,fontSize:12)))),
+        Divider(height:1,color:p.border),
+        const SizedBox(height:7),
+        Row(children:[for(final day in _t('T2|T3|T4|T5|T6|T7|CN','Mon|Tue|Wed|Thu|Fri|Sat|Sun').split('|'))
+          Expanded(child:Text(day,textAlign:TextAlign.center,style:TextStyle(color:p.muted,fontSize:10)))]),
+        TextButton(onPressed:_busy?null:_load,child:Text('workspaceRefresh'.tr)),
+      ])),
+      const SizedBox(height:20),
+      if(widget.utilities.isNotEmpty)WorkspaceShortcutGroup(title:_t('Tiện ích','Utilities'),shortcuts:widget.utilities,
+        trailing:TextButton(onPressed:widget.onUtilities,child:Text(_t('Xem tất cả','View all')))),
     ]);
   }
 }
@@ -154,19 +148,18 @@ class PlatformSchoolCard extends StatelessWidget{
     final p=AuthPalette.of(context);
     final color=workspaceToneColor(context,school.needsAttention?WorkspaceTone.amber:
       school.configured==true&&school.syncStatus=='success'?WorkspaceTone.green:WorkspaceTone.neutral);
-    return V2Panel(onTap:onTap,child:Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
-          const V2IconBox(icon:Icons.account_balance_outlined),
-          const SizedBox(width:12),
-          Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-            Text(school.name,style:TextStyle(color:p.ink,fontSize:15,fontWeight:FontWeight.w800)),
-            Text([school.id,school.country,school.schoolLabel].where((s)=>s.isNotEmpty).join(' · '),style:TextStyle(color:p.muted,fontSize:12)),
-            const SizedBox(height:7),
-            V2Badge(label:school.syncLabel,color:color),
-            if(school.lastSuccess!=null)Text('${_t('Lần đồng bộ thành công','Last successful sync')}: ${_date(school.lastSuccess)}',
-              style:TextStyle(color:p.muted,fontSize:12)),
-          ])),
-          if(onTap!=null)Icon(Icons.chevron_right_rounded,color:p.muted),
-        ]));
+    return V2Panel(onTap:onTap,child:Row(crossAxisAlignment:CrossAxisAlignment.center,children:[
+      const V2IconBox(icon:Icons.business_outlined,size:38),
+      const SizedBox(width:12),
+      Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        Text(school.name,style:TextStyle(color:p.ink,fontSize:14,fontWeight:FontWeight.w800)),
+        const SizedBox(height:5),
+        Text([if(school.configured==true)'API',school.schoolLabel].join(' · '),style:TextStyle(color:p.muted,fontSize:12)),
+      ])),
+      const SizedBox(width:6),
+      Flexible(flex:0,child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:92),
+        child:V2Badge(label:school.syncLabel,color:color))),
+    ]));
   }
 }
 
@@ -180,7 +173,7 @@ class PlatformSchoolDirectoryPage extends StatefulWidget{
 class _PlatformSchoolDirectoryPageState extends State<PlatformSchoolDirectoryPage>{
   final List<PlatformSchoolSummary> _rows=[];
   String? _cursor,_error;
-  String _search='',_filter='all';
+  String _search='';
   bool _busy=false,_loaded=false;
   @override void initState(){super.initState();_load();}
   Future<void> _load({bool more=false})async{
@@ -209,37 +202,33 @@ class _PlatformSchoolDirectoryPageState extends State<PlatformSchoolDirectoryPag
     ])),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:Text(_t('Đóng','Close')))]));
   @override Widget build(BuildContext context){
     final p=AuthPalette.of(context);
-    final rows=_rows.where((s)=>'${s.name} ${s.id}'.toLowerCase().contains(_search)&&
-      (_filter=='all'||_filter=='active'&&s.status=='active'||_filter=='attention'&&s.needsAttention||_filter=='unknown'&&s.configured==null));
+    final rows=_rows.where((s)=>'${s.name} ${s.id}'.toLowerCase().contains(_search));
     final body=WorkspaceDetailList(children:[
       Row(children:[
-        Expanded(child:Text(_t('Trường tích hợp','School directory'),style:TextStyle(color:p.ink,fontSize:23,fontWeight:FontWeight.w800))),
+        Expanded(child:Text(_t('Trường tích hợp','School directory'),style:TextStyle(color:p.ink,fontSize:24,fontWeight:FontWeight.w800))),
+        if(widget.onRegistration!=null)OutlinedButton(onPressed:widget.onRegistration,
+          style:OutlinedButton.styleFrom(minimumSize:const Size(40,42),padding:EdgeInsets.zero),
+          child:const Icon(Icons.add)),
         IconButton(onPressed:_busy?null:()=>_load(),icon:const Icon(Icons.refresh),tooltip:'workspaceRefresh'.tr),
       ]),
-      if(widget.onRegistration!=null||widget.onMembershipReview!=null)WorkspaceShortcutGroup(title:_t('Yêu cầu quản trị','Review requests'),shortcuts:[
-        if(widget.onRegistration!=null)WorkspaceShortcut(icon:Icons.add_business_outlined,title:_t('Duyệt trường','School requests'),onTap:widget.onRegistration!),
-        if(widget.onMembershipReview!=null)WorkspaceShortcut(icon:Icons.fact_check_outlined,title:_t('Duyệt thành viên','Membership requests'),onTap:widget.onMembershipReview!),
-      ]),
-      const SizedBox(height:14),
+      Text(_loaded?_t('${_rows.length}${_cursor!=null?'+':''} trường đã tải','${_rows.length}${_cursor!=null?'+':''} schools loaded'):
+        _t('Quản lý tích hợp đa trường','Multi-school integration'),style:TextStyle(color:p.muted,fontSize:13)),
+      const SizedBox(height:16),
+      Text(_t('Tìm kiếm','Search'),style:TextStyle(color:p.ink,fontWeight:FontWeight.w700,fontSize:13)),
+      const SizedBox(height:8),
       TextField(onChanged:(v)=>setState(()=>_search=v.trim().toLowerCase()),
-        decoration:InputDecoration(prefixIcon:const Icon(Icons.search),labelText:_t('Tên hoặc mã trường đã tải','Loaded school name or code'))),
-      const SizedBox(height:9),
-      V2Filters(options:[
-        for(final item in [('all',_t('Tất cả','All')),('active',_t('Hoạt động','Active')),
-          ('attention',_t('Cần chú ý','Needs attention')),('unknown',_t('Chưa có trạng thái','No status'))])
-          V2Tab(label:item.$2,selected:_filter==item.$1,onTap:()=>setState(()=>_filter=item.$1)),
-      ]),
+        decoration:InputDecoration(hintText:_t('Tên trường','School name'),filled:true,fillColor:p.panel)),
       const SizedBox(height:14),
       if(_busy)const LinearProgressIndicator(),
       if(_error!=null)V2DataState(icon:Icons.cloud_off_outlined,title:_error!,error:true,actionLabel:'workspaceRefresh'.tr,onAction:_busy?null:()=>_load()),
       if(_loaded)...[
-        Text(_t('Đã tải ${_rows.length} trường${_cursor!=null?' (chưa hết danh sách)':''}',
-          '${_rows.length} schools loaded${_cursor!=null?' (partial directory)':''}'),style:TextStyle(color:p.muted,fontSize:12)),
-        const SizedBox(height:8),
         if(rows.isEmpty)V2DataState(icon:Icons.search_off_outlined,title:_t('Không có trường phù hợp trong dữ liệu đã tải.','No matching schools in loaded data.')),
         for(final s in rows)Padding(padding:const EdgeInsets.only(bottom:10),child:PlatformSchoolCard(school:s,onTap:()=>_detail(s))),
         if(_cursor!=null)OutlinedButton(onPressed:_busy?null:()=>_load(more:true),child:Text('accountLoadMore'.tr)),
       ],
+      if(widget.onMembershipReview!=null)OutlinedButton.icon(onPressed:widget.onMembershipReview,
+        icon:const Icon(Icons.fact_check_outlined),label:Text(_t('Duyệt thành viên','Membership requests'))),
+
     ]);
     return widget.embedded?body:Scaffold(backgroundColor:p.background,appBar:AppBar(title:Text(_t('Trường học','Schools'))),body:body);
   }

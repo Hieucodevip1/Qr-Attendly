@@ -71,29 +71,73 @@ class V2AppearancePage extends StatelessWidget {
 class V2QiriSettingsPage extends StatefulWidget {
   final bool enabled;
   final ValueChanged<bool> onChanged;
-  final VoidCallback? onOpen;
-  const V2QiriSettingsPage({super.key,required this.enabled,required this.onChanged,this.onOpen});
+  final VoidCallback? onOpen,onResetPosition,onClearHistory,onRefreshTerms;
+  final Widget? bottomNavigationBar;
+  final Map<String,String> terms;
+  final String? selectedTerm;
+  final ValueChanged<String>? onTermChanged;
+  const V2QiriSettingsPage({super.key,required this.enabled,required this.onChanged,this.onOpen,
+    this.onResetPosition,this.onClearHistory,this.onRefreshTerms,this.terms=const {},
+    this.selectedTerm,this.onTermChanged,this.bottomNavigationBar});
   @override State<V2QiriSettingsPage> createState()=>_V2QiriSettingsPageState();
 }
 class _V2QiriSettingsPageState extends State<V2QiriSettingsPage>{
   late bool enabled=widget.enabled;
-  @override Widget build(BuildContext context)=>Scaffold(
-    appBar:AppBar(title:Text(_t('Trợ lý QIRI','QIRI assistant'))),
-    body:WorkspaceDetailList(maxWidth:620,children:[
-      WorkspaceScopeHeader(icon:Icons.support_agent_rounded,title:'QIRI',
-        scope:_t('Hỗ trợ học tập trong phạm vi tài khoản','Academic support within your account scope')),
-      const SizedBox(height:14),
-      V2Section(title:_t('Hiển thị','Display'),children:[
-        SwitchListTile(key:const Key('qiri-enabled'),contentPadding:EdgeInsets.zero,
-          title:Text(_t('Nút nổi QIRI','QIRI floating shortcut')),
-          value:enabled,onChanged:(value){setState(()=>enabled=value);widget.onChanged(value);}),
-      ]),
-      V2Notice(message:_t('QIRI chỉ sử dụng nguồn dữ liệu được cấp quyền trong trường hoặc lớp đang chọn.','QIRI uses only authorized data for the selected school or class.')),
-      if(widget.onOpen!=null)...[
+  late String? term=widget.selectedTerm;
+  Future<void> _clear()async{
+    final confirmed=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
+      title:Text(_t('Xóa lịch sử hội thoại?','Clear conversation history?')),
+      content:Text(_t('Chỉ xóa nội dung hội thoại trong phiên này.','Only conversation content in this session is cleared.')),
+      actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:Text(_t('Hủy','Cancel'))),
+        FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:Text(_t('Xóa','Clear')))]));
+    if(mounted&&confirmed==true){widget.onClearHistory?.call();ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content:Text(_t('Đã xóa lịch sử hội thoại','Conversation cleared'))));}
+  }
+  @override Widget build(BuildContext context){
+    final p=V2Design.of(context);
+    return Scaffold(backgroundColor:p.background,
+      appBar:AppBar(backgroundColor:p.surface,title:Text(_t('Thiết lập QIRI','QIRI settings'))),
+      bottomNavigationBar:widget.bottomNavigationBar,
+      body:WorkspaceDetailList(maxWidth:620,children:[
+        V2Panel(child:Column(children:[
+          SwitchListTile(key:const Key('qiri-enabled'),contentPadding:EdgeInsets.zero,
+            title:Text(_t('Hiển thị bong bóng QIRI','Show QIRI bubble'),style:const TextStyle(fontWeight:FontWeight.w700)),
+            subtitle:Text(_t('Bật trên trang chủ','On the home screen')),value:enabled,
+            onChanged:(v){setState(()=>enabled=v);widget.onChanged(v);}),
+          Divider(color:p.line),
+          ListTile(key:const Key('qiri-reset-position'),contentPadding:EdgeInsets.zero,
+            leading:const V2IconBox(icon:Icons.refresh),title:Text(_t('Đặt lại vị trí bong bóng','Reset bubble position')),
+            subtitle:Text(_t('Về góc trên phải','Return to top right')),trailing:const Icon(Icons.chevron_right),
+            onTap:widget.onResetPosition==null?null:(){widget.onResetPosition!();ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content:Text(_t('Đã đặt lại vị trí','Position reset'))));}),
+        ])),
         const SizedBox(height:12),
-        FilledButton.icon(onPressed:widget.onOpen,icon:const Icon(Icons.chat_bubble_outline),label:Text(_t('Mở trợ lý','Open assistant'))),
-      ],
-    ]));
+        V2Panel(child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+          Text(_t('Học kỳ mặc định','Default term'),style:const TextStyle(fontWeight:FontWeight.w700)),
+          const SizedBox(height:8),
+          DropdownButtonFormField<String>(key:const Key('qiri-default-term'),isExpanded:true,
+            initialValue:widget.terms.containsKey(term)?term:null,
+            hint:Text(_t('Chưa có học kỳ trong phạm vi','No available term')),
+            items:widget.terms.entries.map((e)=>DropdownMenuItem(value:e.key,
+              child:Text(e.value,overflow:TextOverflow.ellipsis))).toList(),
+            onChanged:widget.terms.isEmpty||widget.onTermChanged==null?null:(v){
+              if(v!=null){setState(()=>term=v);widget.onTermChanged!(v);}}),
+          if(widget.onRefreshTerms!=null)TextButton(onPressed:(){Navigator.pop(context);widget.onRefreshTerms!();},
+            child:Text(_t('Tải lại học kỳ','Reload terms'))),
+          const SizedBox(height:12),
+          ListTile(key:const Key('qiri-clear-conversation'),contentPadding:EdgeInsets.zero,
+            leading:const V2IconBox(icon:Icons.history),
+            title:Text(_t('Xóa lịch sử hội thoại','Clear conversation history')),
+            subtitle:Text(_t('Chỉ xóa lịch sử phiên này','Only clears this session')),
+            trailing:const Icon(Icons.chevron_right),onTap:widget.onClearHistory==null?null:_clear),
+        ])),
+        const SizedBox(height:12),
+        V2Notice(title:_t('Dữ liệu chỉ đọc','Read-only data'),
+          message:_t('QIRI trả lời trong phạm vi được cấp, không thay đổi kết quả học tập.','QIRI answers within authorized scope and does not modify academic records.')),
+        if(widget.onOpen!=null)...[const SizedBox(height:12),
+          OutlinedButton.icon(onPressed:widget.onOpen,icon:const Icon(Icons.chat_bubble_outline),label:Text(_t('Mở trợ lý','Open assistant')))],
+      ]));
+  }
 }
 
 /// This code only identifies the current account. It is not a session token,

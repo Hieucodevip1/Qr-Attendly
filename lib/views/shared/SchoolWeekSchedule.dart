@@ -458,7 +458,28 @@ class _SchoolWeekScheduleState extends State<SchoolWeekSchedule> {
           if (mounted) widget.onRefresh();
         },
         child: Padding(padding: EdgeInsets.all(compact ? 9 : 12),
-          child: compact || MediaQuery.textScalerOf(context).scale(1) > 1.5
+          child: widget.homeHeaderBuilder!=null ? Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+            Row(children:[
+              Icon(Icons.schedule_rounded,color:p.muted,size:14),const SizedBox(width:6),
+              Expanded(child:Text('${fmt.format(start)} – ${fmt.format(end)}',style:TextStyle(color:p.muted,fontSize:12))),
+              if(row.cancelled)V2Badge(label:'lessonCancelled'.tr,color:p.danger)
+              else if(row.pendingReview)V2Badge(label:'ttConflictPending'.tr,color:p.warning)
+              else V2Badge(label:row.startAt.isAfter(_attendanceNow)?_localized('Sắp tới','Upcoming'):
+                row.endAt.isBefore(_attendanceNow)?_localized('Đã học','Ended'):_localized('Đang diễn ra','In progress'),
+                color:row.endAt.isBefore(_attendanceNow)?p.success:p.accent),
+            ]),
+            const SizedBox(height:10),title,
+            if(row.room.isNotEmpty)...[
+              const SizedBox(height:8),Row(children:[Icon(Icons.location_on_outlined,color:p.muted,size:15),
+                const SizedBox(width:6),Expanded(child:Text(row.room,style:TextStyle(color:p.muted,fontSize:12)))]),
+            ],
+            if(hasConflict)Text(peers.isNotEmpty?'⚠ ${'ttConflictWith'.tr} ${peers.join(', ')}':'ttConflictGeneric'.tr,
+              key:ValueKey('tt-conflict-${row.id}'),style:TextStyle(color:p.danger,fontSize:12)),
+            if(widget.schedule.role=='student'&&row.studentAttendance!=null&&!row.cancelled&&!row.pendingReview)
+              Padding(padding:const EdgeInsets.only(top:7),child:Align(alignment:Alignment.centerLeft,child:
+                _StudentStatusBadge(key:ValueKey('tt-student-status-${row.id}'),attendance:row.studentAttendance,
+                  now:_attendanceNow,startAt:row.startAt,endAt:row.endAt))),
+          ]) : compact || MediaQuery.textScalerOf(context).scale(1) > 1.5
             ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             clock, const SizedBox(height: 8), info,
             if(!row.pendingReview)Align(alignment: Alignment.centerRight, child: Icon(Icons.chevron_right, color: p.accent, size: 18)),

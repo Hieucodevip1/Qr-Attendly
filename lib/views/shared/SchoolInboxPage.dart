@@ -25,7 +25,8 @@ class SchoolInboxPage extends StatefulWidget {
   final String uid,schoolId,role,schoolName;
   final SchoolInboxService? service;
   final InboxView view;
-  const SchoolInboxPage({super.key,required this.uid,required this.schoolId,required this.role,required this.schoolName,this.service,this.view=InboxView.combined});
+  final Widget? bottomNavigationBar,settingsNavigationBar;
+  const SchoolInboxPage({super.key,required this.uid,required this.schoolId,required this.role,required this.schoolName,this.service,this.view=InboxView.combined,this.bottomNavigationBar,this.settingsNavigationBar});
   @override
   State<SchoolInboxPage> createState()=>_SchoolInboxPageState();
 }
@@ -181,6 +182,9 @@ class _SchoolInboxPageState extends State<SchoolInboxPage> with WidgetsBindingOb
       Text('inboxSound'.tr,style:TextStyle(color:p.ink,fontWeight:FontWeight.w700,fontSize:16)),
       const SizedBox(height:4),
       Text((kIsWeb?'inboxSoundWebHint':'inboxSoundNativeHint').tr,style:TextStyle(color:p.muted,fontSize:13)),
+      if(widget.view==InboxView.settings)SwitchListTile(contentPadding:EdgeInsets.zero,
+        title:Text(_t('Âm thanh thông báo','Notification sound')),value:mode!='silent',
+        onChanged:disabled?null:(v)=>_setSound(v?'default':'silent')),
       Row(children:[
         Expanded(child:DropdownButton<String>(key:const Key('inbox-sound-mode'),isExpanded:true,value:mode,
           dropdownColor:p.panel,style:TextStyle(color:p.ink),
@@ -269,6 +273,43 @@ class _SchoolInboxPageState extends State<SchoolInboxPage> with WidgetsBindingOb
   // Paint the panel on a real Material so SwitchListTile can render its
   // background and ink effects above the panel in both light and dark themes.
   Widget _panel(AuthPalette p,Widget child)=>V2Panel(child:child);
+  String _t(String vi,String en)=>Get.locale?.languageCode=='vi'?vi:en;
+  Future<void> _openSettings()async{
+    await Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>SchoolInboxPage(
+      uid:widget.uid,schoolId:widget.schoolId,role:widget.role,schoolName:widget.schoolName,
+      service:widget.service,view:InboxView.settings,bottomNavigationBar:widget.settingsNavigationBar)));
+    if(mounted)await _load();
+  }
+  Widget _compactItem(AuthPalette p,SchoolNotification item,bool disabled){
+    final icon=switch(item.type){
+      'attendance_open'=>Icons.qr_code_scanner_rounded,
+      'lesson_reminder'||'schedule_reminder'=>Icons.notifications_none,
+      'makeup_scheduled'=>Icons.event_available_outlined,
+      'leave_approved'=>Icons.check_circle_outline,
+      'academic_risk'=>Icons.warning_amber_rounded,
+      _=>Icons.info_outline,
+    };
+    final colors=V2Design.of(context);
+    final tone=switch(item.type){
+      'leave_approved'||'makeup_scheduled'=>colors.success,
+      'academic_risk'||'lesson_cancelled'=>colors.warning,
+      _=>colors.accent,
+    };
+    return V2Panel(padding:EdgeInsets.zero,child:InkWell(
+      onTap:disabled?null:()=>_open(item,markOnly:item.type=='attendance_open'&&!item.scanAvailable(DateTime.now())),
+      onLongPress:disabled?null:()=>_hide(item),
+      borderRadius:BorderRadius.circular(16),child:Padding(padding:const EdgeInsets.all(14),child:Row(children:[
+        V2IconBox(icon:icon,color:tone,size:38),const SizedBox(width:12),
+        Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+          Text((item.type=='schedule_reminder'&&widget.role=='lecturer'?'inboxType_teaching_reminder':'inboxType_'+item.type).tr,
+            style:TextStyle(color:p.ink,fontWeight:FontWeight.w800,fontSize:14)),
+          const SizedBox(height:4),Text(item.lessonTitle,style:TextStyle(color:p.muted)),
+          if(item.lessonRoom.isNotEmpty)Text(item.lessonRoom,style:TextStyle(color:p.muted,fontSize:12)),
+          Text(DateFormat('dd/MM/yyyy HH:mm').format(item.createdAt.toLocal()),style:TextStyle(color:p.muted,fontSize:12)),
+        ])),
+        if(!item.read)Container(width:8,height:8,decoration:BoxDecoration(color:p.accent,shape:BoxShape.circle)),
+      ]))));
+  }
   @override
   Widget build(BuildContext context){
     final p=AuthPalette.of(context),data=_inbox;
@@ -281,14 +322,9 @@ class _SchoolInboxPageState extends State<SchoolInboxPage> with WidgetsBindingOb
         leading:const BackButton(key:Key('dashboard-detail-back')),title:Text(showInbox?'dashboardNotifications'.tr:settingsTitle),
         actions:[
           IconButton(onPressed:disabled?null:_load,tooltip:'workspaceRefresh'.tr,icon:Icon(Icons.refresh,color:p.ink)),
-          if(widget.view==InboxView.inbox)IconButton(key:const Key('inbox-settings'),
-            tooltip:settingsTitle,icon:const Icon(Icons.settings_outlined),
-            onPressed:()async{
-              await Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>SchoolInboxPage(
-                uid:widget.uid,schoolId:widget.schoolId,role:widget.role,schoolName:widget.schoolName,
-                service:widget.service,view:InboxView.settings)));
-              if(mounted)await _load();
-            }),
+          if(widget.view==InboxView.inbox)IconButton(key:const Key('inbox-mark-all'),
+            tooltip:'inboxReadAll'.tr,icon:const Icon(Icons.check_circle_outline),
+            onPressed:disabled||data==null||data.unread==0?null:_readAll),
           if(showInbox)PopupMenuButton<String>(key:const Key('inbox-actions'),enabled:!disabled&&data!=null&&data.items.isNotEmpty,
             color:p.panel,tooltip:'inboxActions'.tr,icon:Icon(Icons.more_vert,color:p.ink),
             onSelected:(action){if(action=='read')_readAll();else if(action=='hide')_hideRead();},
@@ -303,13 +339,12 @@ class _SchoolInboxPageState extends State<SchoolInboxPage> with WidgetsBindingOb
               ])),
             ]),
         ]),
-      bottomNavigationBar:_lastDeletion==null?null:_undoBar(p,_lastDeletion!,disabled),
+      bottomNavigationBar:_lastDeletion==null?widget.bottomNavigationBar:_undoBar(p,_lastDeletion!,disabled),
       body:SafeArea(child:Center(child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:760),
         child:RefreshIndicator(onRefresh:_load,child:ListView(
           physics:const AlwaysScrollableScrollPhysics(),padding:const EdgeInsets.all(18),children:[
-          Text(widget.schoolName,style:TextStyle(color:p.muted)),
-          const SizedBox(height:12),
-          if(RestApiConfig.localDemo)_panel(p,Row(children:[
+          if(widget.view!=InboxView.inbox)...[Text(widget.schoolName,style:TextStyle(color:p.muted)),const SizedBox(height:12)],
+          if(RestApiConfig.localDemo&&widget.view!=InboxView.inbox)_panel(p,Row(children:[
             Icon(Icons.info_outline,color:p.accent),const SizedBox(width:10),
             Expanded(child:Text('inboxDemo'.tr,style:TextStyle(color:p.ink,fontSize:13))),
           ])),
@@ -362,13 +397,24 @@ class _SchoolInboxPageState extends State<SchoolInboxPage> with WidgetsBindingOb
             V2Tabs(tabs:[
               V2Tab(key:const Key('inbox-filter-all'),label:'inboxAll'.tr,
                 selected:!_unreadOnly,onTap:()=>setState(()=>_unreadOnly=false)),
-              V2Tab(key:const Key('inbox-filter-unread'),label:'inboxUnread'.trArgs([data.unread.toString()]),
+              V2Tab(key:const Key('inbox-filter-unread'),label:widget.view==InboxView.inbox?_t('Chưa đọc','Unread'):'inboxUnread'.trArgs([data.unread.toString()]),
                 selected:_unreadOnly,onTap:()=>setState(()=>_unreadOnly=true)),
             ]),
             const SizedBox(height:12),
-            if(rows.isEmpty)V2DataState(icon:Icons.notifications_none_rounded,title:'inboxEmpty'.tr),
-            for(final item in rows)Padding(padding:const EdgeInsets.only(bottom:10),child:_item(p,item,disabled)),
+            if(rows.isEmpty&&widget.view==InboxView.inbox)V2Panel(child:SizedBox(height:200,
+              child:Column(mainAxisAlignment:MainAxisAlignment.center,children:[
+                const V2IconBox(icon:Icons.notifications_none,size:54),const SizedBox(height:16),
+                Text(_unreadOnly?_t('Bạn đã đọc tất cả','You have read everything'):_t('Chưa có thông báo','No notifications'),
+                  textAlign:TextAlign.center,style:TextStyle(color:p.ink,fontWeight:FontWeight.w800)),
+                const SizedBox(height:8),Text(_t('Thông báo mới sẽ xuất hiện tại đây.','New notifications appear here.'),
+                  textAlign:TextAlign.center,style:TextStyle(color:p.muted)),
+              ]))) else if(rows.isEmpty)V2DataState(icon:Icons.notifications_none_rounded,title:'inboxEmpty'.tr),
+            for(final item in rows)Padding(padding:const EdgeInsets.only(bottom:10),child:widget.view==InboxView.inbox?_compactItem(p,item,disabled):_item(p,item,disabled)),
             if(data.truncated)Text('inboxLatestOnly'.tr,style:TextStyle(color:p.muted,fontSize:12)),
+          ],
+          if(widget.view==InboxView.inbox)...[
+            const SizedBox(height:8),OutlinedButton.icon(key:const Key('inbox-settings'),onPressed:_openSettings,
+              icon:const Icon(Icons.settings_outlined),label:Text(_t('Cài đặt thông báo','Notification settings'))),
           ],
         ])),
       )))));

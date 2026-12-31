@@ -70,12 +70,12 @@ class WorkspaceActionCard extends StatelessWidget {
 /// additional permission grant. The two actions match the approved V2 layout.
 class WorkspaceNextLessonCard extends StatelessWidget {
   final String heading, title, attendanceLabel, scheduleLabel;
-  final String? time, room;
+  final String? time, room, status;
   final IconData attendanceIcon;
   final VoidCallback? onAttendance;
   final VoidCallback onSchedule;
   const WorkspaceNextLessonCard({super.key, required this.heading,
-    required this.title, this.time, this.room, required this.attendanceLabel,
+    required this.title, this.time, this.room, this.status, required this.attendanceLabel,
     required this.scheduleLabel, required this.attendanceIcon,
     required this.onAttendance, required this.onSchedule});
 
@@ -118,13 +118,14 @@ class WorkspaceNextLessonCard extends StatelessWidget {
           const SizedBox(width: 6),
           Expanded(child: Text(heading, style: TextStyle(color: p.accent,
             fontSize: 13, fontWeight: FontWeight.w700))),
+          if(status!=null)V2Badge(label:status!,color:p.success),
         ]),
-        const SizedBox(height: 8),
+        const SizedBox(height: 16),
         Text(title, key: const Key('home-next-lesson'),
-          style: TextStyle(color: p.ink, fontSize: 20, fontWeight: FontWeight.w700)),
+          style: TextStyle(color: p.ink, fontSize: 22, fontWeight: FontWeight.w800)),
         if (time != null && time!.isNotEmpty) detail(Icons.calendar_today_outlined, time!),
         if (room != null && room!.isNotEmpty) detail(Icons.location_on_outlined, room!),
-        const SizedBox(height: 11),
+        const SizedBox(height: 17),
         LayoutBuilder(builder: (context, bounds) {
           if (onAttendance == null) return schedule;
           if (bounds.maxWidth < 260 || MediaQuery.textScalerOf(context).scale(1) > 1.3) {
@@ -237,7 +238,7 @@ class WorkspaceShortcutGroup extends StatelessWidget {
         child: LayoutBuilder(builder: (context, constraints) {
           final scale = MediaQuery.textScalerOf(context).scale(1);
           final fourColumns = constraints.maxWidth>=480 ||
-            (quickAccess&&shortcuts.length>=4&&constraints.maxWidth>=340&&scale<=1.2);
+            (quickAccess&&shortcuts.length>=4&&constraints.maxWidth>=300&&scale<=1.2);
           final columns = scale > 1.4 ? 2 : fourColumns ? 4 : 3;
           const gap = 6.0;
           final width = (constraints.maxWidth - (columns - 1) * gap) / columns;

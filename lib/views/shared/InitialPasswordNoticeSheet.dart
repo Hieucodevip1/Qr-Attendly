@@ -14,12 +14,17 @@ class InitialPasswordNoticeAction {
 class InitialPasswordNoticeSheet extends StatelessWidget {
   const InitialPasswordNoticeSheet({super.key});
 
-  static Future<String?> show(BuildContext context) => showModalBottomSheet<String>(
+  static Future<String?> show(BuildContext context) => showDialog<String>(
     context: context,
-    isScrollControlled: true,
-    backgroundColor: Colors.transparent,
-    constraints: const BoxConstraints(maxWidth: 520),
-    builder: (_) => const InitialPasswordNoticeSheet(),
+    barrierColor: const Color(0x80081224),
+    builder: (_) => const Dialog(
+      insetPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 18),
+      backgroundColor: Colors.transparent,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: 460),
+        child: SingleChildScrollView(child: InitialPasswordNoticeSheet()),
+      ),
+    ),
   );
 
   @override
@@ -29,7 +34,7 @@ class InitialPasswordNoticeSheet extends StatelessWidget {
       key: const Key('initial-password-notice'),
       decoration: BoxDecoration(
         color: p.panel,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+        borderRadius: BorderRadius.circular(22),
       ),
       child: SafeArea(
         top: false,

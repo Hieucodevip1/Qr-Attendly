@@ -1,3 +1,8 @@
+import 'package:qr_attendly/views/shared/AuthShell.dart';
+import 'package:qr_attendly/views/shared/V2Components.dart';
+import 'package:qr_attendly/views/shared/V2AccountSettingsPages.dart';
+import 'package:qr_attendly/views/shared/QiriFace.dart';
+import 'package:qr_attendly/views/shared/QiriBubble.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:qr_attendly/models/AttendanceAnalytics.dart';
@@ -8,12 +13,17 @@ import 'package:qr_attendly/views/shared/SchoolAccountSignIn.dart';
 import 'package:qr_attendly/views/shared/AttendanceAnalyticsPage.dart';
 import 'package:qr_attendly/views/shared/OperationsStatusPage.dart';
 
-String get portalAssistantTitle=>profileText('Trợ lý quản trị','Administration assistant');
+String get portalAssistantTitle=>profileText('Trợ lý QIRI','QIRI assistant');
 
 class PortalAssistantPage extends StatefulWidget{
   final String uid,schoolId,schoolName;
   final bool platform;
-  const PortalAssistantPage({super.key,required this.uid,this.schoolId='',this.schoolName='',this.platform=false});
+  final Widget? settingsNavigationBar;
+  final bool qiriEnabled;
+  final ValueChanged<bool>? onQiriChanged;
+  final VoidCallback? onResetPosition;
+  const PortalAssistantPage({super.key,required this.uid,this.schoolId='',this.schoolName='',this.platform=false,
+    this.qiriEnabled=true,this.onQiriChanged,this.onResetPosition,this.settingsNavigationBar});
   @override
   State<PortalAssistantPage> createState()=>_PortalAssistantPageState();
 }
@@ -21,7 +31,18 @@ class _PortalAssistantPageState extends State<PortalAssistantPage>{
   final _question=TextEditingController();
   final _terms=<String,AnalyticsTerm>{};
   QrApiClient? _client;
-  String? _selected,_termCursor,_answer;
+  String? _selected,_termCursor,_answer,_asked;
+  final _history=<({String question,String answer})>[];
+  late bool _enabled=widget.qiriEnabled;
+  String get _role=>widget.platform?'platform_admin':'school_admin';
+  void _settings()=>Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>V2QiriSettingsPage(bottomNavigationBar:widget.settingsNavigationBar,
+    enabled:_enabled,onChanged:(v){setState(()=>_enabled=v);widget.onQiriChanged?.call(v);},
+    onResetPosition:widget.onResetPosition,terms:{for(final e in _terms.entries)e.key:_termText(e.value)},
+    selectedTerm:_selected,onTermChanged:(v){setState((){_selected=v;_report=null;_answer=null;_asked=null;});
+      QiriPreferences.saveTerm(widget.uid,widget.schoolId,_role,v);},
+    onClearHistory:()=>setState((){_history.clear();_answer=null;_asked=null;_report=null;}),
+    onRefreshTerms:widget.platform?null:_loadTerms)));
+
   AnalyticsReport? _report;
   PortalIntent _intent=PortalIntent.unsupported;
   bool _busy=false;
@@ -48,7 +69,8 @@ class _PortalAssistantPageState extends State<PortalAssistantPage>{
         if(!more){_terms.clear();_report=null;_selected=null;}
         for(final t in result.terms){_terms[t.key]=t;}
         _termCursor=result.nextCursor;
-        _selected??=_terms.isEmpty?null:_terms.keys.first;
+        final saved=QiriPreferences.term(widget.uid,widget.schoolId,_role);
+        _selected??=_terms.containsKey(saved)?saved:(_terms.isEmpty?null:_terms.keys.first);
       });
     }catch(_){if(mounted)setState(()=>_answer=profileText('Không đọc được học kỳ. Hãy tải lại.','Unable to read terms. Refresh.'));}
     finally{if(mounted)setState(()=>_busy=false);}
@@ -110,6 +132,12 @@ class _PortalAssistantPageState extends State<PortalAssistantPage>{
   Future<void> _ask(String question,{bool more=false})async{
     if(_busy)return;
     final intent=more?_intent:portalIntent(question,platform:widget.platform);
+    if(!more){if(question.trim().isEmpty)return;
+      setState((){
+        if(_asked!=null&&_answer!=null){_history.add((question:_asked!,answer:_answer!));if(_history.length>50)_history.removeAt(0);}
+        _asked=question;_question.clear();
+      });
+    }
     if(intent==PortalIntent.unsupported){
       setState(()=>_answer=profileText('Tôi chỉ hỗ trợ truy vấn dữ liệu đã được cấp quyền. Chọn câu hỏi gợi ý; không sửa dữ liệu hay truy cập hồ sơ riêng.','Only authorized read-only questions are supported. Choose a suggested question; no edits or private profile access.'));
       return;
@@ -141,32 +169,59 @@ class _PortalAssistantPageState extends State<PortalAssistantPage>{
     [profileText('Có bao nhiêu trường?','How many schools?'),profileText('Hoạt động QR 30 ngày','QR activity in 30 days'),profileText('Dịch vụ nào cần kiểm tra?','Which services need review?')]:
     [profileText('Tỷ lệ chuyên cần?','Attendance rate?'),profileText('Có bao nhiêu lượt vắng?','How many absences?'),
       profileText('Lớp nào có nguy cơ?','Which sections are at risk?'),profileText('Buổi nghỉ và học bù?','Cancelled and makeup lessons?')];
+  Widget _bubble(BuildContext context,String text,{bool own=false}){
+    final p=AuthPalette.of(context);
+    return Padding(padding:const EdgeInsets.only(bottom:12),child:Row(mainAxisAlignment:own?MainAxisAlignment.end:MainAxisAlignment.start,
+      crossAxisAlignment:CrossAxisAlignment.start,children:[
+        if(!own)...[const QiriFace(size:38),const SizedBox(width:8)],
+        Flexible(child:V2Panel(child:Text(text,style:TextStyle(color:p.ink,height:1.45)))),
+      ]));
+  }
   @override
-  Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:Text(portalAssistantTitle)),
-    body:SafeArea(child:Center(child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:800),child:
-      ListView(padding:const EdgeInsets.all(20),children:[
-        Text(_scope,style:Theme.of(context).textTheme.titleLarge),
-        Text(profileText('Chỉ đọc dữ liệu được cấp quyền; không thay đổi điểm danh, tài khoản hay lịch.','Read-only authorized data; no changes to attendance, accounts or schedules.')),
-        if(!widget.platform)...[
-          DropdownButtonFormField<String>(key:ValueKey(_selected),initialValue:_selected,isExpanded:true,
-            decoration:InputDecoration(labelText:profileText('Học kỳ','Academic term')),
-            items:_terms.values.map((t)=>DropdownMenuItem(value:t.key,child:Text(_termText(t)))).toList(),
-            onChanged:_busy?null:(v)=>setState((){_selected=v;_report=null;_answer=null;})),
-          Wrap(children:[TextButton(onPressed:_busy?null:()=>_loadTerms(),child:Text(profileText('Tải lại kỳ','Refresh terms'))),
-            if(_termCursor!=null)TextButton(onPressed:_busy?null:()=>_loadTerms(more:true),child:Text(profileText('Thêm kỳ','More terms')))]),
-        ],
-        Wrap(spacing:8,runSpacing:8,children:[for(final q in _suggestions)ActionChip(label:Text(q),onPressed:_busy?null:()=>_ask(q))]),
-        const SizedBox(height:16),
-        TextField(controller:_question,enabled:!_busy,maxLength:300,onSubmitted:_busy?null:_ask,
-          decoration:InputDecoration(hintText:profileText('Nhập câu hỏi','Ask a question'),border:const OutlineInputBorder())),
-        FilledButton(onPressed:_busy?null:()=>_ask(_question.text),child:Text(profileText('Tra cứu','Look up'))),
-        if(_busy)const LinearProgressIndicator(),
-        if(_answer!=null)Card(child:Padding(padding:const EdgeInsets.all(16),child:SelectableText(_answer!))),
-        if(!_busy&&!widget.platform&&_report!=null&&!_report!.complete)
-          OutlinedButton(onPressed:()=>_ask('',more:true),child:Text(profileText('Đọc tiếp dữ liệu','Continue reading'))),
-        if(!_busy)TextButton(onPressed:()=>Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>widget.platform?
-          (_intent==PortalIntent.operations?OperationsStatusPage(uid:widget.uid):PlatformAnalyticsPage(uid:widget.uid)):
-          AttendanceAnalyticsPage(uid:widget.uid,schoolId:widget.schoolId,schoolName:widget.schoolName,role:'school_admin'))),
-          child:Text(profileText('Mở báo cáo nguồn','Open source report'))),
+  Widget build(BuildContext context){
+    final p=AuthPalette.of(context);
+    return Scaffold(backgroundColor:p.background,appBar:AppBar(backgroundColor:p.panel,title:Text(portalAssistantTitle),
+      actions:[IconButton(key:const Key('portal-qiri-settings'),tooltip:profileText('Thiết lập QIRI','QIRI settings'),
+        onPressed:_busy?null:_settings,icon:const Icon(Icons.settings_outlined))]),
+      body:SafeArea(child:Center(child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:720),child:Column(children:[
+        Expanded(child:ListView(padding:const EdgeInsets.all(17),children:[
+          Row(children:[const QiriFace(size:54),const SizedBox(width:12),Expanded(child:Column(
+            crossAxisAlignment:CrossAxisAlignment.start,children:[
+              Text('QIRI',style:TextStyle(color:p.ink,fontSize:22,fontWeight:FontWeight.w800)),
+              Text(profileText('Trợ lý quản trị của bạn','Your management assistant'),style:TextStyle(color:p.muted)),
+              Text(widget.platform?_scope:(_terms[_selected]==null?profileText('Chưa chọn học kỳ','No term selected'):_termText(_terms[_selected]!)),
+                style:TextStyle(color:p.muted,fontWeight:FontWeight.w700,fontSize:12)),
+            ]))]),
+          const SizedBox(height:22),
+          _bubble(context,widget.platform?profileText('Chào Quản trị viên! Tôi có thể giúp kiểm tra trường tích hợp, hoạt động QR và trạng thái dịch vụ.',
+            'Hello Administrator! Ask about schools, QR activity and service status.'):
+            profileText('Chào Đại diện trường! Tôi có thể giúp xem thống kê chuyên cần và lịch học trong phạm vi trường.',
+            'Hello! Ask about school attendance and timetable statistics.')),
+          if(!widget.platform&&_termCursor!=null)TextButton(onPressed:_busy?null:()=>_loadTerms(more:true),
+            child:Text(profileText('Tải thêm học kỳ','Load more terms'))),
+          Wrap(spacing:6,runSpacing:4,children:[for(final q in _suggestions)ActionChip(label:Text(q),
+            backgroundColor:p.panel,side:BorderSide(color:p.border),shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(20)),
+            labelStyle:TextStyle(color:p.accent,fontSize:12),onPressed:_busy?null:()=>_ask(q))]),
+          const SizedBox(height:12),
+          for(final h in _history)...[_bubble(context,h.question,own:true),_bubble(context,h.answer)],
+          if(_asked!=null)_bubble(context,_asked!,own:true),
+          if(_busy)const LinearProgressIndicator(),
+          if(_answer!=null)_bubble(context,_answer!),
+          if(!_busy&&!widget.platform&&_report!=null&&!_report!.complete)
+            OutlinedButton(onPressed:()=>_ask('',more:true),child:Text(profileText('Đọc tiếp dữ liệu','Continue reading'))),
+          if(!_busy&&_answer!=null)TextButton(onPressed:()=>Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>widget.platform?
+            (_intent==PortalIntent.operations?OperationsStatusPage(uid:widget.uid):PlatformAnalyticsPage(uid:widget.uid)):
+            AttendanceAnalyticsPage(uid:widget.uid,schoolId:widget.schoolId,schoolName:widget.schoolName,role:'school_admin'))),
+            child:Text(profileText('Mở báo cáo nguồn','Open source report'))),
+        ])),
+        Container(color:p.panel,padding:const EdgeInsets.all(12),child:Row(children:[
+          Expanded(child:TextField(controller:_question,enabled:!_busy,maxLength:300,onSubmitted:_busy?null:_ask,
+            decoration:InputDecoration(counterText:'',hintText:profileText('Hỏi QIRI bất kỳ điều gì…','Ask QIRI anything…'),
+              filled:true,fillColor:p.background,border:OutlineInputBorder(borderRadius:BorderRadius.circular(24),borderSide:BorderSide(color:p.border))))),
+          const SizedBox(width:8),FilledButton(onPressed:_busy?null:()=>_ask(_question.text),
+            style:FilledButton.styleFrom(shape:const CircleBorder(),minimumSize:const Size(48,48),padding:EdgeInsets.zero),
+            child:const Icon(Icons.send_outlined)),
+        ])),
       ])))));
+  }
 }

@@ -1,3 +1,4 @@
+import 'package:qr_attendly/views/shared/V2HomeComponents.dart';
 import 'package:flutter/material.dart';
 import 'package:qr_attendly/views/shared/V2Components.dart';
 import 'package:qr_attendly/views/shared/WorkspaceLayout.dart';
@@ -230,43 +231,48 @@ class _PlatformAccountsPageState extends State<PlatformAccountsPage>{
         Expanded(child:Text('platformAccountsTitle'.tr,style:Theme.of(context).textTheme.headlineSmall)),
         IconButton(onPressed:_busy?null:()=>_load(),icon:const Icon(Icons.refresh),tooltip:'workspaceRefresh'.tr),
       ]),
-      WorkspaceScopeHeader(icon:Icons.admin_panel_settings_outlined,title:_t('Tài khoản toàn hệ thống','Platform accounts'),
-        scope:_t('Vai trò đã xác minh · Kiểm soát truy cập','Verified roles · Access control')),
+      Text(_t('Quản lý theo vai trò và trạng thái','Manage by role and status')),
       const SizedBox(height:14),
       V2Tabs(tabs:[for(final tab in [(false,'accountDirectory'.tr),(true,'accountDeletionRequests'.tr)])
         V2Tab(label:tab.$2,selected:_deletions==tab.$1,onTap:_busy?null:(){if(_deletions!=tab.$1){setState((){_deletions=tab.$1;_filterReset();});_load();}})]),
       if(!_deletions)...[
         const SizedBox(height:12),
+        Text(_t('Vai trò','Role'),style:const TextStyle(fontWeight:FontWeight.w700)),
+        const SizedBox(height:8),
+        DropdownButtonFormField<String>(initialValue:_role,isExpanded:true,
+          items:[for(final role in ['all','student','lecturer','school_admin','platform_admin'])
+            DropdownMenuItem(value:role,child:Text(role=='all'?_t('Tất cả','All'):_roleName(role)))],
+          onChanged:_busy?null:(v){if(v!=null)setState(()=>_role=v);}),
+        const SizedBox(height:14),Text(_t('Tìm kiếm','Search'),style:const TextStyle(fontWeight:FontWeight.w700)),
+        const SizedBox(height:8),
         TextField(controller:_search,enabled:!_busy,onChanged:(_)=>setState((){}),onSubmitted:(_)=>_lookup(),
-          decoration:InputDecoration(prefixIcon:const Icon(Icons.search),
-            labelText:_t('Tìm tên hoặc UID trong dữ liệu đã tải','Search loaded names or UIDs'))),
+          decoration:InputDecoration(hintText:_t('Tên hoặc mã tài khoản','Name or account ID'))),
         Wrap(spacing:8,runSpacing:8,children:[
-          OutlinedButton.icon(onPressed:_busy||search.isEmpty?null:_lookup,icon:const Icon(Icons.person_search_outlined),
+          TextButton.icon(onPressed:_busy||search.isEmpty?null:_lookup,icon:const Icon(Icons.person_search_outlined),
             label:Text(_t('Tra cứu UID toàn hệ thống','Look up exact UID'))),
           if(_lookupUid!=null)TextButton(onPressed:_busy?null:(){setState(_filterReset);_load();},
             child:Text(_t('Về danh sách','Back to directory'))),
-        ]),
-        V2Filters(options:[
-          for(final role in ['all','student','lecturer','school_admin','platform_admin'])
-            V2Tab(label:role=='all'?_t('Tất cả','All'):_roleName(role),selected:_role==role,
-              onTap:()=>setState(()=>_role=role)),
         ]),
         Text(_t('Bộ lọc áp dụng cho dữ liệu đã tải.','Filters apply to loaded accounts.'),
           style:Theme.of(context).textTheme.bodySmall),
       ],
       if(_busy)const LinearProgressIndicator(),
       if(_errorText!=null)V2Notice(message:_errorText!,tone:V2NoticeTone.danger),
-      for(final r in rows)
-        V2Panel(padding:const EdgeInsets.all(6),child:Padding(padding:const EdgeInsets.all(6),child:ListTile(
-          leading:const V2IconBox(icon:Icons.person_outline_rounded),
+      if(rows.isNotEmpty)V2Panel(child:Column(children:[
+      for(final r in rows)...[
+        if(r!=rows.first)const Divider(height:1),
+        ListTile(contentPadding:EdgeInsets.zero,
+          leading:CircleAvatar(backgroundColor:Theme.of(context).colorScheme.primaryContainer,
+            child:Text(homeInitials((r['name'] as String? ?? '').isNotEmpty?r['name'] as String:'${r['uid']}'),
+              style:TextStyle(color:Theme.of(context).colorScheme.primary,fontWeight:FontWeight.w800))),
           title:Text((r['name'] as String? ?? '').isNotEmpty?r['name'] as String:'${r['uid']}'),
           subtitle:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-            SelectableText('${r['uid']}'),
+            if(_deletions||_lookupUid!=null)SelectableText('${r['uid']}'),
             V2Badge(label:_state(r['status'])),
             if(r['requestedAt']!=null)Text(_date(r['requestedAt'])),
             if(r['authDisabled']==true)Text(_t('Đăng nhập bị vô hiệu hóa','Sign-in disabled')),
             if(!_deletions)Wrap(spacing:4,runSpacing:4,children:[
-              for(final role in _roles(r))V2Badge(label:_roleName(role)),
+              for(final role in _roles(r))Text(_roleName(role)),
               if(_roles(r).isEmpty||r['rolesComplete']!=true)
                 Text(_t('Vai trò chưa xác minh đầy đủ','Roles not fully verified')),
             ]),
@@ -279,7 +285,9 @@ class _PlatformAccountsPageState extends State<PlatformAccountsPage>{
                 PopupMenuItem(value:'approve-deletion',child:Text('accountAction_approve-deletion'.tr)),
                 PopupMenuItem(value:'reject-deletion',child:Text('accountAction_reject-deletion'.tr)),
               ],
-            ])))),
+            ])),
+      ],
+      ])),
       if(_cursor!=null)OutlinedButton(onPressed:_busy?null:()=>_load(more:true),child:Text('accountLoadMore'.tr)),
       if(!_busy&&rows.isEmpty&&_errorText==null)V2DataState(icon:Icons.inbox_outlined,title:'accountNoRows'.tr),
     ]);

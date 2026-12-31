@@ -26,6 +26,12 @@ import 'package:qr_attendly/views/shared/SchoolDashboard.dart';
 import 'package:qr_attendly/views/shared/SchoolWeekSchedule.dart';
 import 'package:qr_attendly/views/shared/WorkspaceComponents.dart';
 import 'package:qr_attendly/views/shared/V2AccountSettingsPages.dart';
+import 'package:qr_attendly/views/shared/V2SchoolOverview.dart';
+import 'package:qr_attendly/views/shared/V2ManagementInboxPage.dart';
+import 'package:qr_attendly/views/shared/PortalAssistantPage.dart';
+import 'package:qr_attendly/views/shared/OperationsStatusPage.dart';
+import 'package:qr_attendly/views/shared/AccountManagementPages.dart';
+
 import 'package:qr_attendly/views/shared/LessonChangePages.dart';
 import 'package:qr_attendly/views/shared/SmartTimetableImportPage.dart';
 import 'package:qr_attendly/views/shared/IndependentClassesPage.dart';
@@ -206,7 +212,8 @@ void main() {
       scale=compact?1.15:1;
       final suffix=compact?'-compact':'';
       var qiri=true;
-      await mount(V2QiriSettingsPage(enabled:qiri,onChanged:(v)=>qiri=v,onOpen:noop));
+      await mount(V2QiriSettingsPage(enabled:qiri,onChanged:(v)=>qiri=v,onResetPosition:noop,
+        onClearHistory:noop,terms:const {'demo':'HK1 2026–2027'},selectedTerm:'demo',onTermChanged:(_){}));
       await snap('qiri-settings$suffix');
       await tap(const Key('qiri-enabled'));
       expect(qiri,isFalse);
@@ -288,6 +295,26 @@ void main() {
     await mount(Scaffold(body: PlatformOverviewPage(uid: '', onSchools: noop,
       onAccounts: noop, onSystem: noop, onAudit: noop)));
     await snap('platform-overview-unavailable');
+    await mount(Scaffold(body:V2SchoolOverview(uid:'',schoolId:'ui-fixture',schoolName:school,
+      onSync:noop,onAudit:noop,onUtilities:noop,onNotifications:noop,
+      management:[WorkspaceShortcut(icon:Icons.groups_outlined,title:'Thành viên',onTap:noop),
+        WorkspaceShortcut(icon:Icons.menu_book_outlined,title:'Học phần',onTap:noop),
+        WorkspaceShortcut(icon:Icons.upload_outlined,title:'Nhập dữ liệu',onTap:noop),
+        WorkspaceShortcut(icon:Icons.history,title:'Nhật ký',onTap:noop)],
+      utilities:[])));
+    await snap('school-home-v2-unavailable');
+    await mount(const PortalAssistantPage(uid:'',platform:true));
+    await snap('admin-qiri-v2');
+    await mount(const V2ManagementInboxPage(uid:'synthetic',scope:'platform'));
+    await snap('admin-notifications-v2');
+    await tester.tap(find.text('Chưa đọc'));await tester.pumpAndSettle();
+    await snap('admin-notifications-unread-v2');
+    await mount(const V2ManagementNotificationSettings(uid:'synthetic',scope:'platform'));
+    await snap('admin-notification-settings-v2');
+    await mount(const PlatformAccountsPage(uid:''));
+    await snap('admin-account-directory-v2');
+    await mount(const OperationsStatusPage(uid:''));
+    await snap('admin-system-v2');
     const lesson = SchoolDayLesson(id: 'fixture-am', title: 'Kiểm thử phần mềm',
       course: 'TEST-101', section: 'DEMO-01', room: 'A5.05', start: '07:00', end: '08:40',
       status: 'open', studentCount: 42);

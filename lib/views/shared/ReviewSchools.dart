@@ -1,3 +1,7 @@
+import 'package:qr_attendly/views/shared/V2HomeComponents.dart';
+import 'package:qr_attendly/views/shared/V2SchoolOverview.dart';
+import 'package:qr_attendly/views/shared/QiriBubble.dart';
+import 'package:qr_attendly/views/shared/V2ManagementInboxPage.dart';
 import 'package:qr_attendly/views/shared/ExamCalendarPage.dart';
 import 'package:qr_attendly/views/shared/WorkspaceComponents.dart';
 import 'package:qr_attendly/views/shared/PortalAssistantPage.dart';
@@ -35,21 +39,8 @@ class _ReviewAccess {
   const _ReviewAccess(this.platform, this.schools);
 }
 
-class ReviewEntry extends StatefulWidget {
-  final String uid;
-  final Map<String, String> schoolNames;
-  const ReviewEntry({super.key, required this.uid, this.schoolNames = const {}});
-  @override
-  State<ReviewEntry> createState() => _ReviewEntryState();
-}
-
-class _ReviewEntryState extends State<ReviewEntry> {
-  late Future<_ReviewAccess> permission = _load();
-  bool _openingWorkspace = false;
-
-  Future<_ReviewAccess> _load() async {
+Future<_ReviewAccess> _readManagementAccess(String uid) async {
     final db = FirebaseFirestore.instance;
-    final uid = widget.uid;
     if (FirebaseAuth.instance.currentUser?.uid != uid) throw StateError('Account changed.');
     final override = await db.collection('admins').doc(uid)
         .get(const GetOptions(source: Source.server));
@@ -68,6 +59,54 @@ class _ReviewEntryState extends State<ReviewEntry> {
     return _ReviewAccess(platform, schools);
   }
 
+/// A navigation target, not a grant. The server is checked again on entry.
+class ManagementHomeTarget {
+  final String? schoolId;
+  const ManagementHomeTarget(this.schoolId);
+}
+
+Future<ManagementHomeTarget?> preferredManagementHome(String uid,{String? schoolId}) async {
+  final access=await _readManagementAccess(uid);
+  if (schoolId!=null) {
+    if (access.schools.contains(schoolId)) return ManagementHomeTarget(schoolId);
+    if(access.platform&&access.schools.isEmpty)return const ManagementHomeTarget(null);
+    return null;
+  }
+  if (access.platform && access.schools.isEmpty) return const ManagementHomeTarget(null);
+  if (!access.platform && access.schools.length==1) return ManagementHomeTarget(access.schools.single);
+  return null;
+}
+
+Future<void> openVerifiedManagementHome(BuildContext context,{required String uid,required ManagementHomeTarget target}) async {
+  final access=await _readManagementAccess(uid);
+  final id=target.schoolId;
+  if (id==null?!access.platform:!access.schools.contains(id)) throw StateError('Management grant changed.');
+  String? name;
+  if (id!=null) {
+    final doc=await FirebaseFirestore.instance.collection('schools').doc(id).get(const GetOptions(source:Source.server));
+    if (!doc.exists || doc.data()?['status']=='provisioning') throw StateError('School unavailable.');
+    name=doc.data()?['name'] as String?;
+  }
+  if (!context.mounted || FirebaseAuth.instance.currentUser?.uid!=uid ||
+      FirebaseAuth.instance.currentUser?.emailVerified!=true) return;
+  await Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>
+    ManagementWorkspace(uid:uid,schoolId:id,schoolName:name??id)));
+}
+
+class ReviewEntry extends StatefulWidget {
+  final String uid;
+  final Map<String, String> schoolNames;
+  const ReviewEntry({super.key, required this.uid, this.schoolNames = const {}});
+  @override
+  State<ReviewEntry> createState() => _ReviewEntryState();
+}
+
+class _ReviewEntryState extends State<ReviewEntry> {
+  late Future<_ReviewAccess> permission = _load();
+  bool _openingWorkspace = false;
+
+  Future<_ReviewAccess> _load() => _readManagementAccess(widget.uid);
+
   Future<void> _openWorkspace(String? school) async {
     if (_openingWorkspace) return;
     setState(() => _openingWorkspace = true);
@@ -79,7 +118,7 @@ class _ReviewEntryState extends State<ReviewEntry> {
         throw StateError('Management grant changed.');
       }
       await Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) =>
-        _ManagementWorkspace(uid: widget.uid, schoolId: school,
+        ManagementWorkspace(uid: widget.uid, schoolId: school,
           schoolName: school == null ? null : widget.schoolNames[school] ?? school)));
     } catch (_) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(
@@ -188,19 +227,73 @@ class _ReviewEntryState extends State<ReviewEntry> {
 
 /// V2 management navigation. The entry has already checked the server grant;
 /// each embedded action keeps the existing authorization checks and scope.
-class _ManagementWorkspace extends StatefulWidget {
+class ManagementWorkspace extends StatefulWidget {
   final String uid;
   final String? schoolId, schoolName;
-  const _ManagementWorkspace({required this.uid, this.schoolId, this.schoolName});
+  const ManagementWorkspace({required this.uid, this.schoolId, this.schoolName});
   @override
-  State<_ManagementWorkspace> createState() => _ManagementWorkspaceState();
+  State<ManagementWorkspace> createState() => _ManagementWorkspaceState();
 }
 
-class _ManagementWorkspaceState extends State<_ManagementWorkspace> {
+class _ManagementWorkspaceState extends State<ManagementWorkspace> {
   int _selected = 0;
   bool get _platform => widget.schoolId == null;
   String get _scope => widget.schoolName ?? widget.schoolId ?? profileText('Hệ thống đa trường','Multi-school platform');
   String _t(String vi, String en) => profileText(vi, en);
+
+  bool _qiriEnabled=QiriPreferences.enabled();
+  int _qiriReset=0;
+  String get _roleTitle=>_platform?'Admin':_t('Đại diện trường','School representative');
+  void _setQiri(bool value){setState(()=>_qiriEnabled=value);QiriPreferences.saveEnabled(value);}
+  void _resetQiri(){QiriPreferences.savePosition(const Offset(1,.08));setState(()=>_qiriReset++);}
+  Widget _detailNav({int selected=-1}){
+    final route=ModalRoute.of(context);
+    return V2RoleNavigationBar(labels:_labels,icons:_icons,selected:selected,onSelected:(v){
+      if(route!=null&&mounted){Navigator.of(context).popUntil((r)=>identical(r,route));_tab(v);}
+    });
+  }
+  Widget _assistant()=>PortalAssistantPage(uid:widget.uid,platform:_platform,
+    schoolId:widget.schoolId??'',schoolName:_scope,qiriEnabled:_qiriEnabled,
+    onQiriChanged:_setQiri,onResetPosition:_resetQiri,settingsNavigationBar:_detailNav(selected:4));
+  void _openQiri()=>_open(_assistant());
+  void _openInbox()=>_open(V2ManagementInboxPage(uid:widget.uid,scope:widget.schoolId??'platform',bottomNavigationBar:_detailNav(),settingsNavigationBar:_detailNav(selected:4)));
+  WorkspaceShortcut _link(IconData i,String label,VoidCallback tap)=>WorkspaceShortcut(icon:i,title:label,onTap:tap);
+  void _tab(int i)=>setState(()=>_selected=i);
+  void _audit()=>_open(_platform?PlatformAuditPage(uid:widget.uid):
+    LessonChangeAuditPage(uid:widget.uid,schoolId:widget.schoolId!,schoolName:_scope));
+  void _sync()=>_open(_platform?OperationsStatusPage(uid:widget.uid):
+    SchoolApiSyncPage(uid:widget.uid,schoolId:widget.schoolId!,schoolName:_scope));
+  List<WorkspaceShortcut> _managementLinks({VoidCallback? close}) {
+    void tab(int i){close?.call();_tab(i);}
+    final school=widget.schoolId??'';
+    return _platform?[
+      _link(Icons.business_outlined,_t('Trường học','Schools'),()=>tab(1)),
+      _link(Icons.groups_outlined,_t('Tài khoản','Accounts'),()=>tab(2)),
+      _link(Icons.monitor_heart_outlined,_t('Dịch vụ','Services'),()=>tab(3)),
+      _link(Icons.history,_t('Nhật ký','Audit'),_audit),
+    ]:[
+      _link(Icons.groups_outlined,_t('Thành viên','Members'),()=>_open(SchoolMembersPage(uid:widget.uid,schoolId:school,schoolName:_scope))),
+      _link(Icons.menu_book_outlined,_t('Học phần','Courses'),()=>_open(SchoolCourseDirectoryPage(uid:widget.uid,schoolId:school,schoolName:_scope,onSchedule:()=>_open(_schoolSchedule())))),
+      _link(Icons.upload_outlined,_t('Nhập dữ liệu','Import data'),()=>_open(SchoolTimetableAdmin(uid:widget.uid,schoolId:school,schoolName:_scope))),
+      _link(Icons.history,_t('Nhật ký','Audit'),_audit),
+    ];
+  }
+  List<WorkspaceShortcut> _utilityLinks()=>[
+    _link(Icons.grid_view_outlined,_t('Tiện ích','Utilities'),_openUtilities),
+    _link(Icons.sync,_t('Trạng thái dữ liệu','Data status'),_sync),
+    _link(Icons.notifications_none,_t('Thông báo','Notifications'),_openInbox),
+  ];
+  void _openUtilities(){
+    if(FirebaseAuth.instance.currentUser?.uid!=widget.uid)return;
+    Navigator.of(context).push<void>(MaterialPageRoute(builder:(ctx)=>V2UtilitiesPage(role:_roleTitle,bottomNavigationBar:_detailNav(),groups:[
+      WorkspaceShortcutGroup(title:_t('Quản trị','Management'),shortcuts:_managementLinks(close:()=>Navigator.of(ctx).pop())),
+      WorkspaceShortcutGroup(title:_t('Hỗ trợ','Support'),shortcuts:[
+        _link(Icons.help_outline,_t('Hướng dẫn','Guide'),()=>_open(const V2SupportPage())),
+        _link(Icons.chat_bubble_outline,_t('Góp ý','Feedback'),()=>_open(const V2SupportPage())),
+        _link(Icons.sync,_t('Trạng thái dữ liệu','Data status'),_sync),
+      ]),
+    ])));
+  }
 
   Future<void> _open(Widget page) async {
     if (FirebaseAuth.instance.currentUser?.uid != widget.uid) return;
@@ -345,6 +438,9 @@ class _ManagementWorkspaceState extends State<_ManagementWorkspace> {
         ]),
         const SizedBox(height:12),
         WorkspaceMenuGroup(title:_t('Cài đặt và trợ giúp','Settings and help'),children:[
+          WorkspaceMenuRow(icon:Icons.notifications_none,title:_t('Thông báo và âm thanh','Notifications and sound'),
+            onTap:()=>_open(V2ManagementNotificationSettings(uid:widget.uid,scope:widget.schoolId??'platform',bottomNavigationBar:_detailNav(selected:4)))),
+          WorkspaceMenuRow(icon:Icons.smart_toy_outlined,title:_t('Thiết lập QIRI','QIRI settings'),onTap:_openQiri),
           WorkspaceMenuRow(icon:Icons.palette_outlined,title:_t('Giao diện và ngôn ngữ','Appearance and language'),
             onTap:()=>_open(const V2AppearancePage())),
           WorkspaceMenuRow(icon:Icons.help_outline,title:_t('Trợ giúp và hỗ trợ','Help and support'),
@@ -365,29 +461,33 @@ class _ManagementWorkspaceState extends State<_ManagementWorkspace> {
     ];
     final wide = WorkspaceLayout.wideNavigation(MediaQuery.sizeOf(context).width,
       MediaQuery.textScalerOf(context).scale(1));
-    final Widget content = _platform&&RestApiConfig.configured&&_selected==0
+    Widget content = _platform&&_selected==0
       ? PlatformOverviewPage(uid:widget.uid,
           onSchools:()=>setState(()=>_selected=1),onAccounts:()=>setState(()=>_selected=2),
-          onSystem:()=>setState(()=>_selected=3),
+          onSystem:()=>setState(()=>_selected=3),onUtilities:_openUtilities,utilities:_utilityLinks(),
           onAudit:()=>_open(PlatformAuditPage(uid:widget.uid,
             onOperations:()=>_open(OperationsStatusPage(uid:widget.uid)))))
-      : _platform&&RestApiConfig.configured&&_selected==1
+      : !_platform&&_selected==0
+        ? V2SchoolOverview(uid:widget.uid,schoolId:widget.schoolId!,schoolName:_scope,
+            onSync:_sync,onAudit:_audit,onUtilities:_openUtilities,onNotifications:_openInbox,
+            management:_managementLinks(),utilities:_utilityLinks())
+      : _platform&&_selected==1
         ? PlatformSchoolDirectoryPage(uid:widget.uid,embedded:true,
             onRegistration:()=>_open(SchoolRegistrationReview(reviewer:widget.uid)),
             onMembershipReview:()=>_open(const _ReviewSchools()))
-      : _platform&&RestApiConfig.configured&&_selected==2
+      : _platform&&_selected==2
         ? PlatformAccountsPage(uid:widget.uid,embedded:true)
-      : _platform&&RestApiConfig.configured&&_selected==3
+      : _platform&&_selected==3
         ? OperationsStatusPage(uid:widget.uid,embedded:true,actions:[
             _card(Icons.history_rounded,_t('Nhật ký quản trị','Administration audit'),PlatformAuditPage(uid:widget.uid)),
             _card(Icons.bar_chart_rounded,'analyticsPlatform'.tr,PlatformAnalyticsPage(uid:widget.uid)),
             _card(Icons.support_agent_rounded,portalAssistantTitle,PortalAssistantPage(uid:widget.uid,platform:true)),
           ])
-      : !_platform&&RestApiConfig.configured&&_selected==2
+      : !_platform&&_selected==2
       ? SchoolAttendanceMonitorPage(key:ValueKey('school-day-${widget.schoolId}'),
           uid:widget.uid,schoolId:widget.schoolId!,schoolName:_scope,embedded:true,
           onReports:()=>setState(()=>_selected=3))
-      : !_platform&&RestApiConfig.configured&&_selected==3
+      : !_platform&&_selected==3
         ? AttendanceAnalyticsPage(key:ValueKey('school-report-${widget.schoolId}'),
             uid:widget.uid,schoolId:widget.schoolId!,role:'school_admin',schoolName:_scope,embedded:true,
             header:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
@@ -405,8 +505,18 @@ class _ManagementWorkspaceState extends State<_ManagementWorkspace> {
               ]),
             ]))
         : WorkspaceDetailList(children: children);
-    return Scaffold(backgroundColor: p.background,
-      appBar: AppBar(title: Text('QR Attendly')),
+    if(_selected==0){
+      if(_qiriEnabled&&RestApiConfig.configured)content=QiriBubble(key:ValueKey(_qiriReset),initialPosition:_qiriReset>0?const Offset(1,.08):null,child:content,open:_openQiri,hide:()=>_setQiri(false));
+      content=SafeArea(bottom:false,child:Column(children:[
+        V2HomeHeader(role:_roleTitle,onUtilities:_openUtilities,onNotifications:_openInbox),
+        Expanded(child:content),
+      ]));
+    }
+    return Scaffold(backgroundColor:p.background,
+      appBar:_selected==0?null:AppBar(backgroundColor:p.panel,foregroundColor:p.ink,
+        leading:BackButton(onPressed:()=>_tab(0)),
+        title:Text(_platform&&_selected==1?_t('Quản lý trường','Manage schools'):
+          _platform&&_selected==2?_t('Tài khoản hệ thống','System accounts'):labels[_selected])),
       body: wide ? Row(children: [
         NavigationRail(backgroundColor: p.panel, indicatorColor: p.accentSoft,
           selectedIndex: _selected, labelType: NavigationRailLabelType.all,
